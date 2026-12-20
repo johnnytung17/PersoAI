@@ -2,11 +2,24 @@
 
 import { CheckCircle2, Flag, Lightbulb, XCircle } from "lucide-react";
 import { useState } from "react";
+import { SourceModal, type SourceRef } from "@/components/ui/SourceModal";
+import { apiOrError } from "@/lib/api";
 import type { QuizItem } from "@/lib/mock";
 
-export type QuizResult = { id: string; topic: string; correct: boolean; flagged: boolean };
+export type QuizResult = { id: string; topic: string; correct: boolean; flagged: boolean; choice: number; hintUsed: boolean };
+type Feedback = { choice: number; correct: boolean; key: number; whyCorrect: string; whyWrong: string | null; locked?: boolean; source?: SourceRef | null };
 
-// Một câu một lần; gợi ý trước khi trả lời; chấm theo key đã lưu; giải thích ≤ 80 từ kèm nguồn (SES-05, SES-10).
+/** Sample items carry their key and are graded here; real items are graded by the server, which locks the first answer. */
+async function grade(item: QuizItem, choice: number): Promise<{ data: Feedback | null; error: string | null }> {
+  if (item.key !== undefined) {
+    const wrongIdx = choice === item.key ? -1 : choice < item.key ? choice : choice - 1;
+    return { data: { choice, correct: choice === item.key, key: item.key, whyCorrect: item.whyCorrect ?? "", whyWrong: wrongIdx >= 0 ? item.whyWrong?.[wrongIdx] ?? null : null }, error: null };
+  }
+  const { data, error } = await apiOrError<Feedback>("/quiz/check", { method: "POST", body: { itemId: Number(item.id), choice } });
+  return { data, error };
+}
+
+// One question at a time; hint before answering; graded by the stored key; explanation ≤ 80 words with a source (SES-05, SES-10).
 export function QuizRunner({
   items,
   onFinish,
@@ -22,28 +35,40 @@ export function QuizRunner({
   const [hint, setHint] = useState(false);
   const [flagged, setFlagged] = useState(false);
   const [results, setResults] = useState<QuizResult[]>([]);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [source, setSource] = useState<SourceRef | null>(null);
   const item = items[index];
-  const correct = choice === item.key;
+  const correct = feedback?.correct ?? false;
 
-  function submit() {
-    if (choice === null) return;
+  async function submit() {
+    if (choice === null || busy) return;
+    setBusy(true);
+    setError(null);
+    const { data, error: err } = await grade(item, choice);
+    setBusy(false);
+    if (!data) return setError(err ?? "Chưa chấm được câu này. Bạn thử lại nhé.");
+    // The server keeps the first answer of the day; show that one if it differs from the current pick.
+    setChoice(data.choice);
+    setFeedback(data);
     setAnswered(true);
-    setResults((r) => [...r, { id: item.id, topic: item.topic, correct: choice === item.key, flagged: false }]);
+    setResults((r) => [...r, { id: item.id, topic: item.topic, correct: data.correct, flagged: false, choice: data.choice, hintUsed: hint }]);
   }
 
   function next() {
+    // A reported question is dropped for good (own AI questions only; the server refuses any other). Sample items have no server row.
+    if (flagged && item.key === undefined) void apiOrError("/study/flag", { method: "POST", body: { itemId: Number(item.id) } });
     const updated = results.map((r) => (r.id === item.id ? { ...r, flagged } : r));
     if (index === items.length - 1) return onFinish(updated);
     setResults(updated);
     setIndex((i) => i + 1);
     setChoice(null);
     setAnswered(false);
+    setFeedback(null);
     setHint(false);
     setFlagged(false);
   }
-
-  // why_wrong được lưu theo thứ tự các phương án sai, bỏ qua phương án đúng.
-  const wrongIdx = choice !== null && choice !== item.key ? (choice < item.key ? choice : choice - 1) : -1;
 
   return (
     <div>
@@ -62,8 +87,8 @@ export function QuizRunner({
         <legend className="text-lg font-semibold text-ink-900">{item.stem}</legend>
         <div className="mt-4 space-y-2">
           {item.options.map((o, i) => {
-            const isKey = answered && i === item.key;
-            const isWrongPick = answered && i === choice && i !== item.key;
+            const isKey = answered && i === feedback?.key;
+            const isWrongPick = answered && i === choice && i !== feedback?.key;
             return (
               <label
                 key={i}
@@ -99,25 +124,42 @@ export function QuizRunner({
           <p className="font-semibold text-ink-900">{correct ? "Đúng" : "Chưa đúng"}</p>
           <p className="mt-1 text-ink-700">
             <span className="font-semibold">Vì sao đúng: </span>
-            {item.whyCorrect}
+            {feedback?.whyCorrect}
           </p>
-          {wrongIdx >= 0 && (
+          {!correct && feedback?.whyWrong && (
             <p className="mt-1 text-ink-700">
               <span className="font-semibold">Vì sao lựa chọn của bạn sai: </span>
-              {item.whyWrong[wrongIdx]}
+              {feedback.whyWrong}
             </p>
           )}
-          <p className="mt-2 text-xs text-ink-500">
-            Đọc lại: <span className="font-semibold text-indigo-700">{item.source}</span>
-          </p>
+          {feedback?.locked && <p className="mt-1 text-xs text-ink-500">Câu này đã được trả lời trước đó hôm nay; hệ thống giữ câu trả lời đầu tiên.</p>}
+          {feedback?.source ? (
+            <div className="mt-2 border-t border-line pt-2">
+              <p className="text-xs text-ink-500">Trích từ tài liệu</p>
+              <p className="mt-0.5 italic text-ink-700">“{feedback.source.quote}”</p>
+              <button type="button" className="focus-ring mt-1 rounded text-left text-xs font-semibold text-indigo-700 hover:underline" onClick={() => setSource(feedback.source!)}>
+                Xem {item.source}
+              </button>
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-ink-500">
+              Đọc lại: <span className="font-semibold text-indigo-700">{item.source}</span>
+            </p>
+          )}
         </div>
+      )}
+
+      {error && (
+        <p className="mt-4 text-sm text-rose-700" role="alert">
+          {error}
+        </p>
       )}
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
         {!answered ? (
           <>
-            <button type="button" className="btn-primary" disabled={choice === null} onClick={submit}>
-              Trả lời
+            <button type="button" className="btn-primary" disabled={choice === null || busy} onClick={submit}>
+              {busy ? "Đang chấm…" : "Trả lời"}
             </button>
             <button type="button" className="btn-ghost" onClick={() => setHint(true)} disabled={hint}>
               <Lightbulb className="h-4 w-4" aria-hidden />
@@ -138,12 +180,13 @@ export function QuizRunner({
           </>
         )}
       </div>
+      <SourceModal source={source} onClose={() => setSource(null)} />
     </div>
   );
 }
 
-/** Tổng kết “đúng X/Y” theo chủ đề; câu bị báo lỗi không tính (SES-04, SES-09). */
-export function QuizSummary({ results }: { results: QuizResult[] }) {
+/** Summary "correct X/Y" by topic; questions reported as faulty are not counted (SES-04, SES-09). */
+export function QuizSummary({ results, wrongNote = "được đưa vào hàng đợi làm lại, hỏi lại trước buổi học kế tiếp của môn này." }: { results: QuizResult[]; wrongNote?: string }) {
   const counted = results.filter((r) => !r.flagged);
   const topics = Array.from(new Set(counted.map((r) => r.topic)));
   const wrong = counted.filter((r) => !r.correct).length;
@@ -165,7 +208,7 @@ export function QuizSummary({ results }: { results: QuizResult[] }) {
           );
         })}
       </ul>
-      {wrong > 0 && <p className="mt-3 text-sm text-ink-500">{wrong} câu sai được đưa vào hàng đợi làm lại, hỏi lại trước buổi học kế tiếp của môn này.</p>}
+      {wrong > 0 && <p className="mt-3 text-sm text-ink-500">{wrong} câu sai {wrongNote}</p>}
     </div>
   );
 }

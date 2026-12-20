@@ -1,4 +1,4 @@
-"""Cấu hình truy hồi đọc từ YAML: config/prod.yaml cho app, experiments/configs/*.yaml cho A/B."""
+"""Retrieval config read from YAML: config/prod.yaml for the app, experiments/configs/*.yaml for A/B."""
 
 from __future__ import annotations
 
@@ -9,15 +9,15 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]  # thư mục gốc PersoAI/
+ROOT = Path(__file__).resolve().parents[2]  # root directory of PersoAI/
 PROD_CONFIG = ROOT / "config" / "prod.yaml"
 
 
 @dataclass
 class RetrievalCfg:
     mode: str = "hybrid"  # dense | bm25 | hybrid
-    top_n: int = 20  # số ứng viên trước re-rank
-    rrf_k: int = 60  # hằng số Reciprocal Rank Fusion khi mode = hybrid
+    top_n: int = 20  # number of candidates before re-rank
+    rrf_k: int = 60  # Reciprocal Rank Fusion constant when mode = hybrid
 
 
 @dataclass
@@ -33,13 +33,19 @@ class DenseCfg:
 @dataclass
 class RerankCfg:
     enabled: bool = True
-    method: str = "heuristic"  # heuristic (tạm) → bge-reranker-v2-m3
+    method: str = "heuristic"  # heuristic | bge (BGE-reranker-v2-m3)
+    model: str = "BAAI/bge-reranker-v2-m3"  # only used when method = bge
+    device: str = "auto"
+    fp16: bool = True
+    max_length: int = 512
+    batch_size: int = 20  # one Top-20 re-rank per batch (K8: p95 838 ms, VRAM 1.3 GB)
 
 
 @dataclass
 class AnswerCfg:
-    top_k: int = 5  # số đoạn đưa vào ngữ cảnh trả lời
-    min_coverage: float = 0.5  # ngưỡng bằng chứng; dưới ngưỡng thì từ chối (RAG-04)
+    top_k: int = 5  # number of chunks passed into the answer context
+    min_coverage: float = 0.5  # evidence threshold for the heuristic re-ranker (keyword overlap); below it, refuse to answer (RAG-04)
+    min_rerank_score: float = 0.0  # BGE-reranker probability threshold 0-1 (method = bge); replaces min_coverage because keyword overlap is meaningless for Vietnamese questions over English documents
     max_sources: int = 2
 
 
@@ -57,7 +63,7 @@ class RagConfig:
         return p if p.is_absolute() else ROOT / p
 
     def behaviour(self) -> dict:
-        """Phần quyết định kết quả (bỏ tên), để so prod với biến thể A/B."""
+        """The result-determining part (without the name), to compare prod with an A/B variant."""
         d = asdict(self)
         d.pop("name")
         return d

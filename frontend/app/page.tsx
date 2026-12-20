@@ -7,6 +7,6 @@ import { useDemo } from "@/lib/demo";
 export default function TodayPage() {
   const { ready, setupDone, account } = useDemo();
   if (!ready) return null;
-  // key theo tài khoản để buổi học khởi tạo lại khi đổi người dùng mẫu.
+  // key by account so the study session re-initializes when switching sample users.
   return setupDone ? <TodayView key={account} /> : <GettingStarted />;
 }

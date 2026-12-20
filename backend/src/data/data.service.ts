@@ -1,15 +1,17 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { randomBytes } from 'crypto';
+import { appNow, addDays, daysBetween, ddmm, ddmmyyyy, isoWeekday, parseDeadline, today, weekStartOf, WEEKDAY, WEEKDAY_SHORT } from '../common/dates';
 import { DbService } from '../db/db.service';
-import { PlanValidatorService } from '../plan/plan-validator.service';
+import { parseBusySlots } from '../profile/busy-slots';
+import { PlanValidatorService, ValidateOptions } from '../plan/plan-validator.service';
+import { QuizService } from '../quiz/quiz.service';
+import { ScheduleService } from '../schedule/schedule.service';
+import { placeTasks, toMin, toTime } from '../schedule/slots';
+import { BuiltInCourse, matchBuiltInCourse } from './course-match';
 import { PlanDayInput } from '../plan/plan.types';
 
-// Bản demo chưa có phiên đăng nhập thật: mọi truy vấn chạy cho một người dùng, nhưng vẫn lọc theo owner.
-export const DEMO_USER = 'u-tung';
-const COURSE = 'csdl';
-const today = (): string => process.env.DEMO_TODAY || '2026-11-05';
-
-const WEEKDAY = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
-const WEEKDAY_SHORT = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+// Every method takes userId from the login session (AccessGuard) and filters by owner_id (AUTH-03).
+export const COURSE = 'csdl';
 const PLAN_STATUS: Record<string, string> = { draft: 'Bản nháp', active: 'Đang áp dụng', superseded: 'Đã thay thế', discarded: 'Đã bỏ' };
 const PRIORITY: Record<string, string> = { high: 'Cao', medium: 'Trung bình', low: 'Thấp' };
 const PRIORITY_IN: Record<string, string> = { Cao: 'high', 'Trung bình': 'medium', Thấp: 'low' };
@@ -20,32 +22,25 @@ const TASK_STATUS: Record<string, string> = { planned: 'Chưa làm', in_progress
 const LOG_STATUS_IN: Record<string, string> = { Xong: 'done', 'Đang làm': 'in_progress', 'Bỏ qua': 'skipped' };
 const ORIGIN: Record<string, string> = { confirmed: 'Đã xác nhận', extracted: 'Trích xuất', typed: 'Tự nhập' };
 const ORIGIN_IN: Record<string, string> = { 'Đã xác nhận': 'confirmed', 'Trích xuất': 'extracted', 'Tự nhập': 'typed' };
-const PROFILE_FIELDS = [
-  { key: 'budget', label: 'Thời gian học mỗi tuần' },
-  { key: 'busy', label: 'Giờ bận' },
-  { key: 'goal', label: 'Mục tiêu' },
-  { key: 'skill', label: 'Kỹ năng SQL' },
-  { key: 'best', label: 'Thời điểm học hiệu quả nhất', question: 'Bạn thường học hiệu quả nhất vào buổi nào (sáng, chiều hay tối)?' },
+// The 12 profile fields (ONB, SRS Appendix B); keys match frontend/lib/mock.ts profile12.
+export const PROFILE_FIELDS: { key: string; label: string; question: string }[] = [
+  { key: 'study_year_major', label: 'Năm học, ngành', question: 'Bạn học năm mấy, ngành gì?' },
+  { key: 'busy_slots', label: 'Giờ bận cố định', question: 'Bạn bận vào những khung giờ cố định nào trong tuần?' },
+  { key: 'preferred_times', label: 'Khung giờ học ưa thích', question: 'Bạn thường học hiệu quả nhất vào buổi nào (sáng, chiều hay tối)?' },
+  { key: 'weekly_budget_min', label: 'Số phút tự học mỗi tuần', question: 'Mỗi tuần bạn dành được khoảng bao nhiêu phút để tự học?' },
+  { key: 'session_length_min', label: 'Độ dài buổi học ưa thích (phút)', question: 'Một buổi học của bạn thường kéo dài bao lâu?' },
+  { key: 'rest_days', label: 'Ngày nghỉ học', question: 'Bạn muốn nghỉ học vào ngày nào trong tuần?' },
+  { key: 'work_hours_week', label: 'Giờ làm thêm mỗi tuần', question: 'Mỗi tuần bạn đi làm thêm khoảng bao nhiêu giờ?' },
+  { key: 'strengths', label: 'Điểm mạnh', question: 'Bạn tự tin nhất ở phần nào của môn học?' },
+  { key: 'weaknesses', label: 'Chỗ hay nhầm', question: 'Bạn hay nhầm hoặc thấy khó ở phần nào?' },
+  { key: 'learning_style', label: 'Cách học', question: 'Bạn học tốt nhất bằng cách nào (đọc, xem ví dụ, hay làm bài)?' },
+  { key: 'semester_goal', label: 'Mục tiêu học kỳ', question: 'Mục tiêu của bạn trong học kỳ này là gì?' },
+  { key: 'explain_language', label: 'Ngôn ngữ giải thích', question: 'Bạn muốn giải thích bằng tiếng Việt, tiếng Anh hay kết hợp?' },
 ];
+// Profile versions saved before the 12-field form used 5 keys; read them through this map so old data still shows.
+const LEGACY_KEYS: Record<string, string> = { budget: 'weekly_budget_min', busy: 'busy_slots', goal: 'semester_goal', skill: 'weaknesses', best: 'preferred_times' };
 const SCANNED_ERROR = 'Không tìm thấy chữ (PDF quét). PersoAI chưa hỗ trợ OCR.';
 
-function ddmm(d: string): string {
-  const [, m, day] = d.split('-');
-  return `${day}/${m}`;
-}
-function ddmmyyyy(d: string): string {
-  const [y, m, day] = d.split('-');
-  return `${day}/${m}/${y}`;
-}
-function addDays(d: string, n: number): string {
-  const t = new Date(`${d}T00:00:00Z`);
-  t.setUTCDate(t.getUTCDate() + n);
-  return t.toISOString().slice(0, 10);
-}
-function isoWeekday(d: string): number {
-  const w = new Date(`${d}T00:00:00Z`).getUTCDay();
-  return w === 0 ? 7 : w;
-}
 const hhmm = (t: string | null): string | undefined => (t ? t.slice(0, 5) : undefined);
 
 type TaskRow = {
@@ -59,39 +54,61 @@ type TaskRow = {
   done_criterion: string;
   material: string | null;
   status: string;
+  copied_from: number | null;
 };
 type PlanRow = { id: number; goal_id: number; version: number; status: string; week_start: string; budget_minutes: number; note: string | null; created_at: Date };
 
 @Injectable()
 export class DataService {
+  private readonly logger = new Logger('DataService');
   constructor(
     private readonly db: DbService,
     private readonly validator: PlanValidatorService,
+    private readonly quiz: QuizService,
+    private readonly schedule: ScheduleService,
   ) {}
 
   private weekStartOf(d: string): string {
-    return addDays(d, 1 - isoWeekday(d));
+    return weekStartOf(d);
   }
 
-  /* ---------------- Hôm nay ---------------- */
+  /* ---------------- Today ---------------- */
 
-  async today() {
+  /**
+   * Today's session. With several active plans this week (one per course) the page shows one course at a time:
+   * the requested course if it has a plan, else the first course that has a task today, else the first plan.
+   * `courses` lists every course with an active plan so the page can show all of them and how many tasks are due today.
+   */
+  async today(userId: string, courseId?: string) {
     const now = today();
     const weekStart = this.weekStartOf(now);
-    const [plan] = await this.db.query<PlanRow>(
-      `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id
-        WHERE g.user_id = $1 AND p.week_start = $2 AND p.status = 'active' LIMIT 1`,
-      [DEMO_USER, weekStart],
+    const dateLabel = `${WEEKDAY[isoWeekday(now)]}, ${ddmmyyyy(now)}`;
+    const plans = await this.db.query<PlanRow & { course_id: string; course_name: string; today_tasks: string; open_today: string }>(
+      `SELECT p.*, g.course_id, c.name AS course_name,
+              (SELECT COUNT(*) FROM task t WHERE t.plan_id = p.id AND t.date = $3)                          AS today_tasks,
+              (SELECT COUNT(*) FROM task t WHERE t.plan_id = p.id AND t.date = $3 AND t.status <> 'done') AS open_today
+         FROM plan p JOIN goal g ON g.id = p.goal_id JOIN course c ON c.id = g.course_id
+        WHERE g.user_id = $1 AND p.week_start = $2 AND p.status = 'active'
+        ORDER BY c.name, p.id`,
+      [userId, weekStart, now],
     );
-    if (!plan) return { weekLabel: 'Chưa có kế hoạch đang áp dụng', task: null, others: [] };
+    const courses = plans.map((p) => ({ courseId: p.course_id, courseName: p.course_name, tasksToday: Number(p.today_tasks), openToday: Number(p.open_today) }));
+    const plan = plans.find((p) => p.course_id === courseId) ?? plans.find((p) => Number(p.today_tasks) > 0) ?? plans[0];
+    if (!plan) return { hasPlan: false, dateLabel, weekLabel: 'Chưa có kế hoạch đang áp dụng', courses, task: null, others: [] };
     const tasks = await this.db.query<TaskRow>('SELECT * FROM task WHERE plan_id = $1 ORDER BY date, start_time', [plan.id]);
+    // Week number of this course's goal (counted per course, not across every goal).
     const [{ n }] = await this.db.query<{ n: string }>(
-      `SELECT COUNT(DISTINCT p.week_start) AS n FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND p.week_start <= $2`,
-      [DEMO_USER, weekStart],
+      `SELECT COUNT(DISTINCT p.week_start) AS n FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND g.course_id = $2 AND p.week_start <= $3`,
+      [userId, plan.course_id, weekStart],
     );
     const done = tasks.filter((t) => t.status === 'done').length;
     const current = tasks.find((t) => t.date === now) ?? null;
     return {
+      hasPlan: true,
+      dateLabel,
+      courses,
+      courseId: plan.course_id,
+      courseName: plan.course_name,
       weekLabel: `Tuần ${n} · ${done}/${tasks.length} nhiệm vụ xong`,
       task: current && {
         id: String(current.id),
@@ -109,13 +126,13 @@ export class DataService {
           title: t.title,
           minutes: t.minutes,
           due: `${WEEKDAY_SHORT[isoWeekday(t.date)]} ${ddmm(t.date)}`,
-          // Quá hạn tính lúc đọc theo ngày, không lưu trong CSDL (LOG-02).
+          // Overdue is computed at read time by date, not stored in the database (LOG-02).
           status: t.status === 'done' ? 'Đã xong' : t.status === 'skipped' ? 'Bỏ qua' : 'Quá hạn',
         })),
     };
   }
 
-  async addLog(body: { taskId?: unknown; status?: unknown; minutes?: unknown; note?: unknown }) {
+  async addLog(userId: string, body: { taskId?: unknown; status?: unknown; minutes?: unknown; note?: unknown }) {
     const taskId = Number(body.taskId);
     const status = LOG_STATUS_IN[String(body.status)];
     const minutes = Number(body.minutes);
@@ -123,28 +140,49 @@ export class DataService {
     if (!status) throw new BadRequestException('Trạng thái không hợp lệ.');
     if (!Number.isFinite(minutes) || minutes < 0 || minutes > 600) throw new BadRequestException('Số phút phải từ 0 đến 600.');
     return this.db.tx(async (q) => {
-      const owned = await q(
-        `SELECT t.id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
-        [taskId, DEMO_USER],
+      const owned = await q<{ id: number; course_id: string }>(
+        `SELECT t.id, g.course_id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
+        [taskId, userId],
       );
       if (!owned.length) throw new NotFoundException('Không tìm thấy nhiệm vụ.');
+      // Wrong quiz answers of an earlier day must be redone before a new session can be logged (409 otherwise).
+      await this.quiz.assertNoBlocking(userId, owned[0].course_id);
       const [log] = await q<{ id: number }>(
         `INSERT INTO study_log (task_id, user_id, date, minutes, status, note) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [taskId, DEMO_USER, today(), minutes, status, typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null],
+        [taskId, userId, today(), minutes, status, typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null],
       );
       await q('UPDATE task SET status = $1 WHERE id = $2', [status, taskId]);
       return { id: log.id };
     });
   }
 
-  /* ---------------- Kế hoạch ---------------- */
+  /* ---------------- Plan ---------------- */
 
-  private async planDays(plan: PlanRow) {
-    const tasks = await this.db.query<TaskRow>('SELECT * FROM task WHERE plan_id = $1 ORDER BY date, start_time', [plan.id]);
-    const busy = await this.db.query<{ weekday: number; label: string; all_day: boolean; start_at: string | null; end_at: string | null }>(
-      'SELECT weekday, label, all_day, start_at, end_at FROM busy_slot WHERE user_id = $1 ORDER BY weekday',
-      [DEMO_USER],
+  /**
+   * Inputs of V2, V3 (other courses), V7 and V10 for one plan: its week, the minutes of the student's other active
+   * plans in that week, the documents they own for the course, and the milestone of that week in the active roadmap.
+   */
+  async validationContext(userId: string, plan: { id: number; goal_id: number; week_start: string }): Promise<ValidateOptions> {
+    const [{ other }] = await this.db.query<{ other: number }>(
+      `SELECT COALESCE(SUM(t.minutes), 0)::int AS other FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
+        WHERE g.user_id = $1 AND p.status = 'active' AND p.week_start = $2 AND p.goal_id <> $3 AND t.status <> 'skipped'`,
+      [userId, plan.week_start, plan.goal_id],
     );
+    const docs = await this.db.query<{ name: string }>(
+      `SELECT d.name FROM document d JOIN goal g ON g.course_id = d.course_id WHERE g.id = $1 AND (d.owner_id = $2 OR d.owner_id IS NULL)`,
+      [plan.goal_id, userId],
+    );
+    const [ms] = await this.db.query<{ target_minutes: number; topic: string | null }>(
+      `SELECT m.target_minutes, m.topic FROM milestone m JOIN roadmap r ON r.id = m.roadmap_id
+        WHERE r.goal_id = $1 AND r.status = 'active' AND m.week_start = $2`,
+      [plan.goal_id, plan.week_start],
+    );
+    return { weekStart: plan.week_start, otherMinutes: other, ownedDocs: docs.map((d) => d.name), milestone: ms ? { minutes: ms.target_minutes, topic: ms.topic } : null };
+  }
+
+  private async planDays(userId: string, plan: PlanRow) {
+    const tasks = await this.db.query<TaskRow>('SELECT * FROM task WHERE plan_id = $1 ORDER BY date, start_time', [plan.id]);
+    const week = await this.schedule.week(userId, plan.week_start, { goalId: plan.goal_id });
     return Array.from({ length: 7 }, (_, i) => {
       const date = addDays(plan.week_start, i);
       const wd = i + 1;
@@ -155,9 +193,8 @@ export class DataService {
         date: ddmm(date),
         iso: date,
         full: WEEKDAY[wd],
-        busy: busy
-          .filter((b) => b.weekday === wd)
-          .map((b) => ({ label: b.label, allDay: b.all_day || undefined, start: hhmm(b.start_at), end: hhmm(b.end_at) })),
+        busy: week[i].busy,
+        free: week[i].free,
         tasks: dayTasks.map((t) => ({
           id: String(t.id),
           title: t.title,
@@ -166,19 +203,29 @@ export class DataService {
           output: t.output,
           criteria: t.done_criterion,
           material: t.material ?? '',
+          missed: t.status === 'skipped' || undefined,
+          done: t.status === 'done' || undefined,
         })),
         rest: wd === 7 && dayTasks.length === 0 ? true : undefined,
       };
     });
   }
 
-  async currentPlan() {
-    const weekStart = this.weekStartOf(today());
-    const plans = await this.db.query<PlanRow & { output: string; deadline: string }>(
-      `SELECT p.*, g.output, g.deadline FROM plan p JOIN goal g ON g.id = p.goal_id
-        WHERE g.user_id = $1 AND p.week_start = $2 ORDER BY p.version DESC`,
-      [DEMO_USER, weekStart],
-    );
+  /** The plan of this week; on a weekend with none, the plan of next week (a roadmap made then starts next Monday). */
+  async currentPlan(userId: string, courseId?: string) {
+    const course = courseId ? await this.resolveCourse(userId, courseId) : null;
+    const find = (ws: string) =>
+      this.db.query<PlanRow & { output: string; deadline: string }>(
+        `SELECT p.*, g.output, g.deadline FROM plan p JOIN goal g ON g.id = p.goal_id
+          WHERE g.user_id = $1 AND p.week_start = $2 AND ($3::text IS NULL OR g.course_id = $3) ORDER BY p.version DESC`,
+        [userId, ws, course],
+      );
+    let weekStart = this.weekStartOf(today());
+    let plans = await find(weekStart);
+    if (!plans.length && isoWeekday(today()) >= 6) {
+      weekStart = addDays(weekStart, 7);
+      plans = await find(weekStart);
+    }
     if (!plans.length) throw new NotFoundException('Chưa có kế hoạch cho tuần này.');
     const latest = plans[0];
     return {
@@ -188,9 +235,10 @@ export class DataService {
         status: PLAN_STATUS[latest.status],
         title: `Kế hoạch tuần ${ddmm(weekStart)} – ${ddmm(addDays(weekStart, 6))}`,
         goal: `${latest.output}, hạn ${ddmm(latest.deadline)}`,
+        deadline: latest.deadline,
         budget: latest.budget_minutes,
       },
-      days: await this.planDays(latest),
+      days: await this.planDays(userId, latest),
       versions: plans.map((p) => ({
         version: p.version,
         status: PLAN_STATUS[p.status],
@@ -200,23 +248,51 @@ export class DataService {
     };
   }
 
-  async confirmPlan(planId: number) {
+  /** One plan per later week (the confirmed one, else the newest draft), with its 7 days, for the multi-week calendar. */
+  async planWeeks(userId: string, courseId?: string) {
+    const course = await this.resolveCourse(userId, courseId);
+    const rows = await this.db.query<PlanRow>(
+      `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id
+        WHERE g.user_id = $1 AND g.course_id = $2 AND p.week_start > $3 AND p.status IN ('active', 'draft')
+        ORDER BY p.week_start, p.version DESC`,
+      [userId, course, this.weekStartOf(today())],
+    );
+    const picked = new Map<string, PlanRow>();
+    for (const r of rows) {
+      const cur = picked.get(r.week_start);
+      if (!cur || (r.status === 'active' && cur.status !== 'active')) picked.set(r.week_start, r);
+    }
+    const weeks = [];
+    for (const [weekStart, p] of picked) {
+      weeks.push({ weekStart, planId: p.id, version: p.version, status: PLAN_STATUS[p.status], days: await this.planDays(userId, p) });
+    }
+    return { weeks };
+  }
+
+  async confirmPlan(userId: string, planId: number) {
     const [plan] = await this.db.query<PlanRow>(
       `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id WHERE p.id = $1 AND g.user_id = $2`,
-      [planId, DEMO_USER],
+      [planId, userId],
     );
     if (!plan) throw new NotFoundException('Không tìm thấy kế hoạch.');
-    const days = await this.planDays(plan);
-    const report = this.validator.check(days as PlanDayInput[], plan.budget_minutes);
+    const days = await this.planDays(userId, plan);
+    const [goal] = await this.db.query<{ deadline: string }>('SELECT deadline FROM goal WHERE id = $1', [plan.goal_id]);
+    const report = this.validator.check(days as PlanDayInput[], plan.budget_minutes, goal?.deadline, await this.validationContext(userId, plan));
     if (!report.canConfirm) throw new BadRequestException('Kế hoạch còn vi phạm quy tắc chặn, chưa thể xác nhận.');
     await this.db.tx(async (q) => {
       await q(`UPDATE plan SET status = 'superseded' WHERE goal_id = $1 AND week_start = $2 AND status = 'active'`, [plan.goal_id, plan.week_start]);
       await q(`UPDATE plan SET status = 'active' WHERE id = $1`, [plan.id]);
+      // Progress made on the old version, also after the draft was created, continues on the confirmed one.
+      await q(
+        `UPDATE task n SET status = o.status, miss_reason = o.miss_reason, miss_note = o.miss_note FROM task o WHERE n.plan_id = $1 AND o.id = n.copied_from AND o.status <> 'planned'`,
+        [plan.id],
+      );
+      await q(`UPDATE study_log l SET task_id = n.id FROM task n WHERE n.plan_id = $1 AND l.task_id = n.copied_from`, [plan.id]);
     });
     return { version: plan.version, status: PLAN_STATUS.active };
   }
 
-  /** Tạo phiên bản nháp mới sao chép từ một kế hoạch; bản nháp cũ (nếu có) bị bỏ. */
+  /** Create a new draft version copied from a plan; the old draft (if any) is discarded. */
   private async cloneAsDraft(
     q: <R extends object>(sql: string, params?: unknown[]) => Promise<R[]>,
     source: PlanRow,
@@ -232,15 +308,29 @@ export class DataService {
        SELECT goal_id, $2, profile_version_id, id, 'draft', week_start, budget_minutes, $3 FROM plan WHERE id = $1 RETURNING id`,
       [source.id, max + 1, note],
     );
+    // Finished and skipped tasks stay finished and skipped in the copy.
     await q(
-      `INSERT INTO task (plan_id, date, start_time, minutes, title, output, done_criterion, material, status)
-       SELECT $2, date, start_time, minutes, title, output, done_criterion, material, 'planned' FROM task WHERE plan_id = $1`,
-      [source.id, created.id],
+      `INSERT INTO task (plan_id, date, start_time, minutes, title, output, done_criterion, material, status, topic_id, miss_reason, miss_note, makeup_of, copied_from)
+       SELECT $2, date, start_time, minutes, title, output, done_criterion, material, status, topic_id, miss_reason, miss_note, makeup_of,
+              CASE WHEN $3 = 'draft' THEN COALESCE(copied_from, id) ELSE id END FROM task WHERE plan_id = $1`,
+      [source.id, created.id, source.status],
+    );
+    // A make-up inside the copy points at the copied missed task.
+    await q(
+      `UPDATE task m SET makeup_of = n.id FROM task n, task o WHERE m.plan_id = $2 AND n.plan_id = $2 AND o.id = m.makeup_of AND o.plan_id = $1
+        AND n.copied_from = CASE WHEN $3 = 'draft' THEN COALESCE(o.copied_from, o.id) ELSE o.id END`,
+      [source.id, created.id, source.status],
+    );
+    await q(
+      `INSERT INTO task_document (task_id, document_id)
+       SELECT n.id, d.document_id FROM task n JOIN task o ON o.plan_id = $1 AND n.copied_from = CASE WHEN $3 = 'draft' THEN COALESCE(o.copied_from, o.id) ELSE o.id END
+         JOIN task_document d ON d.task_id = o.id WHERE n.plan_id = $2 ON CONFLICT DO NOTHING`,
+      [source.id, created.id, source.status],
     );
     return created.id;
   }
 
-  async updateTask(taskId: number, body: { title?: unknown; minutes?: unknown; date?: unknown; time?: unknown }) {
+  async updateTask(userId: string, taskId: number, body: { title?: unknown; minutes?: unknown; date?: unknown; time?: unknown }) {
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const minutes = Number(body.minutes);
     const date = typeof body.date === 'string' ? body.date : '';
@@ -252,11 +342,11 @@ export class DataService {
       const [row] = await q<TaskRow & PlanRow & { task_id: number }>(
         `SELECT t.id AS task_id, t.title, p.* FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
           WHERE t.id = $1 AND g.user_id = $2`,
-        [taskId, DEMO_USER],
+        [taskId, userId],
       );
       if (!row) throw new NotFoundException('Không tìm thấy nhiệm vụ.');
       let targetTask = taskId;
-      // Sửa kế hoạch đã áp dụng tạo bản nháp mới, giữ nguyên ảnh chụp cũ (PLN-05).
+      // Editing an applied plan creates a new draft and keeps the old snapshot unchanged (PLN-05).
       if (row.status !== 'draft') {
         const draftId = await this.cloneAsDraft(q, row, 'Sửa nhiệm vụ giữa tuần');
         const [copy] = await q<{ id: number }>(
@@ -271,49 +361,232 @@ export class DataService {
     });
   }
 
-  async newDraft() {
+  /**
+   * Moves the open tasks of this week that are still ahead into the student's free hours, as a new draft to confirm.
+   * No LLM: the tasks stay the same, only day and time change. Finished, missed and past tasks are not touched.
+   */
+  async reschedule(userId: string, courseId?: string) {
+    const course = await this.resolveCourse(userId, courseId);
+    const now = today();
+    const [plan] = await this.db.query<PlanRow & { deadline: string }>(
+      `SELECT p.*, g.deadline FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND g.course_id = $2 AND p.week_start = $3 AND p.status IN ('active', 'draft')
+        ORDER BY p.version DESC LIMIT 1`,
+      [userId, course, this.weekStartOf(now)],
+    );
+    if (!plan) throw new NotFoundException('Chưa có kế hoạch tuần này để xếp lại.');
+    const tasks = await this.db.query<TaskRow>('SELECT * FROM task WHERE plan_id = $1 ORDER BY date, start_time, id', [plan.id]);
+    const open = tasks.filter((t) => t.status === 'planned' && t.date >= now);
+    const days = await this.schedule.week(userId, plan.week_start, { goalId: plan.goal_id });
+    // Tasks that stay where they are keep their hour.
+    for (const t of tasks) {
+      if (open.includes(t) || !t.start_time || t.status === 'skipped') continue;
+      const start = toMin(t.start_time);
+      days.find((d) => d.iso === t.date)?.busy.push({ label: t.title, start: toTime(start), end: toTime(Math.min(start + t.minutes, 24 * 60 - 1)) });
+    }
+    const usable = new Set(days.filter((d) => d.iso! >= now && d.iso! <= plan.deadline).map((d) => d.iso!));
+    const before = open.map((t) => ({ id: t.id, date: t.date, time: hhmm(t.start_time) ?? null, minutes: t.minutes }));
+    const moved = placeTasks(days, usable, before, { date: now, minute: toMin(appNow().slice(11, 16)) }).filter((m) => {
+      const b = before.find((x) => x.id === m.id)!;
+      return b.date !== m.date || b.time !== m.time;
+    });
+    if (!moved.length) throw new BadRequestException('Không có nhiệm vụ nào cần hoặc có thể chuyển sang giờ rảnh khác.');
+    await this.db.tx(async (q) => {
+      const draft = await this.cloneAsDraft(q, plan, `Xếp lại ${moved.length} nhiệm vụ theo giờ rảnh`);
+      const root = new Map(tasks.map((t) => [t.id, plan.status === 'draft' ? (t.copied_from ?? t.id) : t.id]));
+      for (const m of moved) await q('UPDATE task SET date = $1, start_time = $2 WHERE plan_id = $3 AND copied_from = $4', [m.date, m.time, draft, root.get(m.id)]);
+    });
+    return { ...(await this.currentPlan(userId, course)), moved: moved.length };
+  }
+
+  async newDraft(userId: string) {
     const weekStart = this.weekStartOf(today());
     const [latest] = await this.db.query<PlanRow>(
       `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND p.week_start = $2 ORDER BY p.version DESC LIMIT 1`,
-      [DEMO_USER, weekStart],
+      [userId, weekStart],
     );
     if (!latest) throw new NotFoundException('Chưa có kế hoạch để làm gốc.');
-    // Bản demo: bản nháp "do AI soạn" được mô phỏng bằng cách sao chép bản gần nhất.
+    // Demo version: the "AI-written" draft is simulated by copying the most recent one.
     await this.db.tx((q) => this.cloneAsDraft(q, latest, 'Bản nháp mới do AI soạn sau 3 câu hỏi làm rõ'));
-    return this.currentPlan();
+    return this.currentPlan(userId);
   }
 
-  /* ---------------- Mục tiêu & tài liệu ---------------- */
+  /* ---------------- Courses ---------------- */
 
-  async goals() {
-    const rows = await this.db.query<{ id: number; output: string; deadline: string; priority: string; status: string }>(
-      `SELECT id, output, deadline, priority, status FROM goal WHERE user_id = $1 AND course_id = $2 ORDER BY deadline`,
-      [DEMO_USER, COURSE],
+  /**
+   * Validates the course id against the logged-in user (AUTH-03): a built-in course (owner_id NULL) or one the user created.
+   * No id → the default course. Throws 404 for an unknown or someone else's course.
+   */
+  async resolveCourse(userId: string, id?: string): Promise<string> {
+    const cid = id && id.trim() ? id.trim() : COURSE;
+    if (!this.db.available) return cid; // Q&A still works without a database; ai-service filters by owner + course anyway
+    const rows = await this.db.query(`SELECT 1 FROM course WHERE id = $1 AND (owner_id IS NULL OR owner_id = $2)`, [cid, userId]);
+    if (!rows.length) throw new NotFoundException('Không tìm thấy môn học.');
+    return cid;
+  }
+
+  /** Course name and the student's readable documents by file name (Q&A: prompt wording and links to the cited page). */
+  async courseInfo(userId: string, course: string): Promise<{ name: string; documents: Map<string, number> }> {
+    const [c] = await this.db.query<{ name: string }>('SELECT name FROM course WHERE id = $1', [course]);
+    const docs = await this.db.query<{ id: number; name: string }>(
+      `SELECT id, name FROM document WHERE course_id = $1 AND status = 'indexed' AND (owner_id = $2 OR owner_id IS NULL) ORDER BY owner_id NULLS FIRST, id`,
+      [course, userId],
     );
-    return rows.map((g) => ({ id: String(g.id), output: g.output, deadline: ddmmyyyy(g.deadline), priority: PRIORITY[g.priority], status: 'Đang theo đuổi' }));
+    return { name: c?.name ?? '', documents: new Map(docs.map((d) => [d.name, d.id])) };
   }
 
-  async addGoal(body: { output?: unknown; deadline?: unknown; priority?: unknown }) {
+  async courses(userId: string) {
+    const rows = await this.db.query<{ id: string; code: string; name: string; built_in: boolean; goals: string; docs: string; shared_docs: string; enrolled: boolean }>(
+      `SELECT * FROM (
+         SELECT c.id, c.code, c.name, (c.owner_id IS NULL) AS built_in,
+                (SELECT COUNT(*) FROM goal g WHERE g.user_id = $1 AND g.course_id = c.id)     AS goals,
+                (SELECT COUNT(*) FROM document d WHERE d.owner_id = $1 AND d.course_id = c.id) AS docs,
+                (SELECT COUNT(*) FROM document d WHERE d.owner_id IS NULL AND d.course_id = c.id AND d.status = 'indexed') AS shared_docs,
+                EXISTS (SELECT 1 FROM course_enrollment e WHERE e.user_id = $1 AND e.course_id = c.id) AS enrolled
+           FROM course c
+          WHERE c.owner_id IS NULL OR c.owner_id = $1
+       ) x
+       -- A built-in course (csdl) is listed only for students who need it: they named it in the survey or added it by name
+       -- (course_enrollment), or they have a goal or an own document in it. A student of another major never sees it.
+       WHERE NOT x.built_in OR x.enrolled OR x.goals > 0 OR x.docs > 0
+       ORDER BY x.built_in, x.name`,
+      [userId],
+    );
+    return rows.map((c) => ({
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      label: `${c.code} — ${c.name}`,
+      builtIn: c.built_in,
+      goals: Number(c.goals),
+      documents: Number(c.docs) + Number(c.shared_docs),
+    }));
+  }
+
+  /**
+   * A student adds a course, by hand or from the courses named in their survey (SurveyView calls this for each one).
+   * A name that means a built-in course (e.g. "Cơ sở dữ liệu", "CSDL") joins that course, which comes with its built-in
+   * documents already indexed; any other name creates the student's own course, with no corpus: Q&A only answers from
+   * documents they upload for it.
+   */
+  async addCourse(userId: string, body: { name?: unknown; code?: unknown }) {
+    const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
+    if (name.length < 2 || name.length > 80) throw new BadRequestException('Tên môn học phải từ 2 đến 80 ký tự.');
+    const builtIn = matchBuiltInCourse(name, await this.db.query<BuiltInCourse>('SELECT id, code, name FROM course WHERE owner_id IS NULL ORDER BY id'));
+    if (builtIn) {
+      await this.db.query('INSERT INTO course_enrollment (user_id, course_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, builtIn.id]);
+      return { id: builtIn.id, builtIn: true, courses: await this.courses(userId) };
+    }
+    let code = typeof body.code === 'string' ? body.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) : '';
+    // No code given: take the initials of the name (without Vietnamese diacritics), e.g. "Marketing căn bản" → MCB.
+    if (!code) {
+      const plain = name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd');
+      code = plain.split(' ').map((w) => w[0]).join('').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'MON';
+    }
+    const visible = await this.courses(userId);
+    if (visible.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw new BadRequestException('Bạn đã có môn học cùng tên.');
+    if (visible.filter((c) => !c.builtIn).length >= 20) throw new BadRequestException('Mỗi tài khoản có tối đa 20 môn học.');
+    const id = `c${randomBytes(6).toString('hex')}`; // 13 chars: fits ai-service's 32-char course limit
+    await this.db.query(`INSERT INTO course (id, code, name, owner_id) VALUES ($1, $2, $3, $4)`, [id, code, name, userId]);
+    return { id, courses: await this.courses(userId) };
+  }
+
+  /* ---------------- Goals & documents ---------------- */
+
+  async goals(userId: string, courseId?: string) {
+    const course = await this.resolveCourse(userId, courseId);
+    const rows = await this.db.query<{ id: number; output: string; deadline: string; priority: string; status: string; plans: string }>(
+      `SELECT g.id, g.output, g.deadline, g.priority, g.status,
+              (SELECT COUNT(*) FROM plan p WHERE p.goal_id = g.id) + (SELECT COUNT(*) FROM roadmap r WHERE r.goal_id = g.id) AS plans
+         FROM goal g WHERE g.user_id = $1 AND g.course_id = $2 ORDER BY g.deadline`,
+      [userId, course],
+    );
+    // `plans`: how many plans and roadmaps hang on this goal (they are deleted with it, so the screen warns first).
+    return rows.map((g) => ({
+      id: String(g.id),
+      output: g.output,
+      deadline: ddmmyyyy(g.deadline),
+      deadlineIso: String(g.deadline).slice(0, 10),
+      priority: PRIORITY[g.priority],
+      status: 'Đang theo đuổi',
+      plans: Number(g.plans),
+    }));
+  }
+
+  /** The goal the student wrote in the survey, for a course that has no goal yet (and not already used for another course). */
+  async goalSuggestion(userId: string, courseId?: string): Promise<{ output: string | null; deadline: string | null }> {
+    const course = await this.resolveCourse(userId, courseId);
+    const [has] = await this.db.query('SELECT 1 FROM goal WHERE user_id = $1 AND course_id = $2', [userId, course]);
+    if (has) return { output: null, deadline: null };
+    const text = (await this.profileContext(userId))?.values.semester_goal?.trim();
+    if (!text) return { output: null, deadline: null };
+    const [used] = await this.db.query('SELECT 1 FROM goal WHERE user_id = $1 AND lower(output) = lower($2)', [userId, text]);
+    // The deadline is only taken when the student wrote a date in the goal itself (e.g. "thi ngày 20/12"); otherwise they pick it.
+    return { output: used ? null : text, deadline: used ? null : parseDeadline(text, today()) };
+  }
+
+  async updateGoal(userId: string, id: number, body: { output?: unknown; deadline?: unknown; priority?: unknown }) {
+    const output = typeof body.output === 'string' ? body.output.trim() : '';
+    const deadline = typeof body.deadline === 'string' ? body.deadline : '';
+    const priority = PRIORITY_IN[String(body.priority)];
+    if (!output) throw new BadRequestException('Hãy nhập đầu ra mong muốn.');
+    if (output.length > 300) throw new BadRequestException('Mục tiêu tối đa 300 ký tự.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) throw new BadRequestException('Mục tiêu cần có hạn chót.');
+    if (!priority) throw new BadRequestException('Mức ưu tiên không hợp lệ.');
+    const horizon = this.goalHorizon(deadline);
+    const [g] = await this.db.query<{ course_id: string }>(
+      'UPDATE goal SET output = $3, deadline = $4, priority = $5, horizon = $6 WHERE id = $1 AND user_id = $2 RETURNING course_id',
+      [id, userId, output, deadline, priority, horizon],
+    );
+    if (!g) throw new NotFoundException('Không tìm thấy mục tiêu.');
+    return this.goals(userId, g.course_id);
+  }
+
+  /** Deleting a goal also deletes its plans, tasks, logs and roadmap (foreign keys cascade); the screen asks before calling this. */
+  async deleteGoal(userId: string, id: number) {
+    const [g] = await this.db.query<{ course_id: string }>('DELETE FROM goal WHERE id = $1 AND user_id = $2 RETURNING course_id', [id, userId]);
+    if (!g) throw new NotFoundException('Không tìm thấy mục tiêu.');
+    return this.goals(userId, g.course_id);
+  }
+
+  /** CRS-01: a deadline 1–4 weeks ahead is a short goal, 5–20 weeks a semester goal; past or > 20 weeks is refused. */
+  private goalHorizon(deadline: string): 'short' | 'semester' {
+    const now = today();
+    if (deadline <= now) throw new BadRequestException('Hạn chót phải sau hôm nay.');
+    const weeks = Math.ceil((daysBetween(now, deadline) + 1) / 7);
+    if (weeks > 20) throw new BadRequestException(`Hạn chót cách ${weeks} tuần; tối đa 20 tuần (1–4 tuần là ngắn hạn, 5–20 tuần là học kỳ).`);
+    return weeks <= 4 ? 'short' : 'semester';
+  }
+
+  async addGoal(userId: string, body: { output?: unknown; deadline?: unknown; priority?: unknown }, courseId?: string) {
+    const course = await this.resolveCourse(userId, courseId);
     const output = typeof body.output === 'string' ? body.output.trim() : '';
     const deadline = typeof body.deadline === 'string' ? body.deadline : '';
     const priority = PRIORITY_IN[String(body.priority)];
     if (!output) throw new BadRequestException('Hãy nhập đầu ra mong muốn.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) throw new BadRequestException('Mục tiêu cần có hạn chót.');
     if (!priority) throw new BadRequestException('Mức ưu tiên không hợp lệ.');
-    await this.db.query(`INSERT INTO goal (user_id, course_id, output, deadline, priority) VALUES ($1, $2, $3, $4, $5)`, [
-      DEMO_USER,
-      COURSE,
+    const horizon = this.goalHorizon(deadline);
+    // One goal per course: the roadmap and the weekly plan follow a single goal, so a second one would never get a plan.
+    const [open] = await this.db.query(`SELECT 1 FROM goal WHERE user_id = $1 AND course_id = $2 AND status = 'active'`, [userId, course]);
+    if (open) throw new BadRequestException('Môn này đã có một mục tiêu đang theo đuổi. Hãy thêm môn khác, hoặc dùng mục tiêu hiện có.');
+    await this.db.query(`INSERT INTO goal (user_id, course_id, output, deadline, priority, horizon) VALUES ($1, $2, $3, $4, $5, $6)`, [
+      userId,
+      course,
       output,
       deadline,
       priority,
+      horizon,
     ]);
-    return this.goals();
+    return this.goals(userId, course);
   }
 
-  async documents() {
-    const rows = await this.db.query<{ id: number; name: string; kind: string; pages: number | null; status: string; error: string | null }>(
-      `SELECT id, name, kind, pages, status, error FROM document WHERE owner_id = $1 AND course_id = $2 ORDER BY id`,
-      [DEMO_USER, COURSE],
+  async documents(userId: string, courseId?: string) {
+    const course = await this.resolveCourse(userId, courseId);
+    // Built-in documents of the course (owner_id NULL, shared by every account) first, then the student's own uploads.
+    const rows = await this.db.query<{ id: number; name: string; kind: string; pages: number | null; status: string; error: string | null; shared: boolean }>(
+      `SELECT id, name, kind, pages, status, error, (owner_id IS NULL) AS shared FROM document
+        WHERE (owner_id = $1 OR owner_id IS NULL) AND course_id = $2 ORDER BY (owner_id IS NULL) DESC, id`,
+      [userId, course],
     );
     return rows.map((d) => ({
       id: String(d.id),
@@ -322,181 +595,211 @@ export class DataService {
       pages: d.pages ? `${d.pages} trang` : undefined,
       status: DOC_STATUS[d.status],
       error: d.error ?? undefined,
+      shared: d.shared || undefined,
     }));
   }
 
-  async addDocument(body: { name?: unknown; kind?: unknown; size?: unknown }) {
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
+  private readonly pyUrl = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
+
+  /** The student's own document or a built-in one of the course (owner comes from the session, so another student's id is a 404). */
+  private async ownDocument(userId: string, id: number): Promise<{ name: string; course_id: string }> {
+    const [d] = await this.db.query<{ name: string; course_id: string }>('SELECT name, course_id FROM document WHERE id = $1 AND (owner_id = $2 OR owner_id IS NULL)', [id, userId]);
+    if (!d) throw new NotFoundException('Không tìm thấy tài liệu.');
+    return d;
+  }
+
+  private async pages(userId: string, id: number, path: 'info' | 'page', extra: Record<string, string> = {}): Promise<Response> {
+    const d = await this.ownDocument(userId, id);
+    const q = new URLSearchParams({ owner: userId, course: d.course_id, doc: d.name, ...extra });
+    let res: Response;
+    try {
+      res = await fetch(`${this.pyUrl}/doc/${path}?${q}`, { signal: AbortSignal.timeout(20000) });
+    } catch {
+      throw new ServiceUnavailableException('Chưa kết nối được dịch vụ AI để hiển thị slide.');
+    }
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { detail?: { message?: string } };
+      throw new NotFoundException(body.detail?.message ?? 'Chưa có slide cho tài liệu này.');
+    }
+    return res;
+  }
+
+  /** Number of pages when the original PDF is available (404 otherwise, so the screen can fall back to the task summary). */
+  async documentPages(userId: string, id: number) {
+    const res = await this.pages(userId, id, 'info');
+    const { pages } = (await res.json()) as { pages: number };
+    return { pages };
+  }
+
+  async documentPage(userId: string, id: number, page: number, width: number): Promise<Buffer> {
+    const res = await this.pages(userId, id, 'page', { page: String(page), width: String(Math.min(1600, Math.max(320, width))) });
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  /** Call ai-service; errors are returned as {code, message} (FastAPI wraps them in `detail`). */
+  private async callAi(method: 'POST' | 'DELETE', path: string, body?: unknown, timeoutMs = 120000): Promise<{ ok: boolean; status: number; data: any }> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${this.pyUrl}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+      });
+      return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async addDocument(userId: string, body: { name?: unknown; kind?: unknown; size?: unknown; contentB64?: unknown }, courseId?: string) {
+    const course = await this.resolveCourse(userId, courseId);
+    // Keep only the file name, drop any accompanying directories.
+    const name = typeof body.name === 'string' ? body.name.trim().replace(/^.*[\\/]/, '') : '';
     const kind = KIND_IN[String(body.kind)];
-    const size = Number(body.size) || 0;
+    const content = typeof body.contentB64 === 'string' ? body.contentB64 : '';
+    const size = Number(body.size) || Math.floor((content.length * 3) / 4);
     if (!name || !/\.(pdf|docx|txt)$/i.test(name)) throw new BadRequestException('Chỉ nhận PDF có chữ, DOCX hoặc TXT.');
     if (!kind) throw new BadRequestException('Loại tài liệu không hợp lệ.');
-    if (size > 20 * 1024 * 1024) {
-      await this.db.query(`INSERT INTO document (owner_id, course_id, name, kind, status, error) VALUES ($1, $2, $3, $4, 'failed', 'File vượt quá 20 MB.')`, [
-        DEMO_USER,
-        COURSE,
-        name,
-        kind,
-      ]);
-      return this.documents();
-    }
+    const fail = async (message: string) => {
+      await this.db.query(`INSERT INTO document (owner_id, course_id, name, kind, status, error) VALUES ($1, $2, $3, $4, 'failed', $5)`, [userId, course, name, kind, message]);
+      return this.documents(userId, course);
+    };
+    if (size > 20 * 1024 * 1024) return fail('File vượt quá 20 MB.');
+    if (!content) throw new BadRequestException('Thiếu nội dung file.');
+    const dup = await this.db.query<{ shared: boolean }>(
+      `SELECT (owner_id IS NULL) AS shared FROM document WHERE (owner_id = $1 OR owner_id IS NULL) AND course_id = $2 AND name = $3 AND status <> 'failed'`,
+      [userId, course, name],
+    );
+    if (dup.some((d) => d.shared)) throw new BadRequestException('Tài liệu này đã có sẵn trong môn học, không cần tải lên.');
+    if (dup.length) throw new BadRequestException('Đã có tài liệu cùng tên. Hãy xoá bản cũ trước khi tải lại.');
+
     const [doc] = await this.db.query<{ id: number }>(
       `INSERT INTO document (owner_id, course_id, name, kind, status) VALUES ($1, $2, $3, $4, 'processing') RETURNING id`,
-      [DEMO_USER, COURSE, name, kind],
+      [userId, course, name, kind],
     );
-    // Bản demo: mô phỏng trích chữ + lập chỉ mục; file có "scan" trong tên giả lập PDF quét không có lớp chữ.
-    setTimeout(() => {
-      const scanned = /scan/i.test(name);
-      void this.db
-        .query(`UPDATE document SET status = $1, error = $2, pages = $3 WHERE id = $4`, [
-          scanned ? 'failed' : 'indexed',
-          scanned ? SCANNED_ERROR : null,
-          scanned || !/\.pdf$/i.test(name) ? null : 12,
-          doc.id,
-        ])
-        .catch(() => undefined);
-    }, 2000);
-    return this.documents();
+    // owner comes from the login session; ai-service only accepts it from NestJS. "Reference material" goes into the trusted source group (course).
+    let status = 'failed';
+    let error: string | null = null;
+    try {
+      const r = await this.callAi('POST', '/ingest', { owner: userId, course, filename: name, content_b64: content, kind: kind === 'own_work' ? 'own_work' : 'course' });
+      if (r.ok) status = 'indexed';
+      else error = r.data?.detail?.message ?? `Dịch vụ AI từ chối tài liệu (HTTP ${r.status}).`;
+    } catch (e) {
+      error = 'Dịch vụ AI chưa phản hồi nên chưa lập chỉ mục được. Hãy thử lại sau.';
+      this.logger.warn(`/ingest lỗi: ${(e as Error).message}`);
+    }
+    await this.db.query(`UPDATE document SET status = $1, error = $2 WHERE id = $3`, [status, error, doc.id]);
+    return this.documents(userId, course);
   }
 
-  async deleteDocument(id: number) {
-    // Xoá tài liệu kéo theo chunk (ON DELETE CASCADE) để không còn được truy xuất (AUTH-04).
-    const rows = await this.db.query(`DELETE FROM document WHERE id = $1 AND owner_id = $2 RETURNING id`, [id, DEMO_USER]);
-    if (!rows.length) throw new NotFoundException('Không tìm thấy tài liệu.');
-    return this.documents();
+  async deleteDocument(userId: string, id: number) {
+    const [doc] = await this.db.query<{ name: string; status: string; course_id: string }>(
+      `SELECT name, status, course_id FROM document WHERE id = $1 AND owner_id = $2`,
+      [id, userId],
+    );
+    if (!doc) throw new NotFoundException('Không tìm thấy tài liệu.');
+    // Remove the chunks from the index first; if ai-service fails, keep the record so no "orphan" chunks remain that could still be retrieved (AUTH-04).
+    if (doc.status === 'indexed') {
+      try {
+        const r = await this.callAi('DELETE', `/ingest?owner=${encodeURIComponent(userId)}&course=${encodeURIComponent(doc.course_id)}&doc=${encodeURIComponent(doc.name)}`, undefined, 60000);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      } catch (e) {
+        this.logger.warn(`Không gỡ được tài liệu khỏi chỉ mục: ${(e as Error).message}`);
+        throw new ServiceUnavailableException('Chưa gỡ được tài liệu khỏi chỉ mục vì dịch vụ AI không phản hồi. Hãy thử lại.');
+      }
+    }
+    await this.db.query(`DELETE FROM document WHERE id = $1 AND owner_id = $2`, [id, userId]);
+    return this.documents(userId, doc.course_id);
   }
 
-  /* ---------------- Báo cáo tuần ---------------- */
+  /* ---------------- Weekly report ---------------- */
 
   async reportWeeks() {
     const current = this.weekStartOf(today());
     return [addDays(current, -14), addDays(current, -7)].map((s) => ({ start: s, label: `${ddmm(s)} – ${ddmm(addDays(s, 6))}` }));
   }
 
-  /** Ảnh chụp 7 ngày tính hoàn toàn bằng SQL; LLM chỉ viết lời (RPT-01, RPT-02). */
-  private async snapshot(start: string, planId: number | null) {
-    const end = addDays(start, 6);
-    const [s] = await this.db.query<{ total: string; done: string; planned: string; logged: string; overdue: string; missing: string; logs: string }>(
-      `WITH t AS (
-         SELECT t.* FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
-          WHERE g.user_id = $1 AND t.date BETWEEN $2 AND $3 AND ($4::int IS NULL OR t.plan_id = $4)
-       )
-       SELECT COUNT(*)                                                         AS total,
-              COUNT(*) FILTER (WHERE status = 'done')                          AS done,
-              COALESCE(SUM(minutes), 0)                                        AS planned,
-              (SELECT COALESCE(SUM(l.minutes), 0) FROM study_log l WHERE l.task_id IN (SELECT id FROM t)) AS logged,
-              COUNT(*) FILTER (WHERE status NOT IN ('done', 'skipped') AND date < $5) AS overdue,
-              (SELECT COUNT(DISTINCT d.date) FROM t d
-                WHERE NOT EXISTS (SELECT 1 FROM study_log l WHERE l.user_id = $1 AND l.date = d.date)) AS missing,
-              (SELECT COUNT(*) FROM study_log l WHERE l.task_id IN (SELECT id FROM t)) AS logs
-         FROM t`,
-      [DEMO_USER, start, end, planId, today()],
-    );
-    return {
-      total: Number(s.total),
-      done: Number(s.done),
-      planned: Number(s.planned),
-      logged: Number(s.logged),
-      overdue: Number(s.overdue),
-      missingDays: Number(s.missing),
-      logCount: Number(s.logs),
-    };
-  }
-
-  async report(start: string, generate = false) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) throw new BadRequestException('Tuần không hợp lệ.');
-    const end = addDays(start, 6);
-    const [row] = await this.db.query<{ id: number; plan_id: number | null; narrative: string | null; snapshot: unknown }>(
-      `SELECT id, plan_id, narrative, snapshot FROM report WHERE user_id = $1 AND course_id = $2 AND period_start = $3`,
-      [DEMO_USER, COURSE, start],
-    );
-    if (!row && !generate) return { start, label: `${ddmm(start)} – ${ddmm(end)}`, generated: false };
-
-    const snap = await this.snapshot(start, row?.plan_id ?? null);
-    let reportId = row?.id;
-    if (generate) {
-      const [saved] = await this.db.query<{ id: number }>(
-        `INSERT INTO report (user_id, course_id, period_start, period_end, plan_id, snapshot)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (user_id, course_id, period_start) DO UPDATE SET snapshot = EXCLUDED.snapshot, created_at = now()
-         RETURNING id`,
-        [DEMO_USER, COURSE, start, end, row?.plan_id ?? null, JSON.stringify(snap)],
-      );
-      reportId = saved.id;
-    }
-    const noData = snap.logCount === 0;
-    const suggestions = noData
-      ? []
-      : await this.db.query<{ id: number; title: string; reason: string; evidence_ids: string[]; diff: { from: string; to: string }; status: string }>(
-          `SELECT id, title, reason, evidence_ids, diff, status FROM suggestion WHERE report_id = $1 ORDER BY id LIMIT 3`,
-          [reportId],
-        );
-    return {
-      start,
-      label: `${ddmm(start)} – ${ddmm(end)}`,
-      generated: true,
-      logCount: snap.logCount,
-      snapshot: snap,
-      narrative: noData ? null : row?.narrative ?? null,
-      suggestions: suggestions.map((s) => ({
-        id: String(s.id),
-        title: s.title,
-        reason: s.reason,
-        evidence: s.evidence_ids,
-        diff: s.diff,
-        status: s.status,
-      })),
-    };
-  }
-
-  async decideSuggestion(id: number, decision: unknown) {
+  async decideSuggestion(userId: string, id: number, decision: unknown) {
     if (decision !== 'accepted' && decision !== 'rejected') throw new BadRequestException('Quyết định không hợp lệ.');
     return this.db.tx(async (q) => {
-      const [s] = await q<{ id: number; status: string }>(
-        `SELECT s.id, s.status FROM suggestion s JOIN report r ON r.id = s.report_id WHERE s.id = $1 AND r.user_id = $2`,
-        [id, DEMO_USER],
+      const [s] = await q<{ id: number; status: string; course_id: string; base_version_id: number | null; diff: { change?: { taskId: number | null; title?: string; minutes?: number; date?: string } } }>(
+        `SELECT s.id, s.status, r.course_id, s.base_version_id, s.diff FROM suggestion s JOIN report r ON r.id = s.report_id WHERE s.id = $1 AND r.user_id = $2`,
+        [id, userId],
       );
       if (!s) throw new NotFoundException('Không tìm thấy gợi ý.');
       if (s.status !== 'pending') throw new BadRequestException('Gợi ý này đã được xử lý.');
       if (decision === 'rejected') {
-        // Bỏ qua gợi ý không đổi kế hoạch (RPT-03).
+        // Skip suggestions that do not change the plan (RPT-03).
         await q(`UPDATE suggestion SET status = 'rejected' WHERE id = $1`, [id]);
         return { status: 'rejected' };
       }
+      // The plan of the report's own course: a student with several courses has one active plan in each.
       const [active] = await q<PlanRow>(
-        `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND p.status = 'active' ORDER BY p.week_start DESC LIMIT 1`,
-        [DEMO_USER],
+        `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND g.course_id = $3 AND p.status = 'active' AND p.week_start <= $2 ORDER BY p.week_start DESC LIMIT 1`,
+        [userId, this.weekStartOf(today()), s.course_id],
       );
+      // RPT-03: a suggestion written against an older plan expires instead of being applied to a plan it never saw.
+      if (s.base_version_id !== null && active?.id !== s.base_version_id) {
+        await q(`UPDATE suggestion SET status = 'expired' WHERE id = $1`, [id]);
+        return { status: 'expired' };
+      }
       const newPlanId = active ? await this.cloneAsDraft(q, active, `Từ gợi ý #${id} trong báo cáo tuần`) : null;
+      const change = s.diff?.change;
+      if (newPlanId && change) {
+        if (change.taskId === null) {
+          await q(
+            `INSERT INTO task (plan_id, date, minutes, title, output, done_criterion) VALUES ($1, $2, $3, $4, $5, $6)`,
+            [newPlanId, change.date, change.minutes, change.title, 'Ôn lại theo gợi ý báo cáo tuần', 'Làm lại đúng các câu đã sai'],
+          );
+        } else {
+          // cloneAsDraft records which task each copy comes from.
+          await q(
+            `UPDATE task SET title = COALESCE($3, title), minutes = COALESCE($4, minutes), date = COALESCE($5::date, date) WHERE plan_id = $1 AND copied_from = $2`,
+            [newPlanId, change.taskId, change.title ?? null, change.minutes ?? null, change.date ?? null],
+          );
+        }
+      }
       await q(`UPDATE suggestion SET status = 'accepted', new_plan_id = $2 WHERE id = $1`, [id, newPlanId]);
       const [v] = newPlanId ? await q<{ version: number }>(`SELECT version FROM plan WHERE id = $1`, [newPlanId]) : [];
       return { status: 'accepted', newPlanVersion: v?.version ?? null };
     });
   }
 
-  /* ---------------- Hồ sơ ---------------- */
+  /* ---------------- Profile ---------------- */
 
-  async profile() {
+  async profile(userId: string) {
     const [p] = await this.db.query<{ version: number; data: Record<string, string | null>; origins: Record<string, string>; source_text: string | null; confirmed_at: Date | null }>(
       `SELECT version, data, origins, source_text, confirmed_at FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 1`,
-      [DEMO_USER],
+      [userId],
     );
     if (!p) return null;
+    const history = await this.db.query<{ version: number; confirmed_at: string | null }>('SELECT version, confirmed_at FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 10', [userId]);
+    const data: Record<string, string | null> = {};
+    const origins: Record<string, string> = {};
+    for (const [k, v] of Object.entries(p.data)) {
+      const key = LEGACY_KEYS[k] ?? k;
+      if (data[key]) continue; // a current key wins over a legacy one
+      data[key] = v;
+      if (p.origins[k]) origins[key] = p.origins[k];
+    }
     return {
       version: p.version,
       confirmedAt: p.confirmed_at ? ddmmyyyy(new Date(p.confirmed_at).toISOString().slice(0, 10)) : null,
       sourceText: p.source_text ?? '',
+      history: history.map((h) => ({ version: h.version, date: h.confirmed_at ? ddmmyyyy(new Date(h.confirmed_at).toISOString().slice(0, 10)) : '' })),
       fields: PROFILE_FIELDS.map((f) => ({
         key: f.key,
         label: f.label,
-        value: p.data[f.key] ?? null,
-        source: p.data[f.key] ? ORIGIN[p.origins[f.key]] : undefined,
-        question: f.question,
+        value: data[f.key] ?? null,
+        source: data[f.key] ? ORIGIN[origins[f.key]] : undefined,
+        question: data[f.key] ? undefined : f.question,
       })),
     };
   }
 
-  async saveProfile(body: { sourceText?: unknown; fields?: unknown }) {
+  async saveProfile(userId: string, body: { sourceText?: unknown; fields?: unknown }) {
     if (!Array.isArray(body.fields)) throw new BadRequestException('Thiếu danh sách trường hồ sơ.');
     const data: Record<string, string | null> = {};
     const origins: Record<string, string> = {};
@@ -506,23 +809,92 @@ export class DataService {
       if (data[f.key]) origins[f.key] = ORIGIN_IN[f.source ?? ''] === 'typed' ? 'typed' : 'confirmed';
     }
     const sourceText = typeof body.sourceText === 'string' ? body.sourceText.slice(0, 2000) : null;
-    // Chỉ lưu khi người dùng xác nhận; mỗi lần xác nhận là một phiên bản mới (PRO-04).
-    await this.db.query(
-      `INSERT INTO profile_version (user_id, version, data, origins, source_text, confirmed_at)
-       SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4, now() FROM profile_version WHERE user_id = $1`,
-      [DEMO_USER, JSON.stringify(data), JSON.stringify(origins), sourceText],
-    );
-    return this.profile();
+    // Saved only when the user confirms; each confirmation is a new version (PRO-04).
+    // The fixed busy hours are copied into busy_slot in the same transaction: the weekly plan and its validator read that table.
+    const slots = parseBusySlots(data.busy_slots);
+    await this.db.tx(async (q) => {
+      await q(
+        `INSERT INTO profile_version (user_id, version, data, origins, source_text, confirmed_at)
+         SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4, now() FROM profile_version WHERE user_id = $1`,
+        [userId, JSON.stringify(data), JSON.stringify(origins), sourceText],
+      );
+      await q('DELETE FROM busy_slot WHERE user_id = $1', [userId]);
+      for (const s of slots) {
+        await q(`INSERT INTO busy_slot (user_id, weekday, label, all_day, start_at, end_at) VALUES ($1, $2, $3, $4, $5, $6)`, [
+          userId,
+          s.weekday,
+          s.label.slice(0, 80),
+          s.allDay,
+          s.start,
+          s.end,
+        ]);
+      }
+    });
+    return this.profile(userId);
   }
 
-  /* ---------------- Hỏi đáp ---------------- */
+  /** Latest profile as {id of the version row, key → value}; null when the student has not confirmed a profile yet. */
+  async profileContext(userId: string): Promise<{ id: number; values: Record<string, string | null> } | null> {
+    const [p] = await this.db.query<{ id: number; data: Record<string, string | null> }>(
+      `SELECT id, data FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 1`,
+      [userId],
+    );
+    if (!p) return null;
+    const values: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(p.data)) {
+      const key = LEGACY_KEYS[k] ?? k;
+      if (!values[key]) values[key] = v;
+    }
+    return { id: p.id, values };
+  }
 
-  async saveInteraction(taskId: string | null, question: string, answer: string, cited: string[], config: object, latencyMs: number) {
+  /** Where the student is in the 4 "Get started" steps, computed from the database (not from the browser). */
+  async setup(userId: string) {
+    const [r] = await this.db.query<{ survey: boolean; course: boolean; roadmap: boolean; plan: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM profile_version WHERE user_id = $1) AS survey,
+              EXISTS (SELECT 1 FROM goal g WHERE g.user_id = $1
+                        AND EXISTS (SELECT 1 FROM document d WHERE (d.owner_id = $1 OR d.owner_id IS NULL) AND d.course_id = g.course_id AND d.status = 'indexed')) AS course,
+              EXISTS (SELECT 1 FROM roadmap r JOIN goal g ON g.id = r.goal_id WHERE g.user_id = $1 AND r.status = 'active') AS roadmap,
+              EXISTS (SELECT 1 FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND p.status = 'active') AS plan`,
+      [userId],
+    );
+    return r;
+  }
+
+  /** Course of a task that belongs to this user (null otherwise); lets Q&A from the Today page search the right course. */
+  async courseOfTask(userId: string, taskId: number): Promise<string | null> {
+    const [r] = await this.db.query<{ course_id: string }>(
+      `SELECT g.course_id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
+      [taskId, userId],
+    );
+    return r?.course_id ?? null;
+  }
+
+  /* ---------------- Q&A ---------------- */
+
+  async saveInteraction(userId: string, taskId: string | null, question: string, answer: string, cited: string[], config: object, latencyMs: number) {
     if (!this.db.available) return;
-    const tid = taskId && /^\d+$/.test(taskId) ? Number(taskId) : null;
+    let tid = taskId && /^\d+$/.test(taskId) ? Number(taskId) : null;
+    if (tid !== null) {
+      // Do not let a Q&A turn attach to someone else's task (AUTH-03).
+      const owned = await this.db.query(
+        `SELECT 1 FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
+        [tid, userId],
+      );
+      if (!owned.length) tid = null;
+    }
     await this.db.query(
       `INSERT INTO interaction (user_id, task_id, question, answer, cited_chunk_ids, config, latency_ms) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [DEMO_USER, tid, question, answer, cited, JSON.stringify(config), latencyMs],
+      [userId, tid, question, answer, cited, JSON.stringify(config), latencyMs],
+    );
+  }
+
+  /** One row per Claude call made for a user (llm_call_log); skipped when the LLM was not called. */
+  async saveLlmCall(userId: string, purpose: string, model: string | null, tokensIn: number, tokensOut: number, costUsd: number, cacheHit: boolean) {
+    if (!this.db.available) return;
+    await this.db.query(
+      `INSERT INTO llm_call_log (user_id, purpose, model, tokens_in, tokens_out, cost_usd, cache_hit) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [userId, purpose, model, tokensIn, tokensOut, costUsd, cacheHit],
     );
   }
 }

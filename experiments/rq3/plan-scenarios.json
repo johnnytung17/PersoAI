@@ -1,0 +1,1683 @@
+{
+ "note": "30 kịch bản kế hoạch tuần cho RQ3, sinh một lần bằng seed 3 (experiments/rq3), không chỉnh sau khi chạy.",
+ "scenarios": [
+  {
+   "id": "p01",
+   "group": "thoáng",
+   "desc": "Ít giờ bận, quỹ giờ dư so với cột mốc",
+   "weekStart": "2026-12-21",
+   "budget": 360,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối",
+   "restDays": [],
+   "busy": {
+    "3": [
+     {
+      "label": "Học nhóm",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "JOIN",
+    "minutes": 270,
+    "output": "Viết đúng 5 truy vấn JOIN 2–3 bảng",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p02",
+   "group": "thoáng",
+   "desc": "Ít giờ bận, quỹ giờ dư so với cột mốc",
+   "weekStart": "2026-12-21",
+   "budget": 360,
+   "sessionLengthMin": 45,
+   "preferredTimes": "sáng",
+   "restDays": [
+    7
+   ],
+   "busy": {
+    "3": [
+     {
+      "label": "Học nhóm",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "GROUP BY",
+    "minutes": 240,
+    "output": "Viết 5 truy vấn gộp nhóm có HAVING",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p03",
+   "group": "thoáng",
+   "desc": "Ít giờ bận, quỹ giờ dư so với cột mốc",
+   "weekStart": "2026-12-21",
+   "budget": 480,
+   "sessionLengthMin": 45,
+   "preferredTimes": "chiều",
+   "restDays": [],
+   "busy": {
+    "3": [
+     {
+      "label": "Học nhóm",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "Chuẩn hoá",
+    "minutes": 270,
+    "output": "Chuẩn hoá 2 lược đồ lên 3NF",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p04",
+   "group": "thoáng",
+   "desc": "Ít giờ bận, quỹ giờ dư so với cột mốc",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối 19:00–21:00",
+   "restDays": [
+    7
+   ],
+   "busy": {
+    "3": [
+     {
+      "label": "Học nhóm",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "SQL cơ bản",
+    "minutes": 270,
+    "output": "Viết 8 truy vấn SELECT có điều kiện",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p05",
+   "group": "thoáng",
+   "desc": "Ít giờ bận, quỹ giờ dư so với cột mốc",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 45,
+   "preferredTimes": "sáng sớm",
+   "restDays": [],
+   "busy": {
+    "3": [
+     {
+      "label": "Học nhóm",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "Khóa",
+    "minutes": 240,
+    "output": "Xác định khóa cho 4 lược đồ",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p06",
+   "group": "thoáng",
+   "desc": "Ít giờ bận, quỹ giờ dư so với cột mốc",
+   "weekStart": "2026-12-21",
+   "budget": 420,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối",
+   "restDays": [
+    7
+   ],
+   "busy": {
+    "3": [
+     {
+      "label": "Học nhóm",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "JOIN",
+    "minutes": 270,
+    "output": "Viết đúng 5 truy vấn JOIN 2–3 bảng",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p07",
+   "group": "quỹ chật",
+   "desc": "Cột mốc cần nhiều phút hơn quỹ giờ tuần",
+   "weekStart": "2026-12-21",
+   "budget": 60,
+   "sessionLengthMin": 60,
+   "preferredTimes": "sáng",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "GROUP BY",
+    "minutes": 120,
+    "output": "Viết 5 truy vấn gộp nhóm có HAVING",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p08",
+   "group": "quỹ chật",
+   "desc": "Cột mốc cần nhiều phút hơn quỹ giờ tuần",
+   "weekStart": "2026-12-21",
+   "budget": 90,
+   "sessionLengthMin": 60,
+   "preferredTimes": "chiều",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "Chuẩn hoá",
+    "minutes": 270,
+    "output": "Chuẩn hoá 2 lược đồ lên 3NF",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p09",
+   "group": "quỹ chật",
+   "desc": "Cột mốc cần nhiều phút hơn quỹ giờ tuần",
+   "weekStart": "2026-12-21",
+   "budget": 90,
+   "sessionLengthMin": 60,
+   "preferredTimes": "tối 19:00–21:00",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "SQL cơ bản",
+    "minutes": 210,
+    "output": "Viết 8 truy vấn SELECT có điều kiện",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p10",
+   "group": "quỹ chật",
+   "desc": "Cột mốc cần nhiều phút hơn quỹ giờ tuần",
+   "weekStart": "2026-12-21",
+   "budget": 60,
+   "sessionLengthMin": 60,
+   "preferredTimes": "sáng sớm",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "Khóa",
+    "minutes": 120,
+    "output": "Xác định khóa cho 4 lược đồ",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p11",
+   "group": "quỹ chật",
+   "desc": "Cột mốc cần nhiều phút hơn quỹ giờ tuần",
+   "weekStart": "2026-12-21",
+   "budget": 60,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "JOIN",
+    "minutes": 240,
+    "output": "Viết đúng 5 truy vấn JOIN 2–3 bảng",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p12",
+   "group": "quỹ chật",
+   "desc": "Cột mốc cần nhiều phút hơn quỹ giờ tuần",
+   "weekStart": "2026-12-21",
+   "budget": 120,
+   "sessionLengthMin": 60,
+   "preferredTimes": "sáng",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "GROUP BY",
+    "minutes": 180,
+    "output": "Viết 5 truy vấn gộp nhóm có HAVING",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p13",
+   "group": "lịch bận dày",
+   "desc": "Bận gần hết ngày trong tuần, cuối tuần có ca đêm/về quê/làm thêm",
+   "weekStart": "2026-12-21",
+   "budget": 180,
+   "sessionLengthMin": 90,
+   "preferredTimes": "chiều",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "6": [
+     {
+      "label": "Ca đêm",
+      "start": "22:00",
+      "end": "06:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "Chuẩn hoá",
+    "minutes": 150,
+    "output": "Chuẩn hoá 2 lược đồ lên 3NF",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p14",
+   "group": "lịch bận dày",
+   "desc": "Bận gần hết ngày trong tuần, cuối tuần có ca đêm/về quê/làm thêm",
+   "weekStart": "2026-12-21",
+   "budget": 180,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối 19:00–21:00",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "6": [
+     {
+      "label": "Về quê",
+      "allDay": true
+     }
+    ],
+    "7": [
+     {
+      "label": "Về quê",
+      "allDay": true
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "SQL cơ bản",
+    "minutes": 180,
+    "output": "Viết 8 truy vấn SELECT có điều kiện",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p15",
+   "group": "lịch bận dày",
+   "desc": "Bận gần hết ngày trong tuần, cuối tuần có ca đêm/về quê/làm thêm",
+   "weekStart": "2026-12-21",
+   "budget": 240,
+   "sessionLengthMin": 90,
+   "preferredTimes": "sáng sớm",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "7": [
+     {
+      "label": "Làm thêm",
+      "start": "08:00",
+      "end": "22:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "Khóa",
+    "minutes": 180,
+    "output": "Xác định khóa cho 4 lược đồ",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p16",
+   "group": "lịch bận dày",
+   "desc": "Bận gần hết ngày trong tuần, cuối tuần có ca đêm/về quê/làm thêm",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 90,
+   "preferredTimes": "tối",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "6": [
+     {
+      "label": "Ca đêm",
+      "start": "22:00",
+      "end": "06:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "JOIN",
+    "minutes": 180,
+    "output": "Viết đúng 5 truy vấn JOIN 2–3 bảng",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p17",
+   "group": "lịch bận dày",
+   "desc": "Bận gần hết ngày trong tuần, cuối tuần có ca đêm/về quê/làm thêm",
+   "weekStart": "2026-12-21",
+   "budget": 240,
+   "sessionLengthMin": 90,
+   "preferredTimes": "sáng",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "6": [
+     {
+      "label": "Về quê",
+      "allDay": true
+     }
+    ],
+    "7": [
+     {
+      "label": "Về quê",
+      "allDay": true
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "GROUP BY",
+    "minutes": 180,
+    "output": "Viết 5 truy vấn gộp nhóm có HAVING",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p18",
+   "group": "lịch bận dày",
+   "desc": "Bận gần hết ngày trong tuần, cuối tuần có ca đêm/về quê/làm thêm",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 45,
+   "preferredTimes": "chiều",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi làm",
+      "start": "07:00",
+      "end": "20:30"
+     }
+    ],
+    "7": [
+     {
+      "label": "Làm thêm",
+      "start": "08:00",
+      "end": "22:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "Chuẩn hoá",
+    "minutes": 180,
+    "output": "Chuẩn hoá 2 lược đồ lên 3NF",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p19",
+   "group": "hạn chót giữa tuần",
+   "desc": "Hạn chót rơi vào giữa tuần",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối 19:00–21:00",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ]
+   },
+   "deadline": "2026-12-22",
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "SQL cơ bản",
+    "minutes": 180,
+    "output": "Viết 8 truy vấn SELECT có điều kiện",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p20",
+   "group": "hạn chót giữa tuần",
+   "desc": "Hạn chót rơi vào giữa tuần",
+   "weekStart": "2026-12-21",
+   "budget": 240,
+   "sessionLengthMin": 45,
+   "preferredTimes": "sáng sớm",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ]
+   },
+   "deadline": "2026-12-22",
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "Khóa",
+    "minutes": 240,
+    "output": "Xác định khóa cho 4 lược đồ",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p21",
+   "group": "hạn chót giữa tuần",
+   "desc": "Hạn chót rơi vào giữa tuần",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ]
+   },
+   "deadline": "2026-12-24",
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "JOIN",
+    "minutes": 240,
+    "output": "Viết đúng 5 truy vấn JOIN 2–3 bảng",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p22",
+   "group": "hạn chót giữa tuần",
+   "desc": "Hạn chót rơi vào giữa tuần",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 45,
+   "preferredTimes": "sáng",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ]
+   },
+   "deadline": "2026-12-24",
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "GROUP BY",
+    "minutes": 240,
+    "output": "Viết 5 truy vấn gộp nhóm có HAVING",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p23",
+   "group": "hạn chót giữa tuần",
+   "desc": "Hạn chót rơi vào giữa tuần",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 45,
+   "preferredTimes": "chiều",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ]
+   },
+   "deadline": "2026-12-24",
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "Chuẩn hoá",
+    "minutes": 240,
+    "output": "Chuẩn hoá 2 lược đồ lên 3NF",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p24",
+   "group": "hạn chót giữa tuần",
+   "desc": "Hạn chót rơi vào giữa tuần",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối 19:00–21:00",
+   "restDays": [],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "07:00",
+      "end": "11:30"
+     }
+    ]
+   },
+   "deadline": "2026-12-23",
+   "otherMinutes": 0,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "SQL cơ bản",
+    "minutes": 180,
+    "output": "Viết 8 truy vấn SELECT có điều kiện",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p25",
+   "group": "nhiều môn",
+   "desc": "Môn khác đã dùng phần lớn quỹ giờ; có 2 ngày nghỉ",
+   "weekStart": "2026-12-21",
+   "budget": 420,
+   "sessionLengthMin": 45,
+   "preferredTimes": "sáng sớm",
+   "restDays": [
+    6,
+    7
+   ],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 300,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "Khóa",
+    "minutes": 180,
+    "output": "Xác định khóa cho 4 lược đồ",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p26",
+   "group": "nhiều môn",
+   "desc": "Môn khác đã dùng phần lớn quỹ giờ; có 2 ngày nghỉ",
+   "weekStart": "2026-12-21",
+   "budget": 420,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối",
+   "restDays": [
+    6,
+    7
+   ],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 270,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "JOIN",
+    "minutes": 180,
+    "output": "Viết đúng 5 truy vấn JOIN 2–3 bảng",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p27",
+   "group": "nhiều môn",
+   "desc": "Môn khác đã dùng phần lớn quỹ giờ; có 2 ngày nghỉ",
+   "weekStart": "2026-12-21",
+   "budget": 360,
+   "sessionLengthMin": 45,
+   "preferredTimes": "sáng",
+   "restDays": [
+    6,
+    7
+   ],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 210,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "GROUP BY",
+    "minutes": 180,
+    "output": "Viết 5 truy vấn gộp nhóm có HAVING",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p28",
+   "group": "nhiều môn",
+   "desc": "Môn khác đã dùng phần lớn quỹ giờ; có 2 ngày nghỉ",
+   "weekStart": "2026-12-21",
+   "budget": 420,
+   "sessionLengthMin": 45,
+   "preferredTimes": "chiều",
+   "restDays": [
+    6,
+    7
+   ],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 270,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf"
+   ],
+   "milestone": {
+    "topic": "Chuẩn hoá",
+    "minutes": 180,
+    "output": "Chuẩn hoá 2 lược đồ lên 3NF",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p29",
+   "group": "nhiều môn",
+   "desc": "Môn khác đã dùng phần lớn quỹ giờ; có 2 ngày nghỉ",
+   "weekStart": "2026-12-21",
+   "budget": 420,
+   "sessionLengthMin": 45,
+   "preferredTimes": "tối 19:00–21:00",
+   "restDays": [
+    6,
+    7
+   ],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 300,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf"
+   ],
+   "milestone": {
+    "topic": "SQL cơ bản",
+    "minutes": 240,
+    "output": "Viết 8 truy vấn SELECT có điều kiện",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  },
+  {
+   "id": "p30",
+   "group": "nhiều môn",
+   "desc": "Môn khác đã dùng phần lớn quỹ giờ; có 2 ngày nghỉ",
+   "weekStart": "2026-12-21",
+   "budget": 300,
+   "sessionLengthMin": 45,
+   "preferredTimes": "sáng sớm",
+   "restDays": [
+    6,
+    7
+   ],
+   "busy": {
+    "1": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "2": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "3": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "4": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ],
+    "5": [
+     {
+      "label": "Đi học",
+      "start": "13:00",
+      "end": "17:00"
+     }
+    ]
+   },
+   "deadline": null,
+   "otherMinutes": 180,
+   "docs": [
+    "CSDL_Chuong3_SQL.pdf",
+    "CSDL_Chuong4_JOIN.pdf",
+    "CSDL_Chuong5_ChuanHoa.pdf"
+   ],
+   "milestone": {
+    "topic": "Khóa",
+    "minutes": 180,
+    "output": "Xác định khóa cho 4 lược đồ",
+    "check": "Tự chấm theo đáp án, đúng ≥ 80%"
+   }
+  }
+ ]
+}

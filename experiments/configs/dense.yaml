@@ -1,25 +1,26 @@
-# Biến thể A/B: dense. Chỉ khác prod ở những dòng được ghi chú bên dưới.
+# A/B variant: dense. Differs from prod only in the lines annotated below.
 name: dense
-corpus: data/corpus/csdl.jsonl
+corpus: data/corpus/chunks-v1.jsonl
 
 retrieval:
-  mode: dense         # khác prod: chỉ nhánh dense BGE-M3
-  top_n: 20           # số ứng viên vòng 1
+  mode: dense         # differs from prod: dense BGE-M3 branch only
+  top_n: 20           # number of first-stage candidates
   rrf_k: 60
 
 dense:
   model: BAAI/bge-m3
-  device: auto        # cuda nếu có GPU, ngược lại cpu
+  device: auto        # cuda if a GPU is available, otherwise cpu
   fp16: true
-  max_length: 512
+  max_length: 640
   batch_size: 8
-  cache_dir: data/models   # nơi tải mô hình (đã bỏ qua trong .gitignore)
+  cache_dir: data/models   # where models are downloaded (ignored in .gitignore)
 
 rerank:
-  enabled: false      # khác prod: không re-rank
-  method: heuristic   # tạm thời; thay bằng BGE-reranker-v2-m3 sau
+  enabled: false      # differs from prod: no re-ranking
+  method: heuristic   # temporary; replace with BGE-reranker-v2-m3 later
 
 answer:
-  top_k: 5            # số đoạn đưa vào ngữ cảnh trả lời
-  min_coverage: 0.5   # dưới ngưỡng thì từ chối (RAG-04)
+  top_k: 5            # number of chunks passed into the answer context
+  min_coverage: 0.5   # below this threshold, refuse to answer (RAG-04)
+  min_rerank_score: 0.01  # xác suất tối thiểu của BGE-reranker để coi là có bằng chứng; chọn trên 20 câu dev: ngoài tài liệu ≤ 0.0012, có đáp án ≥ 0.062
   max_sources: 2

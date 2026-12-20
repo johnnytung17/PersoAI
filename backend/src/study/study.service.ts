@@ -1,0 +1,254 @@
+import { DUE_EXERCISES, MAX_SQL_REVIEWS } from '../quiz/review';
+import { today } from '../common/dates';
+import { BadGatewayException, BadRequestException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { DataService } from '../data/data.service';
+import { DbService } from '../db/db.service';
+import { InsightsService, SKILLS } from '../insights/insights.service';
+import { QuizItemOut, QuizService } from '../quiz/quiz.service';
+
+/** Quizzes a student may generate in 24 hours (the LLM cost cap is shared by every account). */
+export const QUIZ_PER_DAY = 20;
+/** Documents used in one quiz: each new one needs one LLM call to find its topics. */
+const MAX_DOCS = 5;
+
+type Llm = { model: string; tokensIn: number; tokensOut: number; costUsd: number };
+type Doc = { id: number; name: string };
+type Generated = {
+  topic: string;
+  skill: string;
+  stem: string;
+  options: string[];
+  key: number;
+  hint: string;
+  whyCorrect: string;
+  whyWrong: string[];
+  source: { doc: string; pages: string; page: number | null; quote: string };
+};
+
+const topicKey = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Practice from the student's documents: topics of each document, generated quizzes, and progress by topic. */
+@Injectable()
+export class StudyService {
+  private readonly logger = new Logger('StudyService');
+  private readonly pyUrl = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
+
+  constructor(
+    private readonly db: DbService,
+    private readonly data: DataService,
+    private readonly quiz: QuizService,
+    private readonly insights: InsightsService,
+  ) {}
+
+  /* ---------------- Overview ---------------- */
+
+  async overview(uid: string, courseId?: string) {
+    const course = await this.data.resolveCourse(uid, courseId);
+    const [docs, insights, redo, used, [sql]] = await Promise.all([
+      this.docs(uid, course),
+      this.insights.analyze(uid, course),
+      this.quiz.redoItems(uid, course),
+      this.usedToday(uid),
+      this.db.query<{ n: number }>(`SELECT COUNT(*)::int AS n ${DUE_EXERCISES}`, [uid, today()]),
+    ]);
+    const mapped = await this.db.query<{ document_id: number; topics: string }>(
+      'SELECT document_id, COUNT(*) AS topics FROM topic_source WHERE user_id = $1 GROUP BY document_id',
+      [uid],
+    );
+    const byDoc = new Map(mapped.map((m) => [m.document_id, Number(m.topics)]));
+    return {
+      course,
+      documents: docs.map((d) => ({ id: d.id, name: d.name, topics: byDoc.get(d.id) ?? 0 })),
+      insights,
+      redo: redo.length,
+      redoSql: Math.min(sql.n, MAX_SQL_REVIEWS),
+      quota: { used, max: QUIZ_PER_DAY },
+      maxDocuments: MAX_DOCS,
+    };
+  }
+
+  private docs(uid: string, course: string): Promise<Doc[]> {
+    return this.db.query<Doc>(
+      `SELECT id, name FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL)
+        ORDER BY (owner_id IS NULL), id`,
+      [uid, course],
+    );
+  }
+
+  private async usedToday(uid: string): Promise<number> {
+    const [r] = await this.db.query<{ n: string }>(
+      `SELECT COUNT(*) AS n FROM llm_call_log WHERE user_id = $1 AND purpose = 'quiz_generate' AND created_at > now() - interval '24 hours'`,
+      [uid],
+    );
+    return Number(r.n);
+  }
+
+  /* ---------------- Generate ---------------- */
+
+  /**
+   * New questions written from the student's documents.
+   * body: { course } or { taskId } (the task decides course, document and number of questions), documentIds?, topicIds?, count?
+   */
+  async generate(uid: string, body: { course?: unknown; taskId?: unknown; documentIds?: unknown; topicIds?: unknown; count?: unknown; skill?: unknown }): Promise<{ items: QuizItemOut[]; requested: number }> {
+    const ids = (v: unknown, what: string): number[] => {
+      if (v === undefined || v === null) return [];
+      if (!Array.isArray(v) || v.some((x) => !Number.isInteger(x)) || v.length > 40) throw new BadRequestException(`Danh sách ${what} không hợp lệ.`);
+      return [...new Set(v as number[])];
+    };
+    let docIds = ids(body.documentIds, 'tài liệu');
+    const topicIds = ids(body.topicIds, 'chủ đề');
+    // Only questions of one thinking skill.
+    const skill = body.skill === undefined || body.skill === null ? null : String(body.skill);
+    if (skill !== null && !Object.keys(SKILLS).includes(skill)) throw new BadRequestException('Kỹ năng không hợp lệ.');
+    let count = body.count === undefined ? 5 : Number(body.count);
+    let course: string;
+    let docs: Doc[];
+    if (body.taskId !== undefined) {
+      const task = await this.quiz.taskInfo(uid, Number(body.taskId));
+      course = task.course;
+      count = task.count;
+      docs = await this.docs(uid, course);
+      const material = docs.find((d) => d.name === task.material);
+      docIds = (material ? [material] : docs.slice(0, 1)).map((d) => d.id);
+    } else {
+      course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+      docs = await this.docs(uid, course);
+    }
+    if (!Number.isInteger(count) || count < 1 || count > 10) throw new BadRequestException('Số câu phải từ 1 đến 10.');
+    if (!docs.length) throw new BadRequestException('Môn này chưa có tài liệu đã lập chỉ mục. Hãy tải tài liệu lên trước.');
+    const chosen = docIds.map((id) => docs.find((d) => d.id === id));
+    if (chosen.some((d) => !d)) throw new NotFoundException('Không tìm thấy tài liệu.');
+    if (docIds.length > MAX_DOCS) throw new BadRequestException(`Chọn tối đa ${MAX_DOCS} tài liệu mỗi lần.`);
+    if (body.taskId === undefined) await this.quiz.assertReviewsDone(uid, course);
+    if (!docIds.length && !topicIds.length) throw new BadRequestException('Hãy chọn tài liệu hoặc chủ đề để tạo câu hỏi.');
+    if ((await this.usedToday(uid)) >= QUIZ_PER_DAY) throw new HttpException(`Bạn đã tạo ${QUIZ_PER_DAY} bài trong 24 giờ qua. Hãy làm lại câu sai hoặc quay lại sau.`, 429);
+
+    const courseName = await this.courseName(course);
+    for (const d of chosen as Doc[]) await this.ensureTopics(uid, course, courseName, d);
+
+    const sources = await this.db.query<{ topic_id: number; name: string; chunk_ids: string[] }>(
+      `SELECT ts.topic_id, t.name, ts.chunk_ids FROM topic_source ts JOIN topic t ON t.id = ts.topic_id JOIN document d ON d.id = ts.document_id
+        WHERE ts.user_id = $1 AND t.course_id = $2 AND d.status = 'indexed'
+          AND (cardinality($3::int[]) = 0 OR ts.document_id = ANY($3)) AND (cardinality($4::int[]) = 0 OR ts.topic_id = ANY($4))
+        ORDER BY ts.topic_id, ts.document_id`,
+      [uid, course, docIds, topicIds],
+    );
+    const targets = new Map<number, { topic: string; chunks: string[] }>();
+    for (const s of sources) {
+      const t = targets.get(s.topic_id) ?? { topic: s.name, chunks: [] };
+      t.chunks.push(...s.chunk_ids);
+      targets.set(s.topic_id, t);
+    }
+    if (!targets.size) throw new NotFoundException('Không tìm thấy nội dung tài liệu cho chủ đề đã chọn.');
+    // Topics with the fewest questions so far come first, so repeated quizzes cover the whole document.
+    const seen = await this.db.query<{ topic_id: number; n: string }>(
+      `SELECT topic_id, COUNT(*) AS n FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND topic_id IS NOT NULL GROUP BY topic_id`,
+      [uid, course],
+    );
+    const asked = new Map(seen.map((r) => [r.topic_id, Number(r.n)]));
+    const ordered = [...targets.entries()].sort((a, b) => (asked.get(a[0]) ?? 0) - (asked.get(b[0]) ?? 0)).slice(0, 40);
+    const avoid = await this.db.query<{ stem: string }>(
+      `SELECT stem FROM quiz_item WHERE course_id = $2 AND (user_id = $1 OR user_id IS NULL) ORDER BY (topic_id = ANY($3)) DESC NULLS LAST, id DESC LIMIT 60`,
+      [uid, course, ordered.map(([id]) => id)],
+    );
+
+    const out = await this.ai<{ items: Generated[]; dropped: unknown }>(uid, 'quiz_generate', '/study/quiz', {
+      owner: uid,
+      course,
+      course_name: courseName,
+      targets: ordered.map(([, t]) => ({ topic: t.topic, chunks: [...new Set(t.chunks)].slice(0, 2000) })),
+      n: count,
+      skill,
+      avoid: avoid.map((a) => a.stem),
+    });
+    this.logger.log(`quiz ${course}: ${out.items.length}/${count} câu, loại ${JSON.stringify(out.dropped)}`);
+
+    const topicIdOf = new Map(ordered.map(([id, t]) => [t.topic, id]));
+    const docIdOf = new Map(docs.map((d) => [d.name, d.id]));
+    const newIds = await this.db.tx(async (q) => {
+      const got: number[] = [];
+      for (const it of out.items) {
+        const source = { documentId: docIdOf.get(it.source.doc) ?? null, doc: it.source.doc, pages: it.source.pages, page: it.source.page, quote: it.source.quote };
+        const [r] = await q<{ id: number }>(
+          `INSERT INTO quiz_item (user_id, course_id, topic_id, origin, stem, options, key, hint, why_correct, why_wrong, source, skill)
+           VALUES ($1, $2, $3, 'generated', $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+          [uid, course, topicIdOf.get(it.topic) ?? null, it.stem, JSON.stringify(it.options), it.key, it.hint, it.whyCorrect, JSON.stringify(it.whyWrong), JSON.stringify(source), Object.keys(SKILLS).includes(it.skill) ? it.skill : null],
+        );
+        got.push(r.id);
+      }
+      return got;
+    });
+    return { items: await this.quiz.itemsById(uid, newIds), requested: count };
+  }
+
+  private async courseName(course: string): Promise<string> {
+    const [c] = await this.db.query<{ name: string }>('SELECT name FROM course WHERE id = $1', [course]);
+    return c?.name ?? '';
+  }
+
+  /** Split a document into topics once per student; the mapping disappears with the document (ON DELETE CASCADE). */
+  private async ensureTopics(uid: string, course: string, courseName: string, doc: Doc): Promise<void> {
+    const have = await this.db.query('SELECT 1 FROM topic_source WHERE user_id = $1 AND document_id = $2 LIMIT 1', [uid, doc.id]);
+    if (have.length) return;
+    const known = await this.topics(uid, course);
+    const out = await this.ai<{ topics: { name: string; chunks: string[] }[] }>(uid, 'quiz_outline', '/study/outline', {
+      owner: uid,
+      course,
+      course_name: courseName,
+      doc: doc.name,
+      known_topics: known.slice(0, 100).map((t) => t.name),
+    });
+    await this.db.tx(async (q) => {
+      // Two requests for the same document at once: the second one waits here and reuses the topics just created.
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`topics:${uid}:${course}`]);
+      const now = await q<{ id: number; name: string }>('SELECT id, name FROM topic WHERE course_id = $1 AND (owner_id IS NULL OR owner_id = $2) ORDER BY owner_id NULLS FIRST, id', [course, uid]);
+      const idOf = new Map<string, number>();
+      for (const t of now) if (!idOf.has(topicKey(t.name))) idOf.set(topicKey(t.name), t.id);
+      for (const t of out.topics) {
+        let id = idOf.get(topicKey(t.name));
+        if (id === undefined) {
+          [{ id }] = await q<{ id: number }>(`INSERT INTO topic (course_id, owner_id, name, source) VALUES ($1, $2, $3, 'generated') RETURNING id`, [course, uid, t.name]);
+          idOf.set(topicKey(t.name), id);
+        }
+        await q(
+          `INSERT INTO topic_source (user_id, topic_id, document_id, chunk_ids) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, topic_id, document_id) DO NOTHING`,
+          [uid, id, doc.id, t.chunks],
+        );
+      }
+    });
+  }
+
+  private topics(uid: string, course: string) {
+    return this.db.query<{ id: number; name: string }>('SELECT id, name FROM topic WHERE course_id = $1 AND (owner_id IS NULL OR owner_id = $2) ORDER BY id', [course, uid]);
+  }
+
+  /** Call a /study endpoint of ai-service and log its LLM usage under `purpose`. */
+  private async ai<T>(uid: string, purpose: string, path: string, body: unknown): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(`${this.pyUrl}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(180_000),
+      });
+    } catch (e) {
+      this.logger.warn(`${purpose}: ${(e as Error).message}`);
+      throw new ServiceUnavailableException('Dịch vụ AI không phản hồi nên chưa tạo được câu hỏi. Bạn thử lại sau ít phút.');
+    }
+    const json = (await res.json().catch(() => null)) as (T & { llm?: Llm; detail?: { code?: string; message?: string } }) | null;
+    if (!res.ok || !json) {
+      const { code, message } = json?.detail ?? {};
+      this.logger.warn(`${purpose}: HTTP ${res.status} ${code ?? ''}`);
+      if (code === 'llm_disabled') throw new ServiceUnavailableException('Chưa cấu hình khoá API cho AI nên chưa tạo được câu hỏi.');
+      if (code === 'budget_exceeded') throw new HttpException('Tạm hết hạn mức LLM. Bạn thử lại sau.', 429);
+      if (code === 'no_result' || code === 'no_chunks' || code === 'model_refusal') throw new HttpException(message ?? 'Chưa tạo được câu hỏi từ tài liệu này.', 422);
+      throw new BadGatewayException('AI chưa trả về kết quả hợp lệ. Bạn thử lại nhé.');
+    }
+    if (json.llm) {
+      const l = json.llm;
+      await this.data.saveLlmCall(uid, purpose, l.model || null, l.tokensIn, l.tokensOut, l.costUsd, false).catch((e: Error) => this.logger.warn(`llm_call_log: ${e.message}`));
+    }
+    return json;
+  }
+}

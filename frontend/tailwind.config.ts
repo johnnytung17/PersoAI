@@ -1,7 +1,7 @@
 import type { Config } from "tailwindcss";
 
-// Token theo phong cách Coursera: xanh #0056D2, chữ #0D0F12, viền #C1CBDB, nền nhạt #F0F6FF, bo góc 8px.
-// indigo/violet/cyan được ánh xạ về cùng thang xanh để các màn cũ tự đổi sang một màu thương hiệu.
+// Tokens in Coursera style: blue #0056D2, text #0D0F12, border #C1CBDB, light background #F0F6FF, 8px radius.
+// indigo/violet/cyan are mapped to the same blue scale so older screens switch to a single brand color automatically.
 const blue = {
   50: "#F0F6FF",
   100: "#E3EEFF",

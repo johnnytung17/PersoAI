@@ -1,43 +1,79 @@
-// Gọi API NestJS. Frontend vẫn chạy được khi backend tắt: các hàm trả null để màn hình dùng dữ liệu cục bộ.
+// Calls the NestJS API. The frontend still works when the backend is down: functions return null so screens use local data.
 import type { Source } from "./mock";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/$/, "");
 
-type ApiSource = { tag: string; doc: string; page: string; section: string; quote: string; before: string; after: string };
+/** The session is an httpOnly cookie issued by NestJS; every request must send the cookie. */
+const CREDENTIALS: RequestCredentials = "include";
+export const UNAUTHORIZED_EVENT = "persoai:unauthorized";
+
+/** Session expired or not logged in (401): tells DemoProvider to redirect to /dang-nhap. */
+function notifyUnauthorized(res: Response) {
+  if (res.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+}
+
+export type Focus = { page: number | null; text: string };
+export type AnswerPoint = { text: string; cite: string[]; focus?: Record<string, Focus> };
+type ApiSource = { tag: string; doc: string; page: string; section: string; quote: string; before: string; after: string; focus?: Focus; documentId?: number | null };
+
+/** An earlier answered turn, sent so a follow-up question ("còn cái kia thì sao?") can be understood. */
+export type ChatTurn = { question: string; answer: string };
 
 export type AskResult = {
   answer: string;
+  /** The question actually searched, when it was rewritten from the conversation. */
+  standaloneQuestion?: string;
   refusal: boolean;
+  /** Small talk (greeting, thanks…): a plain reply with no sources and nothing to expand. */
+  chat?: boolean;
+  /** With `chat`: general knowledge from outside the course documents, not verified. */
+  general?: boolean;
   sources: Source[];
   config: string;
   candidates: number;
   latencyMs: number;
   fallback: boolean;
+  /** Short structured answer; when set, show it instead of the flattened `answer` so each point keeps its own citation. */
+  direct?: string;
+  points?: AnswerPoint[];
+  example?: string;
+  followups: string[];
 };
 
-// App chỉ chạy một bản (re-ranking bật mặc định ở NestJS); so sánh A/B chạy riêng bằng experiments/run_ab.py.
-export async function askQuestion(question: string, taskId: string): Promise<AskResult | null> {
+// The app runs a single variant (re-ranking on by default in NestJS); A/B comparison runs separately via experiments/run_ab.py.
+export async function askQuestion(question: string, taskId: string, course?: string, mode: "answer" | "expand" | "example" = "answer", history: ChatTurn[] = []): Promise<AskResult | null> {
   try {
     const res = await fetch(`${API_URL}/api/qa/ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, taskId }),
+      body: JSON.stringify({ question, taskId, course, mode, history }),
+      credentials: CREDENTIALS,
     });
+    notifyUnauthorized(res);
     if (!res.ok) return null;
     const data = await res.json();
     return {
       answer: data.answer,
+      standaloneQuestion: data.standaloneQuestion || undefined,
       refusal: data.refusal,
+      chat: data.chat === true,
+      general: data.general === true,
       config: data.config,
       candidates: data.rankingBefore?.length ?? 0,
       latencyMs: data.latencyMs,
       fallback: data.fallback,
+      direct: data.points?.length ? data.directAnswer : undefined,
+      points: data.points?.length ? data.points : undefined,
+      example: data.points?.length ? data.example || undefined : undefined,
+      followups: data.followups ?? [],
       sources: (data.sources as ApiSource[]).map((s) => ({
         id: s.tag,
         file: s.doc,
         page: s.page || undefined,
         section: s.section,
         quote: s.quote,
+        focus: s.focus,
+        documentId: s.documentId ?? null,
         before: s.before ? `${s.before} ` : "",
         after: s.after ? ` ${s.after}` : "",
       })),
@@ -49,13 +85,15 @@ export async function askQuestion(question: string, taskId: string): Promise<Ask
 
 export type RuleCheck = { id: string; ok: boolean; blocking: boolean; label: string; detail?: string };
 
-export async function validatePlan(days: unknown, budget: number): Promise<RuleCheck[] | null> {
+export async function validatePlan(days: unknown, budget: number, deadline?: string | null): Promise<RuleCheck[] | null> {
   try {
     const res = await fetch(`${API_URL}/api/plan/validate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ days, budget }),
+      body: JSON.stringify({ days, budget, ...(deadline ? { deadline } : {}) }),
+      credentials: CREDENTIALS,
     });
+    notifyUnauthorized(res);
     if (!res.ok) return null;
     return (await res.json()).checks as RuleCheck[];
   } catch {
@@ -63,7 +101,7 @@ export async function validatePlan(days: unknown, budget: number): Promise<RuleC
   }
 }
 
-/** Tách "… [S1] …" thành đoạn chữ và chip trích dẫn. */
+/** Split "… [S1] …" into text segments and citation chips. */
 export function toSegments(answer: string): ({ text: string } | { cite: string })[] {
   return answer
     .split(/(\[S\d+\])/)
@@ -74,9 +112,9 @@ export function toSegments(answer: string): ({ text: string } | { cite: string }
     });
 }
 
-/* ---------- Dữ liệu từ PostgreSQL qua NestJS ---------- */
+/* ---------- Data from PostgreSQL via NestJS ---------- */
 
-/** Gọi API dữ liệu; trả null khi backend hoặc CSDL chưa sẵn sàng để màn hình dùng dữ liệu mẫu. */
+/** Calls the data API; returns null when the backend or database is not ready so the screen uses sample data. */
 export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T | null> {
   try {
     const res = await fetch(`${API_URL}/api${path}`, {
@@ -84,7 +122,9 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
       headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
       cache: "no-store",
+      credentials: CREDENTIALS,
     });
+    notifyUnauthorized(res);
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
@@ -92,18 +132,52 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   }
 }
 
-/** Như api() nhưng trả thông báo lỗi của máy chủ (400/404) để hiển thị cho người dùng. */
-export async function apiOrError<T>(path: string, init?: { method?: string; body?: unknown }): Promise<{ data: T | null; error: string | null }> {
+/** Like api() but returns the server's error message (400/404) and the HTTP status (0 = no connection) to show to the user. */
+export async function apiOrError<T>(path: string, init?: { method?: string; body?: unknown }): Promise<{ data: T | null; error: string | null; status: number }> {
   try {
     const res = await fetch(`${API_URL}/api${path}`, {
       method: init?.method ?? "GET",
       headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+      credentials: CREDENTIALS,
     });
+    notifyUnauthorized(res);
     const json = await res.json().catch(() => null);
-    if (!res.ok) return { data: null, error: (json && (json.message as string)) || `Lỗi ${res.status}` };
-    return { data: json as T, error: null };
+    if (!res.ok) return { data: null, error: (json && (json.message as string)) || `Lỗi ${res.status}`, status: res.status };
+    return { data: json as T, error: null, status: res.status };
   } catch {
-    return { data: null, error: "Không kết nối được máy chủ API." };
+    return { data: null, error: "Không kết nối được máy chủ API.", status: 0 };
   }
 }
+
+/* ---------- Login (AUTH-01..03) ---------- */
+
+export type Role = "student" | "mentor";
+export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null };
+type AuthResult = { user: AuthUser | null; error: string | null; offline?: boolean };
+
+async function authCall(path: string, method: "GET" | "POST" | "PUT", body?: unknown): Promise<AuthResult> {
+  try {
+    const res = await fetch(`${API_URL}/api/auth/${path}`, {
+      method,
+      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: CREDENTIALS,
+      cache: "no-store",
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) return { user: null, error: (json && typeof json.message === "string" && json.message) || `Lỗi ${res.status}` };
+    return { user: (json?.user as AuthUser) ?? null, error: null };
+  } catch {
+    return { user: null, error: "Không kết nối được máy chủ. Hãy kiểm tra backend (cổng 4000) đang chạy.", offline: true };
+  }
+}
+
+export const authApi = {
+  me: () => authCall("me", "GET"),
+  login: (email: string, password: string) => authCall("login", "POST", { email, password }),
+  register: (email: string, password: string, displayName: string, consent: boolean, role: Role = "student") =>
+    authCall("register", "POST", { email, password, displayName, consent, role }),
+  logout: () => authCall("logout", "POST", {}),
+  setAvatar: (avatar: string | null) => authCall("avatar", "PUT", { avatar }),
+};

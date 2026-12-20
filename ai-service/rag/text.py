@@ -1,4 +1,4 @@
-"""Tiền xử lý văn bản tiếng Việt cho BM25 và các phép đo trùng từ (bỏ dấu, tách từ, bỏ từ dừng)."""
+"""Vietnamese text preprocessing for BM25 and word-overlap measures (accent stripping, tokenizing, stop-word removal)."""
 
 from __future__ import annotations
 

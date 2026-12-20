@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import {
+import { CalendarClock,
   AlertTriangle,
   CalendarCheck2,
   CalendarPlus,
@@ -13,6 +13,8 @@ import {
   GraduationCap,
   History,
   Lock,
+  Maximize2,
+  Minimize2,
   MousePointerClick,
   Pencil,
   Target,
@@ -21,6 +23,8 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiOrError, validatePlan } from "@/lib/api";
+import { realToday } from "@/lib/clock";
+import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FadeUp } from "@/components/ui/FadeUp";
@@ -29,7 +33,7 @@ import { useToast } from "@/components/ui/Toast";
 import { plan, planDays, planVersions, type PlanDay, type PlanTask, type PlanVersion } from "@/lib/mock";
 import { PlanWizard } from "./PlanWizard";
 
-/* ---------- Bộ kiểm tra quy tắc (chạy lại sau mỗi lần sửa) ---------- */
+/* ---------- Rule validator (re-run after each edit) ---------- */
 
 type Check = { id: string; ok: boolean; blocking: boolean; label: string; detail?: string };
 
@@ -38,11 +42,11 @@ function toMin(t: string) {
   return h * 60 + m;
 }
 
-function validate(days: PlanDay[], budget: number): Check[] {
-  const tasks = days.flatMap((d) => d.tasks.map((t) => ({ t, d })));
+function validate(days: PlanDay[], budget: number, deadline?: string | null): Check[] {
+  const tasks = days.flatMap((d) => d.tasks.filter((t) => !t.missed).map((t) => ({ t, d })));
   const total = tasks.reduce((s, x) => s + x.t.minutes, 0);
   const missing = tasks.filter((x) => !x.t.title.trim() || !(x.t.minutes > 0));
-  const clashes = tasks.filter(({ t, d }) =>
+  const clashes = tasks.filter(({ t, d }) => !t.done &&
     d.busy.some((b) => {
       if (b.allDay) return true;
       if (!t.time || !b.start || !b.end) return false;
@@ -52,6 +56,7 @@ function validate(days: PlanDay[], budget: number): Check[] {
     }),
   );
   const short = tasks.filter((x) => x.t.minutes > 0 && x.t.minutes < 15);
+  const late = deadline ? tasks.filter(({ d }) => d.iso && d.iso > deadline) : [];
 
   const checks: Check[] = [
     { id: "budget", ok: total <= budget, blocking: true, label: `Ngân sách ${total}/${budget} phút` },
@@ -62,7 +67,13 @@ function validate(days: PlanDay[], budget: number): Check[] {
       label: clashes.length === 0 ? "Không trùng giờ bận" : "Trùng giờ bận",
       detail: clashes.length ? clashes.map(({ t, d }) => `${t.title} (${d.short})`).join(", ") : undefined,
     },
-    { id: "deadline", ok: true, blocking: true, label: "Trước hạn chót" },
+    {
+      id: "deadline",
+      ok: late.length === 0,
+      blocking: true,
+      label: late.length === 0 ? "Trước hạn chót" : "Có nhiệm vụ sau hạn chót",
+      detail: late.length ? late.map(({ t, d }) => `${t.title} (${d.full})`).join(", ") : undefined,
+    },
     {
       id: "short",
       ok: short.length === 0,
@@ -77,7 +88,7 @@ function validate(days: PlanDay[], budget: number): Check[] {
   return checks;
 }
 
-/* ---------- Thành phần lưới tuần ---------- */
+/* ---------- Week grid components ---------- */
 
 function TaskChip({ task, warn, clash, selected, onSelect }: { task: PlanTask; warn: boolean; clash: boolean; selected: boolean; onSelect: () => void }) {
   return (
@@ -96,7 +107,7 @@ function TaskChip({ task, warn, clash, selected, onSelect }: { task: PlanTask; w
       }`}
     >
       <span className="flex items-start justify-between gap-1.5">
-        <span className="text-[13px] font-semibold leading-snug">{task.title}</span>
+        <span className="min-w-0 break-words text-[13px] font-semibold leading-snug [overflow-wrap:anywhere]">{task.title}</span>
         {(warn || clash) && (
           <AlertTriangle
             className={`mt-0.5 h-4 w-4 shrink-0 ${selected ? "text-amber-200" : clash ? "text-rose-500" : "text-amber-500"}`}
@@ -161,6 +172,281 @@ function DayColumn({ day, clashIds, selectedId, onSelect }: { day: PlanDay; clas
   );
 }
 
+/* ---------- Calendar view (time grid, like Google Calendar's week view) ---------- */
+
+const HOUR_PX = 56;
+const fmt = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+function WeekCalendar({ days, clashIds, selectedId, onSelect }: { days: PlanDay[]; clashIds: Set<string>; selectedId: string | null; onSelect: (id: string) => void }) {
+  const todayIso = realToday().iso;
+  // Visible hour range: 07:00–22:00 by default, widened to fit anything outside it.
+  const spans: number[] = [];
+  days.forEach((d) => {
+    d.tasks.forEach((t) => t.time && spans.push(toMin(t.time), toMin(t.time) + t.minutes));
+    d.busy.forEach((b) => !b.allDay && b.start && b.end && spans.push(toMin(b.start), toMin(b.end)));
+  });
+  const startH = Math.max(0, Math.min(7, spans.length ? Math.floor(Math.min(...spans) / 60) : 7));
+  const endH = Math.min(24, Math.max(22, spans.length ? Math.ceil(Math.max(...spans) / 60) : 22));
+  const hours = Array.from({ length: endH - startH }, (_, i) => startH + i);
+  const px = HOUR_PX / 60;
+  const top = (m: number) => (m - startH * 60) * px;
+  const cols = "grid grid-cols-[44px_repeat(7,minmax(104px,1fr))]";
+  // Open scrolled to one hour before the first task of the week (or 08:00), so tasks are visible without hunting.
+  const scroller = useRef<HTMLDivElement>(null);
+  const firstTask = Math.min(...days.flatMap((d) => d.tasks.filter((t) => t.time).map((t) => toMin(t.time!))), Infinity);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const from = Number.isFinite(firstTask) ? firstTask - 60 : 8 * 60;
+    el.scrollTop = Math.max(0, (from - startH * 60) * px);
+  }, [firstTask, startH, px]);
+
+  return (
+    <div ref={scroller} className="scrollbar-thin max-h-[600px] overflow-auto rounded-lg border border-line bg-white" role="region" aria-label="Lịch tuần dạng calendar, cuộn lên xuống để xem các giờ, cuộn ngang nếu màn hình hẹp" tabIndex={0}>
+      <div className="min-w-[820px]">
+        <div className={`${cols} sticky top-0 z-20 border-b border-line bg-white`}>
+          <div />
+          {days.map((d) => {
+            const isToday = d.iso === todayIso;
+            const unscheduled = d.tasks.filter((t) => !t.time);
+            const allDay = d.busy.filter((b) => b.allDay);
+            return (
+              <div key={d.key} className="min-w-0 border-l border-line px-1.5 pb-2 pt-2 text-center">
+                <div className={`text-[11px] font-bold uppercase tracking-wide ${isToday ? "text-indigo-600" : "text-ink-500"}`}>{d.short}</div>
+                <div className={`mx-auto mt-0.5 flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${isToday ? "bg-indigo-600 text-white" : "text-ink-900"}`}>
+                  {d.date.split("/")[0]}
+                  <span className="sr-only"> ({d.full} {d.date})</span>
+                </div>
+                <div className="mt-1 space-y-1 text-left">
+                  {allDay.map((b) => (
+                    <div key={b.label} className="flex items-center gap-1 truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-500">
+                      <Lock className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{b.label}</span>
+                    </div>
+                  ))}
+                  {unscheduled.map((t) => (
+                    <button key={t.id} type="button" onClick={() => onSelect(t.id)} className={`focus-ring block w-full rounded px-1.5 py-0.5 text-left text-[11px] font-semibold [overflow-wrap:anywhere] ${selectedId === t.id ? "bg-indigo-600 text-white" : "bg-indigo-50 text-indigo-700"}`}>
+                      {t.title} · {t.minutes}′
+                    </button>
+                  ))}
+                  {d.rest && d.tasks.length === 0 && allDay.length === 0 && <div className="text-center text-[11px] font-semibold text-ink-400">Nghỉ</div>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className={cols}>
+          <div className="relative" style={{ height: hours.length * HOUR_PX }}>
+            {hours.map((h, i) => (
+              <span key={h} className="absolute right-1.5 -translate-y-1/2 text-[11px] font-semibold text-ink-400" style={{ top: i * HOUR_PX, display: i === 0 ? "none" : undefined }}>
+                {fmt(h * 60)}
+              </span>
+            ))}
+          </div>
+          {days.map((d) => (
+            <div
+              key={d.key}
+              className={`relative min-w-0 border-l border-line ${d.iso === todayIso ? "bg-indigo-50/30" : ""}`}
+              style={{ height: hours.length * HOUR_PX, backgroundImage: `repeating-linear-gradient(to bottom, #DAE1ED 0 1px, transparent 1px ${HOUR_PX}px)` }}
+            >
+              {d.busy.filter((b) => !b.allDay && b.start && b.end).map((b) => (
+                <div
+                  key={`${b.label}-${b.start}`}
+                  className="absolute inset-x-0.5 overflow-hidden rounded bg-slate-100 px-1.5 py-1 text-[11px] font-medium text-ink-500"
+                  style={{
+                    top: top(toMin(b.start!)),
+                    height: Math.max((toMin(b.end!) - toMin(b.start!)) * px, 20),
+                    backgroundImage: "repeating-linear-gradient(135deg, rgba(100,108,143,0.08) 0 6px, transparent 6px 12px)",
+                  }}
+                >
+                  <span className="sr-only">Giờ bận: </span>
+                  <span className="flex items-start gap-1 [overflow-wrap:anywhere]">
+                    <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden /> {b.label}
+                  </span>
+                </div>
+              ))}
+              {d.tasks.filter((t) => t.time).map((t) => {
+                const s = toMin(t.time!);
+                const h = Math.max(t.minutes * px, 28);
+                const clash = clashIds.has(t.id);
+                const sel = selectedId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onSelect(t.id)}
+                    aria-pressed={sel}
+                    title={`${t.title} · ${t.time}–${fmt(s + t.minutes)}`}
+                    className={`focus-ring absolute inset-x-1 min-w-0 overflow-hidden rounded-md border px-2 py-1 text-left shadow-soft transition hover:shadow-lift ${
+                      sel ? "border-indigo-700 bg-indigo-600 text-white" : clash ? "border-rose-400 bg-rose-50 text-ink-900" : t.minutes < 15 ? "border-dashed border-amber-400 bg-amber-50 text-ink-900" : "border-indigo-200 bg-indigo-100 text-indigo-900"
+                    }`}
+                    style={{ top: top(s), height: h }}
+                  >
+                    <span className="block break-words text-[12px] font-bold leading-tight [overflow-wrap:anywhere]">{t.title}</span>
+                    {h >= 46 && <span className={`mt-0.5 block text-[11px] font-semibold ${sel ? "text-white/90" : "text-indigo-700"}`}>{t.time}–{fmt(s + t.minutes)} · {t.minutes}′</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Expanded view: month-style calendar, one row per week up to the deadline ---------- */
+
+const isoAdd = (iso: string, n: number) => {
+  const t = new Date(`${iso}T00:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
+// "16/11 – 22/11" has no year: pick the year that puts the start date closest to the anchor Monday.
+function weekStartFromRange(range: string, anchor: string): string {
+  const [d, m] = range.split("–")[0].trim().split("/").map(Number);
+  const ay = Number(anchor.slice(0, 4));
+  const cands = [ay - 1, ay, ay + 1].map((y) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+  const t = (s: string) => new Date(`${s}T00:00:00Z`).getTime();
+  return cands.sort((a, b) => Math.abs(t(a) - t(anchor)) - Math.abs(t(b) - t(anchor)))[0];
+}
+
+type FuturePlan = { weekStart: string; planId: number; version: number; status: string; days: PlanDay[] };
+
+const WEEK_HEAD =["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+
+function MonthCalendar({
+  weeks,
+  days,
+  deadlineIso,
+  clashIds,
+  selectedId,
+  onSelect,
+  loading,
+  busyWeek,
+  onGenerate,
+  onConfirmWeek,
+}: {
+  weeks: { start: string; ms: WeekMilestone | null; current: boolean; plan: FuturePlan | null }[];
+  days: PlanDay[];
+  deadlineIso: string | null;
+  clashIds: Set<string>;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  loading: boolean;
+  busyWeek: string | null;
+  onGenerate: (start: string) => void;
+  onConfirmWeek: (plan: FuturePlan) => void;
+}) {
+  const todayIso = realToday().iso;
+  return (
+    <div className="scrollbar-thin max-h-[680px] overflow-auto rounded-lg border border-line bg-white" role="region" aria-label="Lịch nhiều tuần đến ngày kết thúc, cuộn lên xuống để xem tiếp" tabIndex={0}>
+      <div className="min-w-[760px]">
+        <div className="sticky top-0 z-10 grid grid-cols-7 border-b border-line bg-white">
+          {WEEK_HEAD.map((h) => (
+            <div key={h} className="px-2 py-2 text-center text-[11px] font-bold uppercase tracking-wide text-ink-500">
+              {h}
+            </div>
+          ))}
+        </div>
+        {weeks.map((w) => (
+          <section key={w.start} aria-label={`Tuần từ ${w.start}`} className={`border-b border-line last:border-b-0 ${w.current ? "bg-indigo-50/30" : ""}`}>
+            {w.ms ? (
+              <div className={`mx-1 mt-1 flex flex-wrap items-start justify-between gap-2 rounded-md px-2.5 py-1.5 text-[12px] [overflow-wrap:anywhere] ${w.current ? "bg-indigo-600 text-white" : w.ms.state === "done" ? "bg-emerald-100 text-emerald-900" : w.ms.state === "behind" ? "bg-amber-100 text-amber-900" : "bg-indigo-100 text-indigo-900"}`}>
+                <span className="min-w-0 flex-1">
+                  <b>Tuần {w.ms.week}</b> · {w.ms.topic || "Chưa đặt chủ đề"} · {w.ms.minutes} phút{w.current ? " · tuần hiện tại" : ""}
+                  {w.plan && <> · <b>{w.plan.status}</b></>}
+                  {w.ms.output && <span className="block font-medium opacity-90">Đầu ra: {w.ms.output}{w.ms.check ? ` · Kiểm tra: ${w.ms.check}` : ""}</span>}
+                </span>
+                {!w.current && w.ms.state === "next" && !w.plan && (
+                  <button type="button" className="focus-ring shrink-0 rounded bg-white px-2 py-1 text-[11px] font-bold text-indigo-700 shadow-soft disabled:opacity-60" disabled={busyWeek !== null} onClick={() => onGenerate(w.start)}>
+                    {busyWeek === w.start ? "Đang soạn…" : "Soạn kế hoạch tuần này"}
+                  </button>
+                )}
+                {!w.current && w.plan && w.plan.status === "Bản nháp" && (
+                  <button type="button" className="focus-ring shrink-0 rounded bg-white px-2 py-1 text-[11px] font-bold text-indigo-700 shadow-soft disabled:opacity-60" disabled={busyWeek !== null} onClick={() => onConfirmWeek(w.plan!)}>
+                    {busyWeek === w.start ? "Đang xác nhận…" : "Xác nhận tuần này"}
+                  </button>
+                )}
+              </div>
+            ) : w.current ? (
+              <div className="mx-1 mt-1 rounded-md bg-indigo-600 px-2.5 py-1.5 text-[12px] font-bold text-white">Tuần hiện tại</div>
+            ) : null}
+            <div className="grid grid-cols-7">
+              {Array.from({ length: 7 }, (_, i) => {
+                const iso = isoAdd(w.start, i);
+                const day = (w.current ? days : (w.plan?.days ?? [])).find((d) => d.iso === iso);
+                const isToday = iso === todayIso;
+                const isDeadline = iso === deadlineIso;
+                const after = deadlineIso !== null && iso > deadlineIso;
+                const dd = Number(iso.slice(8));
+                return (
+                  <div key={iso} className={`min-w-0 border-l border-line px-1 py-1.5 first:border-l-0 ${w.current || w.plan ? "min-h-[96px]" : "min-h-[44px]"} ${after ? "bg-slate-50 opacity-60" : ""}`}>
+                    <div className="flex justify-center">
+                      <span className={`inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[12px] font-bold ${isToday ? "bg-indigo-600 text-white" : "text-ink-900"}`}>
+                        {dd === 1 ? `${dd}/${Number(iso.slice(5, 7))}` : dd}
+                      </span>
+                    </div>
+                    {isDeadline && <div className="mt-1 rounded bg-rose-100 px-1.5 py-0.5 text-center text-[11px] font-bold text-rose-700">Hạn chót</div>}
+                    {day && (
+                      <div className="mt-1 space-y-1">
+                        {day.busy.map((b) => (
+                          <div key={b.label} className="flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-500 [overflow-wrap:anywhere]">
+                            <Lock className="h-3 w-3 shrink-0" aria-hidden /> {b.label}
+                          </div>
+                        ))}
+                        {day.tasks.map((t) =>
+                          w.current ? (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => onSelect(t.id)}
+                              aria-pressed={selectedId === t.id}
+                              title={`${t.title} · ${t.minutes} phút`}
+                              className={`focus-ring block w-full rounded px-1.5 py-0.5 text-left text-[11px] font-semibold leading-snug [overflow-wrap:anywhere] ${selectedId === t.id ? "bg-indigo-600 text-white" : clashIds.has(t.id) ? "bg-rose-100 text-rose-800" : "bg-indigo-100 text-indigo-900"}`}
+                            >
+                              {t.time && <span className="opacity-80">{t.time} </span>}
+                              {t.title}
+                            </button>
+                          ) : (
+                            <div key={t.id} title={`${t.title} · ${t.minutes} phút${t.output ? ` · Đầu ra: ${t.output}` : ""}`} className="rounded bg-indigo-100 px-1.5 py-0.5 text-[11px] font-semibold leading-snug text-indigo-900 [overflow-wrap:anywhere]">
+                              {t.time && <span className="opacity-80">{t.time} </span>}
+                              {t.title}
+                            </div>
+                          ),
+                        )}
+                        {day.rest && day.tasks.length === 0 && day.busy.length === 0 && <div className="text-center text-[11px] font-semibold text-ink-400">Nghỉ</div>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+        {loading && <p className="px-3 py-2 text-sm text-ink-500">Đang tải các tuần tiếp theo…</p>}
+      </div>
+    </div>
+  );
+}
+
+type WeekMilestone = { week: number; range: string; topic: string; minutes: number; output: string; check: string; state: "done" | "current" | "next" | "behind" };
+const milestoneState: Record<WeekMilestone["state"], string> = { done: "Đã xong", current: "Đang học", next: "Sắp tới", behind: "Chậm" };
+
+function MilestoneCard({ m }: { m: WeekMilestone }) {
+  return (
+    <div className="rounded-lg border border-line bg-white p-4">
+      <h3 className="flex flex-wrap items-center gap-2 text-base font-bold text-ink-900">
+        Tuần {m.week} · {m.range}
+        <span className={`pill ${m.state === "done" ? "bg-emerald-50 text-emerald-700" : m.state === "behind" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-ink-500"}`}>{milestoneState[m.state]}</span>
+      </h3>
+      <p className="mt-1 text-sm font-semibold text-ink-900">{m.topic || "Chưa đặt chủ đề"}</p>
+      <p className="mt-1 text-xs font-semibold text-ink-400">Mục tiêu {m.minutes} phút</p>
+      {m.output && <p className="mt-2 text-sm text-ink-700"><b>Đầu ra:</b> {m.output}</p>}
+      {m.check && <p className="mt-1 text-sm text-ink-700"><b>Kiểm tra:</b> {m.check}</p>}
+    </div>
+  );
+}
+
 const versionStyle: Record<PlanVersion["status"], string> = {
   "Bản nháp": "bg-violet-50 text-violet-700 ring-1 ring-violet-200",
   "Đang áp dụng": "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200",
@@ -168,14 +454,15 @@ const versionStyle: Record<PlanVersion["status"], string> = {
   "Đã bỏ": "bg-slate-100 text-ink-400 line-through",
 };
 
-/* ---------- Màn hình ---------- */
+/* ---------- Screen ---------- */
 
 type EditForm = { id: string; title: string; minutes: string; day: string; time: string };
-type PlanMeta = { id: number | null; version: number; title: string; goal: string; budget: number };
+type PlanMeta = { id: number | null; version: number; title: string; goal: string; budget: number; deadline?: string | null };
 type PlanResponse = { plan: PlanMeta & { status: string }; days: PlanDay[]; versions: PlanVersion[] };
 
 export function PlanView() {
   const { ready, setup, account, complete } = useDemo();
+  const { courses, courseId } = useCourseChoice();
   if (!ready) return null;
   if (!setup.roadmap)
     return (
@@ -187,36 +474,130 @@ export function PlanView() {
         action={!setup.survey ? "Làm khảo sát" : !setup.course ? "Thêm môn học" : "Chọn hướng học"}
       />
     );
-  // Người mới: phiên bản 1 là bản nháp đầu tiên; xác nhận xong là hoàn tất thiết lập.
-  const firstVersions: PlanVersion[] | undefined =
-    account === "lan" ? [{ version: 1, status: setup.plan ? "Đang áp dụng" : "Bản nháp", date: "05/11", note: "Bản đầu tiên do AI soạn từ cột mốc tuần 1 của lộ trình" }] : undefined;
-  return <PlanBody key={account} initialVersions={firstVersions} onConfirmed={() => complete("plan")} showNext={account === "lan" && !setup.plan} />;
+  if (courses === undefined) return null;
+  return <PlanBody key={`${account}-${courseId}`} courseId={courseId} onConfirmed={() => complete("plan")} showNext={!setup.plan} />;
 }
 
-function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?: PlanVersion[]; onConfirmed: () => void; showNext: boolean }) {
+function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onConfirmed: () => void; showNext: boolean }) {
   const toast = useToast();
+  const course = encodeURIComponent(courseId);
+  // loading → live (plan from PostgreSQL) | none (no plan for this week yet: offer to write one) | offline (API not answering: sample data).
+  const [mode, setMode] = useState<"loading" | "live" | "none" | "offline">("loading");
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
   const [days, setDays] = useState<PlanDay[]>(planDays);
-  const [versions, setVersions] = useState<PlanVersion[]>(initialVersions ?? planVersions);
-  const [meta, setMeta] = useState<PlanMeta>({ id: null, version: initialVersions ? 1 : plan.version, title: plan.title, goal: plan.goal, budget: plan.budget });
+  const [versions, setVersions] = useState<PlanVersion[]>(planVersions);
+  const [meta, setMeta] = useState<PlanMeta>({ id: null, version: plan.version, title: plan.title, goal: plan.goal, budget: plan.budget });
   const [justConfirmed, setJustConfirmed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [edit, setEdit] = useState<EditForm | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [regenOpen, setRegenOpen] = useState(false);
+  const [regenBusy, setRegenBusy] = useState(false);
+  const [regenError, setRegenError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const live = meta.id !== null;
+  // Roadmap milestones (one per week up to the deadline), loaded only when the user expands the schedule.
+  const [milestones, setMilestones] = useState<WeekMilestone[] | null>(null);
+  const [deadlineIso, setDeadlineIso] = useState<string | null>(null);
+  useEffect(() => {
+    if (!expanded || !live || milestones !== null) return;
+    let alive = true;
+    api<{ goal?: { deadline: string } | null; active?: { milestones: WeekMilestone[] } | null }>(`/roadmap/current?course=${course}`).then((d) => {
+      if (!alive) return;
+      const m = d?.goal?.deadline?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      setDeadlineIso(m ? `${m[3]}-${m[2]}-${m[1]}` : null);
+      setMilestones(d?.active?.milestones ?? []);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [expanded, live, milestones, course]);
+  // Plans (drafts / confirmed) of the weeks after this one; each future week is written by Claude on request.
+  const [futurePlans, setFuturePlans] = useState<Record<string, FuturePlan>>({});
+  const [busyWeek, setBusyWeek] = useState<string | null>(null);
+  const loadFuture = useCallback(async () => {
+    const d = await api<{ weeks: FuturePlan[] }>(`/plan/weeks?course=${course}`);
+    if (d) setFuturePlans(Object.fromEntries(d.weeks.map((w) => [w.weekStart, w])));
+  }, [course]);
+  useEffect(() => {
+    if (expanded && live) void loadFuture();
+  }, [expanded, live, loadFuture]);
+
+  const monday = days[0]?.iso ?? null;
+  const calWeeks: { start: string; ms: WeekMilestone | null; current: boolean; plan: FuturePlan | null }[] = monday
+    ? milestones && milestones.length
+      ? milestones.map((m) => {
+          const start = weekStartFromRange(m.range, monday);
+          return { start, ms: m, current: start === monday, plan: futurePlans[start] ?? null };
+        })
+      : [{ start: monday, ms: null, current: true, plan: null }]
+    : [];
+  if (monday && !calWeeks.some((w) => w.current)) calWeeks.unshift({ start: monday, ms: null, current: true, plan: null });
+  const missingWeeks = calWeeks.filter((w) => !w.current && w.ms?.state === "next" && !w.plan);
+
+  async function generateWeek(start: string): Promise<boolean> {
+    setBusyWeek(start);
+    const { data: d, error } = await apiOrError<{ weeks: FuturePlan[] }>(`/plan/generate?course=${course}&week=${start}`, { method: "POST" });
+    setBusyWeek(null);
+    if (!d) {
+      toast.show(error ?? "Chưa soạn được kế hoạch cho tuần này.");
+      return false;
+    }
+    setFuturePlans(Object.fromEntries(d.weeks.map((w) => [w.weekStart, w])));
+    return true;
+  }
+  async function generateAll() {
+    if (!window.confirm(`Soạn kế hoạch cho ${missingWeeks.length} tuần còn lại? Mỗi tuần là một lần gọi Claude và có thể mất vài chục giây. Các bản soạn là bản nháp, bạn xác nhận sau.`)) return;
+    for (const w of missingWeeks) if (!(await generateWeek(w.start))) return;
+    toast.show("Đã soạn xong các tuần còn lại. Hãy xem và xác nhận từng tuần.");
+  }
+  async function confirmWeek(p: FuturePlan) {
+    setBusyWeek(p.weekStart);
+    const { data, error } = await apiOrError<unknown>(`/plan/${p.planId}/confirm`, { method: "POST" });
+    setBusyWeek(null);
+    if (!data) return toast.show(error ?? "Chưa xác nhận được tuần này.");
+    await loadFuture();
+    toast.show("Đã xác nhận kế hoạch tuần.");
+  }
+  const curIdx = (milestones ?? []).findIndex((m) => m.state === "current");
+  const msBefore = curIdx < 0 ? [] : (milestones ?? []).slice(0, curIdx);
+  const msAfter = curIdx < 0 ? (milestones ?? []).filter((m) => m.state === "next") : (milestones ?? []).slice(curIdx + 1);
 
   function apply(d: PlanResponse) {
     setDays(d.days);
     setVersions(d.versions);
-    setMeta({ id: d.plan.id, version: d.plan.version, title: d.plan.title, goal: d.plan.goal, budget: d.plan.budget });
+    setMeta({ id: d.plan.id, version: d.plan.version, title: d.plan.title, goal: d.plan.goal, budget: d.plan.budget, deadline: d.plan.deadline ?? null });
     return d.days;
   }
 
-  // Kế hoạch tuần đọc từ PostgreSQL; khi API chưa sẵn sàng thì dùng dữ liệu mẫu.
+  // Weekly plan read from PostgreSQL; when the API is not ready, sample data is used.
   const reload = useCallback(async () => {
-    const d = await api<PlanResponse>("/plan/current");
-    return d ? apply(d) : null;
-  }, []);
+    const { data: d, status } = await apiOrError<PlanResponse>(`/plan/current?course=${course}`);
+    if (d) {
+      setMode("live");
+      return apply(d);
+    }
+    setMode(status === 404 ? "none" : "offline");
+    return null;
+  }, [course]);
+
+  // Asks Claude for this week's tasks (from the active roadmap, busy hours and budget); the result is a draft the student reviews.
+  async function generate() {
+    setGenerating(true);
+    setGenError(null);
+    const { data: d, error } = await apiOrError<PlanResponse>(`/plan/generate?course=${course}`, { method: "POST" });
+    setGenerating(false);
+    if (!d) {
+      const msg = error ?? "Chưa soạn được kế hoạch tuần.";
+      setGenError(msg); // stays on the page (a toast alone disappears before the student can read it)
+      return toast.show(msg);
+    }
+    setMode("live");
+    apply(d);
+    toast.show(`Bản nháp phiên bản ${d.plan.version} đã sẵn sàng để bạn xem và sửa`);
+  }
 
   useEffect(() => {
     void reload();
@@ -224,16 +605,16 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
 
   const draft = versions[0];
   const confirmed = draft.status === "Đang áp dụng";
-  const localChecks = useMemo(() => validate(days, meta.budget), [days, meta.budget]);
-  // Quy tắc chạy ở NestJS; nếu API không phản hồi thì dùng bản kiểm tra cục bộ cùng logic.
+  const localChecks = useMemo(() => validate(days, meta.budget, meta.deadline), [days, meta.budget, meta.deadline]);
+  // Rules run at NestJS; if the API does not respond, use a local check with the same logic.
   const [remote, setRemote] = useState<{ days: PlanDay[]; checks: Check[] } | null>(null);
   useEffect(() => {
     let alive = true;
-    validatePlan(days, meta.budget).then((c) => alive && setRemote(c ? { days, checks: c } : null));
+    validatePlan(days, meta.budget, meta.deadline).then((c) => alive && setRemote(c ? { days, checks: c } : null));
     return () => {
       alive = false;
     };
-  }, [days, meta.budget]);
+  }, [days, meta.budget, meta.deadline]);
   const fromServer = remote !== null && remote.days === days;
   const checks = fromServer ? remote.checks : localChecks;
   const blocked = checks.some((c) => c.blocking && !c.ok);
@@ -242,7 +623,7 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
     for (const d of days)
       for (const t of d.tasks)
         if (
-          d.busy.some((b) => b.allDay || (t.time && b.start && b.end && toMin(t.time) < toMin(b.end) && toMin(t.time) + t.minutes > toMin(b.start)))
+          !t.done && !t.missed && d.busy.some((b) => b.allDay || (t.time && b.start && b.end && toMin(t.time) < toMin(b.end) && toMin(t.time) + t.minutes > toMin(b.start)))
         )
           ids.add(t.id);
     return ids;
@@ -291,7 +672,7 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
   }
 
   function report(next: PlanDay[]) {
-    const fails = validate(next, meta.budget).filter((c) => c.blocking && !c.ok);
+    const fails = validate(next, meta.budget, meta.deadline).filter((c) => c.blocking && !c.ok);
     toast.show(fails.length ? `Đã kiểm tra lại: ${fails.map((f) => f.label.toLowerCase()).join(", ")}` : "Đã kiểm tra lại: mọi quy tắc chặn đều đạt");
   }
 
@@ -320,21 +701,47 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
     });
     setDays(withTask);
     setEdit(null);
-    // Sửa kế hoạch đã áp dụng sẽ tạo bản nháp mới, giữ nguyên ảnh chụp cũ.
+    // Editing an applied plan creates a new draft and keeps the old snapshot unchanged.
     if (confirmed) {
       setVersions((vs) => [{ version: vs[0].version + 1, status: "Bản nháp", date: "05/11", note: "Sửa nhiệm vụ giữa tuần" }, ...vs]);
     }
     report(withTask);
   }
 
+  // Real data: ask Claude for a new draft of this week from the active roadmap; errors stay visible in the dialog.
+  async function regenerate() {
+    setRegenBusy(true);
+    setRegenError(null);
+    const { data: d, error } = await apiOrError<PlanResponse>(`/plan/generate?course=${course}`, { method: "POST" });
+    setRegenBusy(false);
+    if (!d) return setRegenError(error ?? "Chưa soạn được bản nháp mới. Bạn thử lại nhé.");
+    setSelectedId(null);
+    apply(d);
+    setRegenOpen(false);
+    toast.show(`Bản nháp phiên bản ${d.plan.version} đã sẵn sàng để bạn xem và sửa`);
+  }
+
+  // Same tasks, new hours: for when the student's free hours changed. No AI call.
+  const [moving, setMoving] = useState(false);
+  async function reschedule() {
+    setMoving(true);
+    const { data: d, error } = await apiOrError<PlanResponse & { moved: number }>(`/plan/reschedule?course=${course}`, { method: "POST" });
+    setMoving(false);
+    if (!d) return toast.show(error ?? "Chưa xếp lại được kế hoạch.");
+    setSelectedId(null);
+    apply(d);
+    toast.show(`Đã chuyển ${d.moved} nhiệm vụ. Hãy xem và xác nhận bản nháp.`);
+  }
+
   async function onNewDraft(version: number) {
     setSelectedId(null);
     if (live) {
-      const d = await api<PlanResponse>("/plan/drafts", { method: "POST" });
+      const { data: d, error } = await apiOrError<PlanResponse>(`/plan/generate?course=${course}`, { method: "POST" });
       if (d) {
         apply(d);
         return toast.show(`Bản nháp phiên bản ${d.plan.version} đã sẵn sàng để bạn xem và sửa`);
       }
+      return toast.show(error ?? "Chưa soạn được bản nháp mới.");
     }
     setVersions((vs) => [
       { version, status: "Bản nháp", date: "05/11", note: "Bản nháp mới do AI soạn sau 3 câu hỏi làm rõ" },
@@ -343,6 +750,32 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
     setDays(planDays);
     toast.show(`Bản nháp phiên bản ${version} đã sẵn sàng để bạn xem và sửa`);
   }
+
+  if (mode === "loading") return <p className="text-sm text-ink-500">Đang tải kế hoạch…</p>;
+  if (mode === "none")
+    return (
+      <div className="card flex flex-col items-center gap-4 px-6 py-12 text-center">
+        <span className="grid h-14 w-14 place-items-center rounded-full bg-indigo-50 text-indigo-600" aria-hidden>
+          <CalendarPlus className="h-7 w-7" />
+        </span>
+        <div>
+          <h2 className="text-xl font-semibold text-ink-900">Chưa có kế hoạch cho tuần này</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-ink-500">
+            PersoAI soạn nhiệm vụ theo ngày từ cột mốc tuần này của lộ trình, tránh giờ bận và vừa quỹ giờ trong hồ sơ. Bạn xem, sửa rồi mới xác nhận.
+          </p>
+        </div>
+        <button type="button" className="btn-primary" onClick={generate} disabled={generating}>
+          <CalendarPlus className="h-4 w-4" aria-hidden />
+          {generating ? "Đang soạn kế hoạch…" : "Soạn kế hoạch tuần"}
+        </button>
+        {generating && <p className="text-xs text-ink-500">Mất khoảng 10–20 giây.</p>}
+        {genError && !generating && (
+          <p role="alert" className="max-w-xl rounded-xl bg-rose-50 px-4 py-2.5 text-sm font-medium text-rose-700 ring-1 ring-rose-200">
+            {genError}
+          </p>
+        )}
+      </div>
+    );
 
   return (
     <div className="space-y-5">
@@ -390,10 +823,16 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
               </p>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              <button type="button" className="btn-ghost" onClick={() => setWizardOpen(true)}>
+              <button type="button" className="btn-ghost" onClick={() => (live ? setRegenOpen(true) : setWizardOpen(true))}>
                 <CalendarPlus className="h-4 w-4" aria-hidden />
                 Lập kế hoạch mới
               </button>
+              {live && (
+                <button type="button" className="btn-ghost" onClick={() => void reschedule()} disabled={moving}>
+                  <CalendarClock className="h-4 w-4" aria-hidden />
+                  {moving ? "Đang xếp lại…" : "Xếp lại theo giờ rảnh"}
+                </button>
+              )}
               <button type="button" className="btn-secondary" onClick={openEdit}>
                 <Pencil className="h-4 w-4" aria-hidden />
                 Sửa nhiệm vụ
@@ -407,14 +846,13 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
         </div>
       </FadeUp>
 
+      {/* Rule checks are shown only when something needs the student's attention; all-pass stays hidden. */}
+      {checks.some((c) => !c.ok) && (
       <FadeUp delay={0.05}>
         <section aria-labelledby="rules-heading" className="card p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="rules-heading" className="label-eyebrow">
-              Kiểm tra quy tắc
-              <span className="ml-2 normal-case tracking-normal text-ink-400">
-                · {fromServer ? "máy chủ NestJS" : "kiểm tra cục bộ"}
-              </span>
+              Cần chú ý trước khi xác nhận
             </h2>
             {blocked && !confirmed && (
               <p className="text-xs font-semibold text-rose-600" role="alert">
@@ -423,7 +861,7 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
             )}
           </div>
           <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {checks.map((r) => {
+            {checks.filter((c) => !c.ok).map((r) => {
               const tone = r.ok ? "ok" : r.blocking ? "fail" : "warn";
               return (
                 <li
@@ -449,6 +887,7 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
           </ul>
         </section>
       </FadeUp>
+      )}
 
       <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
         <FadeUp delay={0.1} className="min-w-0">
@@ -456,13 +895,103 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
             <h2 id="week-heading" className="sr-only">
               Lưới 7 ngày
             </h2>
-            <div className="scrollbar-thin -mx-1 overflow-x-auto px-1 pb-2 sm:pb-3" role="region" aria-label="Lịch tuần, có thể cuộn ngang" tabIndex={0}>
-              <div className="grid grid-cols-1 gap-3 sm:min-w-[1000px] sm:grid-cols-7">
-                {days.map((d) => (
-                  <DayColumn key={d.key} day={d} clashIds={clashIds} selectedId={selectedId} onSelect={select} />
-                ))}
-              </div>
+            <div className="mb-3 flex justify-end">
+              <button type="button" className="btn-secondary" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+                {expanded ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}
+                {expanded ? "Thu gọn lịch" : "Mở rộng xem tất cả"}
+              </button>
             </div>
+            {expanded ? (
+              <>
+              <div className="hidden sm:block">
+                {missingWeeks.length > 0 && (
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-white p-3 text-sm text-ink-700">
+                    <span>{missingWeeks.length} tuần sau chưa có nhiệm vụ từng ngày.</span>
+                    <button type="button" className="btn-primary" disabled={busyWeek !== null} onClick={() => void generateAll()}>
+                      {busyWeek ? "Đang soạn…" : "Soạn tất cả tuần còn lại"}
+                    </button>
+                  </div>
+                )}
+                <MonthCalendar weeks={calWeeks} days={days} deadlineIso={deadlineIso} clashIds={clashIds} selectedId={selectedId} onSelect={select} loading={live && milestones === null} busyWeek={busyWeek} onGenerate={(s) => void generateWeek(s)} onConfirmWeek={(p) => void confirmWeek(p)} />
+                {live && milestones !== null && milestones.length === 0 && (
+                  <p className="mt-3 rounded-lg border border-dashed border-line-strong bg-white p-4 text-sm text-ink-500">
+                    Chưa có lộ trình cho môn này nên chưa có các tuần tiếp theo. Hãy chọn hướng học ở trang <Link href="/lo-trinh" className="font-semibold text-indigo-600 underline">Lộ trình</Link>.
+                  </p>
+                )}
+                {calWeeks.length > 1 && <p className="mt-2 text-xs text-ink-400">Tuần sau do Claude soạn thành bản nháp từ cột mốc lộ trình; bạn xem rồi bấm "Xác nhận tuần này".</p>}
+              </div>
+              <div className="space-y-6 sm:hidden">
+                {msBefore.map((m) => (
+                  <MilestoneCard key={m.week} m={m} />
+                ))}
+                <div>
+                  <h3 className="mb-2 flex flex-wrap items-center gap-2 text-base font-bold text-ink-900">
+                    {meta.title.replace("Kế hoạch tuần", "Tuần")} <span className="pill bg-indigo-50 text-indigo-700">Tuần hiện tại · kế hoạch chi tiết</span>
+                  </h3>
+              <ol className="space-y-3">
+                {days.map((d) => (
+                  <li key={d.key} className={`rounded-lg border p-4 ${d.rest ? "border-dashed border-line-strong bg-white" : "border-line bg-muted"}`}>
+                    <h3 className="text-sm font-bold text-ink-900">
+                      {d.full} <span className="font-medium text-ink-400">{d.date}</span>
+                      <span className="ml-2 text-xs font-semibold text-ink-400">{d.tasks.reduce((s, t) => s + t.minutes, 0)} phút</span>
+                    </h3>
+                    {d.busy.map((b) => (
+                      <p key={b.label} className="mt-2 flex items-center gap-1.5 text-xs font-medium text-ink-500">
+                        <Lock className="h-3 w-3" aria-hidden /> Giờ bận: {b.label}
+                      </p>
+                    ))}
+                    {d.tasks.length === 0 ? (
+                      <p className="mt-2 text-sm text-ink-400">{d.rest ? "Ngày nghỉ" : "Chưa có nhiệm vụ"}</p>
+                    ) : (
+                      <ul className="mt-3 grid gap-3 lg:grid-cols-2">
+                        {d.tasks.map((t) => (
+                          <li key={t.id}>
+                            <button
+                              type="button"
+                              onClick={() => select(t.id)}
+                              className={`w-full rounded-lg border bg-white p-3 text-left transition hover:border-indigo-600 ${selectedId === t.id ? "border-indigo-600 ring-2 ring-indigo-200" : "border-line"}`}
+                            >
+                              <span className="block text-sm font-bold text-ink-900 [overflow-wrap:anywhere]">{t.title}</span>
+                              <span className="mt-1 block text-xs font-semibold text-ink-400">
+                                {t.minutes} phút{t.time ? ` · ${t.time}` : ""}
+                              </span>
+                              {t.output && <span className="mt-2 block text-sm text-ink-700"><b>Đầu ra:</b> {t.output}</span>}
+                              {t.criteria && <span className="mt-1 block text-sm text-ink-700"><b>Tiêu chí:</b> {t.criteria}</span>}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ol>
+                </div>
+                {msAfter.map((m) => (
+                  <MilestoneCard key={m.week} m={m} />
+                ))}
+                {live && milestones === null && <p className="text-sm text-ink-500">Đang tải các tuần tiếp theo…</p>}
+                {live && milestones !== null && milestones.length === 0 && (
+                  <p className="rounded-lg border border-dashed border-line-strong bg-white p-4 text-sm text-ink-500">
+                    Chưa có lộ trình cho môn này nên chưa có các tuần tiếp theo. Hãy chọn hướng học ở trang <Link href="/lo-trinh" className="font-semibold text-indigo-600 underline">Lộ trình</Link>.
+                  </p>
+                )}
+                {msAfter.length > 0 && (
+                  <p className="text-xs text-ink-400">Các tuần sau chỉ có mục tiêu theo lộ trình; kế hoạch chi tiết từng ngày được soạn khi tuần đó bắt đầu.</p>
+                )}
+              </div>
+              </>
+            ) : (
+              <>
+                <div className="hidden sm:block">
+                  <WeekCalendar days={days} clashIds={clashIds} selectedId={selectedId} onSelect={select} />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:hidden">
+                  {days.map((d) => (
+                    <DayColumn key={d.key} day={d} clashIds={clashIds} selectedId={selectedId} onSelect={select} />
+                  ))}
+                </div>
+              </>
+            )}
           </section>
         </FadeUp>
 
@@ -625,7 +1154,40 @@ function PlanBody({ initialVersions, onConfirmed, showNext }: { initialVersions?
         )}
       </Modal>
 
+      {/* Sample mode only (API offline): the illustrated wizard. With real data the plan is rewritten from the student's own goal and this week's milestone. */}
       <PlanWizard open={wizardOpen} onClose={() => setWizardOpen(false)} nextVersion={versions[0].version + 1} onDone={onNewDraft} />
+
+      <Modal
+        open={regenOpen}
+        onClose={() => !regenBusy && setRegenOpen(false)}
+        title="Soạn lại kế hoạch tuần"
+        description={meta.title}
+        icon={<CalendarPlus className="h-5 w-5" />}
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setRegenOpen(false)} disabled={regenBusy}>
+              Huỷ
+            </button>
+            <button type="button" className="btn-primary" onClick={regenerate} disabled={regenBusy}>
+              {regenBusy ? "Đang soạn…" : "Soạn bản nháp mới"}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm text-ink-700">
+          <p>
+            <span className="text-ink-500">Mục tiêu: </span>
+            <span className="font-semibold text-ink-900">{meta.goal}</span>
+          </p>
+          <p>PersoAI soạn lại nhiệm vụ từ cột mốc tuần này của lộ trình, tránh giờ bận và vừa quỹ giờ trong hồ sơ. Bản hiện tại được giữ nguyên trong lịch sử; bản mới chỉ có hiệu lực khi bạn bấm Xác nhận.</p>
+          {regenBusy && <p className="text-xs text-ink-500">Mất khoảng 10–20 giây.</p>}
+          {regenError && (
+            <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 font-medium text-rose-700 ring-1 ring-rose-200">
+              {regenError}
+            </p>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -3,9 +3,9 @@
 import { ArrowRight, CheckCircle2, Circle } from "lucide-react";
 import Link from "next/link";
 import { setupSteps, useDemo } from "@/lib/demo";
-import { todayLabel } from "@/lib/mock";
+import { realToday } from "@/lib/clock";
 
-// Trang Hôm nay của người dùng mới: danh sách 4 bước thiết lập theo vòng học (SRS 2.3, bước 1–5).
+// Today page of a new user: list of 4 setup steps following the study cycle (SRS 2.3, steps 1–5).
 export function GettingStarted() {
   const { user, setup, nextStep } = useDemo();
   const done = setupSteps.filter((s) => setup[s.key]).length;
@@ -14,7 +14,7 @@ export function GettingStarted() {
     <div>
       <div className="mb-6">
         <h1 className="page-title">Chào {user.name}, còn {setupSteps.length - done} bước để bắt đầu học</h1>
-        <p className="mt-1 text-[15px] text-ink-500">{todayLabel} · Thiết lập một lần cho mỗi mục tiêu, sau đó PersoAI giao nhiệm vụ mỗi ngày.</p>
+        <p className="mt-1 text-[15px] text-ink-500">{realToday().label} · Thiết lập một lần cho mỗi mục tiêu, sau đó PersoAI giao nhiệm vụ mỗi ngày.</p>
       </div>
 
       <section aria-labelledby="gs-heading" className="card max-w-3xl overflow-hidden">
@@ -47,7 +47,7 @@ export function GettingStarted() {
                     {i + 1}. {s.label}
                   </p>
                   <p className="mt-0.5 text-sm text-ink-500">{s.hint}</p>
-                  {/* Màn hẹp: nút nằm dưới mô tả để chữ không bị ép thành cột hẹp. */}
+                  {/* Narrow screen: the button sits below the description so the text is not squeezed into a narrow column. */}
                   {isNext && (
                     <Link href={s.href} className="btn-primary mt-3 px-3 py-2 sm:hidden">
                       {done === 0 ? "Bắt đầu" : "Tiếp tục"}

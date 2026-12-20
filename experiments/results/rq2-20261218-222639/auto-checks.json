@@ -1,0 +1,28 @@
+{
+ "A": {
+  "variant": "hybrid",
+  "n": 40,
+  "answered": 8,
+  "auto_pass": 8,
+  "auto_pass_rate": 1.0,
+  "refused_answerable": 24,
+  "answered_unanswerable": 0,
+  "latency_p50_ms": 42.3,
+  "latency_p95_ms": 2407.1
+ },
+ "B": {
+  "variant": "hybrid_rerank",
+  "n": 40,
+  "answered": 26,
+  "auto_pass": 26,
+  "auto_pass_rate": 1.0,
+  "refused_answerable": 6,
+  "answered_unanswerable": 0,
+  "latency_p50_ms": 2960.6,
+  "latency_p95_ms": 5713.6
+ },
+ "llm_cost_usd": 0.0212,
+ "prompt_version": "answer-v2",
+ "golden": "experiments/golden/questions-test.jsonl",
+ "golden_sha256": "45d7e4202149bedaf1616de9e484883b8c41ad7993c4a28d0136e9809945f8cf"
+}

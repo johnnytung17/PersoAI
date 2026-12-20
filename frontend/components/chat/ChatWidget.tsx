@@ -1,41 +1,66 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { ExternalLink, FileText, Globe, Lightbulb, SendHorizontal, ShieldAlert, Sparkles, X } from "lucide-react";
+import { AlertTriangle, FileText, Lightbulb, MessageSquarePlus, SendHorizontal, ShieldAlert, Sparkles, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { askQuestion } from "@/lib/api";
-import { gotoPage, onViewing, type Viewing } from "@/lib/assistant";
+import { createPortal } from "react-dom";
+import { SourceModal, type SourceRef } from "@/components/ui/SourceModal";
+import { askQuestion, type AnswerPoint, type ChatTurn, type Focus } from "@/lib/api";
+import { getCurrentTask, gotoPage, onViewing, type Viewing } from "@/lib/assistant";
+import { DEFAULT_COURSE, useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
-import { chatSources, course, expandedAnswer, pageTitles, sampleAnswer, todayTaskId, type ChatSource, type Source, type StructuredAnswer } from "@/lib/mock";
+import { pageTitles, todayTaskId, type ChatSource, type Source } from "@/lib/mock";
 
-// Trợ lý học tập (CHAT-01..10): nút nổi góc phải, chỉ mở khung khi bấm. Hỏi đáp của buổi học chỉ nằm ở đây.
-// Re-ranking chạy ngầm (luôn bật); không có công tắc trên giao diện.
-type Mode = "rag" | "agent" | "fallback" | "refusal";
+// Study Assistant (CHAT-01..10): floating button at the right corner, the panel opens only on click. Study-session Q&A lives only here.
+// Re-ranking runs in the background (always on); there is no switch in the UI.
+// rag: answer from the documents · refusal: no evidence · notice: a fixed message (not supported here) · error: the assistant could not be reached.
+type Mode = "rag" | "chat" | "refusal" | "notice" | "error";
 
 type Msg =
-  | { id: string; role: "user"; text: string }
+  | { id: string; role: "user"; text: string; /** How a follow-up question was understood, when it was rewritten. */ understood?: string }
   | {
       id: string;
       role: "assistant";
       mode: Mode;
-      answer?: StructuredAnswer;
-      raw?: string;
+      raw: string;
+      /** Structured answer: every point shows its own citations. */
+      direct?: string;
+      points?: AnswerPoint[];
+      example?: string;
+      followups?: string[];
       sources: ChatSource[];
       expanded?: string;
-      web?: { title: string; url: string }[];
-      diff?: { from: string; to: string; state: "pending" | "accepted" | "rejected" };
-      rating?: number;
+      /** Answer from general knowledge, outside the course documents. */
+      general?: boolean;
+      /** The question this answer is for, and the call it used: "Giải thích kỹ hơn"/"Cho ví dụ" re-use them (CHAT-09). */
+      question?: string;
+      taskId?: string;
+      course?: string;
+      expanding?: "expand" | "example";
+      /** Page that does what the student asked for, when the chat cannot. */
+      link?: { href: string; label: string };
     };
 
+const HISTORY_TURNS = 3;
 const OUT_OF_SCOPE = /(thời tiết|bóng đá|phim|nấu ăn|giá vàng|chứng khoán)/i;
-const PLAN_INTENT = /(tuần này|kế hoạch|còn gì|lịch học|dời|chuyển nhiệm vụ)/i;
+const PLAN_INTENT = /(tuần này|kế hoạch (học|tuần|của (tôi|mình|em))|lịch học|dời (lịch|nhiệm vụ|buổi)|chuyển nhiệm vụ)/i;
 
-// Nguồn từ API (trang dạng "tr.12") → nguồn có số trang để mở đúng trang slide.
+// Source from the API → the exact page when ai-service located it, otherwise the page range of the chunk (or its section: DOCX, TXT).
 function toChatSource(s: Source): ChatSource {
-  const n = Number(s.page?.match(/\d+/)?.[0] ?? 0);
-  return { id: s.id, file: s.file, page: n, pageLabel: s.page ? s.page.replace(/^tr\./, "trang ") : s.section, quote: s.quote };
+  const page = s.focus?.page ?? (Number(s.page?.match(/\d+/)?.[0]) || null);
+  return {
+    id: s.id,
+    file: s.file,
+    page,
+    pageLabel: s.focus?.page ? `trang ${s.focus.page}` : s.page ? s.page.replace(/^tr\./, "trang ") : s.section,
+    quote: s.focus?.text ?? s.quote,
+    documentId: s.documentId ?? null,
+  };
 }
+
+/** The citation being read: a source of one message, narrowed to the passage behind the point that was clicked. */
+type Cite = { msg: string; id: string; focus?: Focus };
 
 function CiteChip({ id, active, onClick }: { id: string; active: boolean; onClick: () => void }) {
   return (
@@ -53,7 +78,7 @@ function CiteChip({ id, active, onClick }: { id: string; active: boolean; onClic
   );
 }
 
-/** Hiển thị **đậm**, `code` và thẻ [S1] trong câu trả lời. */
+/** Renders **bold**, `code` and [S1] tags in the answer. */
 function Rich({ text, active, onCite }: { text: string; active: string | null; onCite: (id: string) => void }) {
   return (
     <>
@@ -76,14 +101,35 @@ export function ChatWidget({ pathname }: { pathname: string }) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [draft, setDraft] = useState("");
   const [thinking, setThinking] = useState(false);
-  const [activeCite, setActiveCite] = useState<string | null>(null);
+  const [activeCite, setActiveCite] = useState<Cite | null>(null);
+  const [shown, setShown] = useState<SourceRef | null>(null);
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const conversation = useRef(0); // raised by "Cuộc trò chuyện mới" so an answer still on its way is dropped
   const pageName = pageTitles[pathname] ?? "PersoAI";
-  // CHAT-02: chưa có môn thì không có tài liệu để trả lời; mời thêm môn trước.
-  const { setup, firstWeek } = useDemo();
-  const noCourse = !setup.course;
+  // CHAT-02: with no course there are no documents to answer from; invite the user to add a course first.
+  const { setup } = useDemo();
+  // On the Today page the open task decides the course; elsewhere it is the course chosen in the header.
+  const { courses, courseId } = useCourseChoice();
+  // setup.course means "has a goal"; a student who only added a course and uploaded documents can already ask.
+  const noCourse = courses ? courses.length === 0 : !setup.course;
+  const openTask = pathname === "/" ? getCurrentTask() : null;
+  const courseName = openTask ? "môn của nhiệm vụ này" : (courses?.find((c) => c.id === courseId)?.name ?? "môn đang chọn");
+
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const place = () => (document.fullscreenElement ?? document.body).appendChild(el);
+    place();
+    document.addEventListener("fullscreenchange", place);
+    setHost(el);
+    return () => {
+      document.removeEventListener("fullscreenchange", place);
+      el.remove();
+    };
+  }, []);
 
   useEffect(() => onViewing(setViewing), []);
   useEffect(() => {
@@ -99,61 +145,113 @@ export function ChatWidget({ pathname }: { pathname: string }) {
     setMessages((ms) => ms.map((m) => (m.id === id && m.role === "assistant" ? { ...m, ...fn(m) } : m)));
   }
 
-  function toggleCite(id: string, sources: ChatSource[]) {
-    setActiveCite((a) => (a === id ? null : id));
+  // CHAT-09: a longer explanation or an example on the same Top-5 sources, shown under the answer (≤ 300 words, checked in ai-service).
+  async function followUp(m: Extract<Msg, { role: "assistant" }>, kind: "expand" | "example") {
+    if (!m.question) return;
+    patch(m.id, () => ({ expanding: kind }));
+    const r = await askQuestion(m.question, m.taskId ?? todayTaskId, m.course, kind);
+    if (!r || r.fallback) {
+      patch(m.id, () => ({ expanding: undefined, expanded: "Chưa lấy được phần giải thích thêm (trợ lý AI chưa bật hoặc đang bận). Bạn thử lại sau." }));
+      return;
+    }
+    const extra = r.sources.map(toChatSource).filter((s) => !m.sources.some((x) => x.id === s.id));
+    patch(m.id, (cur) => ({
+      expanding: undefined,
+      expanded: `${kind === "example" ? "Ví dụ: " : ""}${r.answer}`,
+      sources: [...cur.sources, ...extra],
+    }));
+  }
+
+  function toggleCite(msg: string, id: string, sources: ChatSource[], focus?: Focus) {
+    const same = activeCite?.msg === msg && activeCite.id === id && activeCite.focus === focus;
+    setActiveCite(same ? null : { msg, id, focus });
     const s = sources.find((x) => x.id === id);
-    if (s && s.page && onLesson) gotoPage(s.page);
+    const page = focus?.page ?? s?.page;
+    if (!same && s && page && onLesson && viewing?.file === s.file) gotoPage(page);
+  }
+
+  function newConversation() {
+    conversation.current += 1;
+    setMessages([]);
+    setThinking(false);
+    setActiveCite(null);
+    inputRef.current?.focus();
+  }
+
+  /** Last answered turns on the same task/course; refusals, errors and notices carry nothing to refer back to. */
+  function recentTurns(taskId: string, course?: string): ChatTurn[] {
+    return messages
+      .flatMap((m) => (m.role === "assistant" && (m.mode === "rag" || m.mode === "chat") && m.question && m.taskId === taskId && m.course === course ? [{ question: m.question, answer: m.raw }] : []))
+      .slice(-HISTORY_TURNS);
   }
 
   async function ask(text: string) {
     if (!text.trim() || thinking || noCourse) return;
-    setMessages((m) => [...m, { id: `u${Date.now()}`, role: "user", text }]);
+    const current = conversation.current;
+    const userId = `u${Date.now()}`;
+    setMessages((m) => [...m, { id: userId, role: "user", text }]);
     setDraft("");
     setThinking(true);
     const id = `a${Date.now()}`;
     const reply = (msg: Omit<Extract<Msg, { role: "assistant" }>, "id" | "role">) => setMessages((m) => [...m, { id, role: "assistant", ...msg }]);
 
-    if (OUT_OF_SCOPE.test(text)) {
-      reply({ mode: "refusal", raw: `Câu này nằm ngoài việc học môn ${course.name}. Bạn có thể hỏi, ví dụ: “Khi nào dùng LEFT JOIN?”`, sources: [] });
+    // Other courses (economics, film…) may be about these very words: there the search itself decides.
+    if (!openTask && courseId === DEFAULT_COURSE && OUT_OF_SCOPE.test(text)) {
+      reply({ mode: "refusal", raw: `Câu này nằm ngoài việc học ${courseName}. Bạn có thể hỏi, ví dụ: “Khi nào dùng LEFT JOIN?”`, sources: [] });
       setThinking(false);
       return;
     }
     if (PLAN_INTENT.test(text)) {
-      // Agent: view_plan → propose_plan_change trả thẻ diff, chỉ lưu khi người dùng xác nhận.
-      await new Promise((r) => window.setTimeout(r, 600));
-      if (!setup.plan) reply({ mode: "agent", raw: "Bạn chưa có kế hoạch hoạt động. Hoàn tất chọn hướng học, lộ trình và xác nhận kế hoạch tuần ở trang Hôm nay.", sources: [] });
-      else
-        reply({
-          mode: "agent",
-          raw: "Tuần này còn 2 nhiệm vụ: GROUP BY (T6, 30 phút) và Bài tập JOIN (T7, 25 phút). Tối T6 bạn hay bỏ lỡ, có thể dời GROUP BY sang sáng CN.",
-          sources: [],
-          diff: { from: "T6 19:00 · GROUP BY 30 phút", to: "CN 09:00 · GROUP BY 30 phút", state: "pending" },
-        });
+      // The chat cannot read or change the plan yet (no tool-calling agent): say so and point to the page that can.
+      reply({
+        mode: "notice",
+        raw: setup.plan
+          ? "Trợ lý chưa xem hoặc đổi được kế hoạch học. Bạn xem nhiệm vụ và chỉnh lịch ở trang Kế hoạch."
+          : "Bạn chưa có kế hoạch hoạt động. Hãy tạo và xác nhận kế hoạch tuần ở trang Kế hoạch.",
+        sources: [],
+        link: { href: "/ke-hoach", label: "Mở trang Kế hoạch" },
+      });
       setThinking(false);
       return;
     }
 
-    const result = await askQuestion(text, todayTaskId);
+    const open = getCurrentTask();
+    const asked = open ? undefined : courseId;
+    const taskId = open?.id ?? todayTaskId;
+    const result = await askQuestion(text, taskId, asked, "answer", recentTurns(taskId, asked));
+    if (current !== conversation.current) return;
     if (result && !result.fallback) {
-      reply({ mode: result.refusal ? "refusal" : "rag", raw: result.answer, sources: result.sources.map(toChatSource) });
+      const understood = result.standaloneQuestion;
+      if (understood && understood !== text.trim()) setMessages((ms) => ms.map((m) => (m.id === userId && m.role === "user" ? { ...m, understood } : m)));
+      reply({
+        mode: result.refusal ? "refusal" : result.chat ? "chat" : "rag",
+        raw: result.answer,
+        direct: result.direct,
+        points: result.points,
+        example: result.example,
+        followups: result.followups,
+        general: result.general,
+        sources: result.sources.map(toChatSource),
+        question: understood ?? text,
+        taskId,
+        course: asked,
+      });
     } else {
-      // Backend chưa chạy: dùng câu trả lời mẫu theo lược đồ JSON của SDD Mục 4.1.
-      await new Promise((r) => window.setTimeout(r, 600));
-      reply({ mode: "fallback", answer: sampleAnswer, sources: chatSources });
+      // Backend or ai-service not answering: report it, never show a made-up answer.
+      reply({ mode: "error", raw: "Chưa trả lời được: dịch vụ AI không phản hồi. Câu hỏi chưa được tìm trong tài liệu.", sources: [], question: text });
     }
     setThinking(false);
   }
 
   const context = noCourse
     ? "Chưa có môn học"
-    : pathname === "/" && setup.plan
-      ? `Nhiệm vụ: JOIN và GROUP BY${firstWeek ? " · tuần 1" : ""}`
-      : `${pageName} · ${course.code}`;
-  const lastAnswer = [...messages].reverse().find((m) => m.role === "assistant");
-  const followups =
-    lastAnswer && lastAnswer.role === "assistant" && lastAnswer.answer ? lastAnswer.answer.followups.filter((q) => setup.plan || !PLAN_INTENT.test(q)) : [];
+    : pathname === "/" && getCurrentTask()
+      ? `Nhiệm vụ: ${getCurrentTask()!.title}`
+      : `${pageName} · ${courseName}`;
 
-  return (
+  const activeOf = (msg: string) => (activeCite?.msg === msg ? activeCite.id : null);
+
+  const content = (
     <>
       <AnimatePresence>
         {!open && (
@@ -163,11 +261,11 @@ export function ChatWidget({ pathname }: { pathname: string }) {
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.8, opacity: 0 }}
             onClick={() => setOpen(true)}
-            className="focus-ring fixed bottom-6 right-6 z-40 inline-flex h-14 min-w-14 items-center justify-center gap-2 rounded-full bg-indigo-600 px-0 text-white shadow-lift transition-colors hover:bg-indigo-700 sm:px-5"
+            className="focus-ring fixed bottom-6 right-6 z-40 inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-indigo-600 px-0 text-white shadow-lift transition-colors hover:bg-indigo-700 sm:px-4"
             aria-label="Mở Trợ lý học tập"
           >
-            <Sparkles className="h-5 w-5" aria-hidden />
-            <span className="hidden text-[15px] font-semibold sm:inline">Hỏi Trợ lý</span>
+            <Sparkles className="h-[18px] w-[18px]" aria-hidden />
+            <span className="hidden text-sm font-semibold sm:inline">Hỏi AI</span>
           </motion.button>
         )}
       </AnimatePresence>
@@ -194,6 +292,11 @@ export function ChatWidget({ pathname }: { pathname: string }) {
                   {context}
                 </p>
               </div>
+              {messages.length > 0 && (
+                <button type="button" className="focus-ring shrink-0 rounded p-1.5 text-ink-500 hover:bg-slate-50" onClick={newConversation} aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">
+                  <MessageSquarePlus className="h-5 w-5" aria-hidden />
+                </button>
+              )}
               <button type="button" className="focus-ring rounded p-1.5 text-ink-500 hover:bg-slate-50" onClick={() => setOpen(false)} aria-label="Đóng Trợ lý">
                 <X className="h-5 w-5" aria-hidden />
               </button>
@@ -221,9 +324,9 @@ export function ChatWidget({ pathname }: { pathname: string }) {
               )}
               {messages.length === 0 && !noCourse && (
                 <div className="pt-1">
-                  <p className="text-sm text-ink-500">Hỏi về {onLesson ? "trang đang xem hoặc nhiệm vụ này" : course.name}. Câu trả lời ngắn, lấy từ tài liệu môn và có nguồn [S].</p>
+                  <p className="text-sm text-ink-500">Hỏi về {onLesson ? "trang đang xem hoặc nhiệm vụ này" : courseName}. Câu trả lời ngắn, lấy từ tài liệu môn và có nguồn [S].</p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {["Khi nào dùng HAVING thay WHERE?", ...(setup.plan ? ["Tuần này tôi còn gì?"] : [])].map((q) => (
+                    {(!openTask && courseId === DEFAULT_COURSE ? ["Khi nào dùng HAVING thay WHERE?"] : []).map((q) => (
                       <button key={q} type="button" onClick={() => ask(q)} className={`${chip} border-indigo-600 text-indigo-600 hover:bg-indigo-50`}>
                         {q}
                       </button>
@@ -234,14 +337,15 @@ export function ChatWidget({ pathname }: { pathname: string }) {
 
               {messages.map((m) =>
                 m.role === "user" ? (
-                  <div key={m.id} className="flex justify-end">
+                  <div key={m.id} className="flex flex-col items-end">
                     <p className="max-w-[85%] rounded-lg bg-indigo-600 px-3.5 py-2 text-sm text-white">
                       <span className="sr-only">Bạn: </span>
                       {m.text}
                     </p>
+                    {m.understood && <p className="mt-1 max-w-[85%] break-words text-right text-xs text-ink-500">Đã hiểu là: {m.understood}</p>}
                   </div>
                 ) : (
-                  <article key={m.id} className={`rounded-lg border p-3.5 text-sm leading-relaxed text-ink-700 ${m.mode === "refusal" ? "border-amber-300 bg-amber-50/40" : "border-line bg-muted"}`}>
+                  <article key={m.id} className={`rounded-lg border p-3.5 text-sm leading-relaxed text-ink-700 ${m.mode === "refusal" || m.mode === "error" ? "border-amber-300 bg-amber-50/40" : "border-line bg-muted"}`}>
                     <span className="sr-only">Trợ lý: </span>
                     {m.mode === "refusal" && (
                       <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
@@ -250,57 +354,70 @@ export function ChatWidget({ pathname }: { pathname: string }) {
                       </p>
                     )}
 
-                    {m.answer ? (
+                    {m.mode === "chat" && m.general && (
+                      <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+                        Ngoài tài liệu môn học, chưa kiểm chứng
+                      </p>
+                    )}
+
+                    {m.mode === "error" && (
+                      <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+                        Không kết nối được Trợ lý AI
+                      </p>
+                    )}
+
+                    {m.points ? (
                       <>
-                        {m.answer.direct && <p className="mb-1.5 font-semibold text-ink-900">{m.answer.direct}</p>}
-                        <ul className="list-disc space-y-1.5 pl-5">
-                          {m.answer.points.map((p, i) => (
+                        <p className="font-semibold text-ink-900">
+                          <Rich text={m.direct ?? ""} active={activeOf(m.id)} onCite={(c) => toggleCite(m.id, c, m.sources)} />
+                        </p>
+                        <ul className="mt-2 list-disc space-y-1.5 pl-4">
+                          {m.points.map((p, i) => (
                             <li key={i}>
-                              <Rich text={p.text} active={activeCite} onCite={(c) => toggleCite(c, m.sources)} />
+                              <Rich text={p.text} active={null} onCite={(c) => toggleCite(m.id, c, m.sources)} />{" "}
                               {p.cite.map((c) => (
-                                <CiteChip key={c} id={c} active={activeCite === c} onClick={() => toggleCite(c, m.sources)} />
+                                <CiteChip
+                                  key={c}
+                                  id={c}
+                                  active={activeOf(m.id) === c && activeCite?.focus === p.focus?.[c]}
+                                  onClick={() => toggleCite(m.id, c, m.sources, p.focus?.[c])}
+                                />
                               ))}
                             </li>
                           ))}
                         </ul>
-                        {m.answer.example && (
-                          <pre className="mt-2 whitespace-pre-wrap break-words rounded bg-ink-900 px-3 py-2 font-mono text-[12px] leading-5 text-white">{m.answer.example}</pre>
+                        {m.example && (
+                          <p className="mt-2 whitespace-pre-line">
+                            <span className="font-semibold text-ink-900">Ví dụ: </span>
+                            <Rich text={m.example} active={activeOf(m.id)} onCite={(c) => toggleCite(m.id, c, m.sources)} />
+                          </p>
                         )}
                       </>
                     ) : (
-                      <p>
-                        <Rich text={m.raw ?? ""} active={activeCite} onCite={(c) => toggleCite(c, m.sources)} />
+                      <p className="whitespace-pre-line">
+                        <Rich text={m.raw} active={activeOf(m.id)} onCite={(c) => toggleCite(m.id, c, m.sources)} />
                       </p>
+                    )}
+
+                    {m.link && (
+                      <Link href={m.link.href} onClick={() => setOpen(false)} className="btn-ghost mt-3 px-3 py-1.5 text-xs">
+                        {m.link.label}
+                      </Link>
+                    )}
+                    {m.mode === "error" && m.question && (
+                      <button type="button" className="btn-ghost mt-3 px-3 py-1.5 text-xs" disabled={thinking} onClick={() => void ask(m.question!)}>
+                        Thử lại
+                      </button>
                     )}
 
                     {m.expanded && (
                       <div className="mt-3 border-t border-line pt-3">
-                        <p className="mb-1 text-xs font-semibold text-ink-500">Giải thích kỹ hơn (cùng nguồn)</p>
-                        <p>
-                          <Rich text={m.expanded} active={activeCite} onCite={(c) => toggleCite(c, m.sources)} />
+                        <p className="mb-1 text-xs font-semibold text-ink-500">Giải thích thêm (cùng nguồn)</p>
+                        <p className="whitespace-pre-line">
+                          <Rich text={m.expanded} active={activeOf(m.id)} onCite={(c) => toggleCite(m.id, c, m.sources)} />
                         </p>
-                      </div>
-                    )}
-
-                    {m.diff && (
-                      <div className="mt-3 rounded-lg border border-line bg-white p-3">
-                        <p className="text-xs font-semibold text-ink-500">Đề xuất đổi kế hoạch · chưa lưu</p>
-                        <p className="mt-1.5 text-sm text-rose-700 line-through">{m.diff.from}</p>
-                        <p className="text-sm font-semibold text-emerald-700">{m.diff.to}</p>
-                        {m.diff.state === "pending" ? (
-                          <div className="mt-2 flex gap-2">
-                            <button type="button" className="btn-primary px-3 py-1.5 text-xs" onClick={() => patch(m.id, (x) => ({ diff: { ...x.diff!, state: "accepted" } }))}>
-                              Xác nhận
-                            </button>
-                            <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => patch(m.id, (x) => ({ diff: { ...x.diff!, state: "rejected" } }))}>
-                              Bỏ qua
-                            </button>
-                          </div>
-                        ) : (
-                          <p className="mt-2 text-xs font-semibold text-ink-500">
-                            {m.diff.state === "accepted" ? "Đã gửi qua bộ kiểm tra V1–V10, tạo phiên bản kế hoạch mới." : "Đã bỏ qua, kế hoạch không đổi."}
-                          </p>
-                        )}
                       </div>
                     )}
 
@@ -308,98 +425,75 @@ export function ChatWidget({ pathname }: { pathname: string }) {
                       <div className="mt-3 border-t border-dashed border-line-strong pt-2">
                         <p className="text-xs text-ink-500">Nguồn trong tài liệu</p>
                         <ul className="mt-1 space-y-0.5">
-                          {m.sources.map((s) => (
-                            <li key={s.id}>
-                              <button
-                                type="button"
-                                onClick={() => toggleCite(s.id, m.sources)}
-                                className={`focus-ring flex w-full flex-wrap items-baseline gap-x-2 rounded px-2 py-1.5 text-left text-xs ${activeCite === s.id ? "bg-indigo-50" : "hover:bg-white"}`}
-                              >
-                                <span className={`rounded px-1.5 font-bold ${activeCite === s.id ? "bg-indigo-600 text-white" : "text-indigo-700"}`}>{s.id}</span>
-                                <span className="font-semibold text-indigo-600 underline-offset-2 hover:underline">{s.file}</span>
-                                <span className="text-ink-500">· {s.pageLabel}</span>
-                                {activeCite === s.id && <span className="mt-1 block w-full italic text-ink-700">“{s.quote}”</span>}
-                              </button>
-                            </li>
-                          ))}
+                          {m.sources.map((s) => {
+                            const on = activeOf(m.id) === s.id;
+                            const focus = on ? activeCite?.focus : undefined;
+                            const page = focus?.page ?? s.page;
+                            const quote = focus?.text ?? s.quote;
+                            return (
+                              <li key={s.id} className={`rounded text-xs ${on ? "bg-indigo-50" : ""}`}>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleCite(m.id, s.id, m.sources)}
+                                  aria-expanded={on}
+                                  className="focus-ring flex w-full flex-wrap items-baseline gap-x-2 rounded px-2 py-1.5 text-left hover:bg-indigo-50"
+                                >
+                                  <span className={`rounded px-1.5 font-bold ${on ? "bg-indigo-600 text-white" : "text-indigo-700"}`}>{s.id}</span>
+                                  <span className="min-w-0 break-words font-semibold text-indigo-600">{s.file}</span>
+                                  <span className="text-ink-500">· {focus?.page ? `trang ${focus.page}` : s.pageLabel}</span>
+                                </button>
+                                {on && (
+                                  <div className="px-2 pb-2">
+                                    <p className="max-h-32 overflow-y-auto italic text-ink-700">“{quote}”</p>
+                                    <button
+                                      type="button"
+                                      className="focus-ring mt-1 rounded font-semibold text-indigo-700 hover:underline"
+                                      onClick={() => setShown({ documentId: s.documentId, doc: s.file, page, pageLabel: s.pageLabel, quote })}
+                                    >
+                                      {s.documentId && page ? `Mở trang ${page}` : "Xem đoạn trích"}
+                                    </button>
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     )}
 
-                    {m.web && (
-                      <div className="mt-3 rounded-lg border border-dashed border-amber-400 bg-amber-50/50 p-3">
-                        <p className="text-xs font-semibold text-amber-800">Nguồn ngoài – chưa kiểm chứng</p>
-                        <ul className="mt-1.5 space-y-1">
-                          {m.web.map((w) => (
-                            <li key={w.url} className="flex items-center gap-1.5 text-xs text-ink-700">
-                              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
-                              <span className="truncate">{w.title}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {(m.mode === "rag" || m.mode === "fallback" || m.mode === "refusal") && (
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                        {m.mode !== "refusal" && !m.expanded && (
-                          <>
-                            <button type="button" className="focus-ring rounded font-semibold text-indigo-600 hover:underline" onClick={() => patch(m.id, () => ({ expanded: expandedAnswer }))}>
-                              Giải thích kỹ hơn
-                            </button>
-                            <button type="button" className="focus-ring inline-flex items-center gap-1 rounded font-semibold text-indigo-600 hover:underline" onClick={() => ask("Cho ví dụ")}>
-                              <Lightbulb className="h-3 w-3" aria-hidden />
-                              Cho ví dụ
-                            </button>
-                          </>
-                        )}
-                        {!m.web && (
-                          <button
-                            type="button"
-                            className="focus-ring inline-flex items-center gap-1 rounded font-semibold text-indigo-600 hover:underline"
-                            onClick={() =>
-                              patch(m.id, () => ({
-                                web: [
-                                  { title: "PostgreSQL docs — Aggregate functions & HAVING", url: "https://www.postgresql.org/docs/" },
-                                  { title: "W3Schools — SQL HAVING Clause", url: "https://www.w3schools.com/sql/" },
-                                ],
-                              }))
-                            }
-                          >
-                            <Globe className="h-3 w-3" aria-hidden />
-                            Tìm thêm trên web
+                    {!!m.followups?.length && (
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {m.followups.map((q) => (
+                          <button key={q} type="button" disabled={thinking} onClick={() => void ask(q)} className={`${chip} border-line-strong bg-white text-left text-indigo-700 hover:border-indigo-600 disabled:opacity-50`}>
+                            {q}
                           </button>
-                        )}
-                        {m.mode !== "refusal" && (
-                          <span className="ml-auto flex items-center gap-0.5 text-[11px] text-ink-400" role="group" aria-label="Đánh giá câu trả lời 1 đến 3">
-                            Hữu ích?
-                            {[1, 2, 3].map((n) => (
-                              <button
-                                key={n}
-                                type="button"
-                                aria-pressed={m.rating === n}
-                                onClick={() => patch(m.id, () => ({ rating: n }))}
-                                className={`focus-ring grid h-5 w-5 place-items-center rounded text-[11px] font-semibold ${m.rating === n ? "bg-indigo-600 text-white" : "hover:bg-slate-100"}`}
-                              >
-                                {n}
-                              </button>
-                            ))}
-                          </span>
-                        )}
+                        ))}
+                      </div>
+                    )}
+
+                    {m.mode === "rag" && !m.expanded && (
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                        <button
+                          type="button"
+                          className="focus-ring rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+                          disabled={!!m.expanding}
+                          onClick={() => followUp(m, "expand")}
+                        >
+                          {m.expanding === "expand" ? "Đang giải thích…" : "Giải thích kỹ hơn"}
+                        </button>
+                        <button
+                          type="button"
+                          className="focus-ring inline-flex items-center gap-1 rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+                          disabled={!!m.expanding}
+                          onClick={() => followUp(m, "example")}
+                        >
+                          <Lightbulb className="h-3 w-3" aria-hidden />
+                          {m.expanding === "example" ? "Đang tìm ví dụ…" : "Cho ví dụ"}
+                        </button>
                       </div>
                     )}
                   </article>
                 ),
-              )}
-
-              {followups.length > 0 && !thinking && (
-                <div className="flex flex-col items-start gap-2">
-                  {followups.map((q) => (
-                    <button key={q} type="button" onClick={() => ask(q)} className={`${chip} border-indigo-600 text-indigo-600 hover:bg-indigo-50`}>
-                      {q}
-                    </button>
-                  ))}
-                </div>
               )}
 
               {thinking && (
@@ -437,7 +531,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
                       void ask(draft);
                     }
                   }}
-                  placeholder={noCourse ? "Thêm môn học để bắt đầu hỏi" : pathname === "/" ? "Hỏi về nhiệm vụ này…" : `Hỏi về ${course.name}…`}
+                  placeholder={noCourse ? "Thêm môn học để bắt đầu hỏi" : pathname === "/" ? "Hỏi về nhiệm vụ này…" : `Hỏi về ${courseName}…`}
                   disabled={noCourse}
                   className="max-h-28 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-sm text-ink-900 outline-none placeholder:text-ink-400"
                 />
@@ -450,6 +544,10 @@ export function ChatWidget({ pathname }: { pathname: string }) {
           </motion.section>
         )}
       </AnimatePresence>
+      <SourceModal source={shown} onClose={() => setShown(null)} />
     </>
   );
+  // Rendered into a host element that follows the browser's full-screen element, so the assistant stays usable while a slide is full screen
+  // (only the full-screen element's subtree is visible). Moving the host keeps the chat state: React's DOM nodes are not recreated.
+  return host ? createPortal(content, host) : null;
 }

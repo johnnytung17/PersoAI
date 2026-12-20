@@ -1,4 +1,4 @@
-"""Nạp kho đoạn (chunk) từ data/corpus/*.jsonl — dùng chung cho app và thí nghiệm A/B."""
+"""Load the chunk store from data/corpus/*.jsonl — shared by the app and the A/B experiments."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class Chunk:
     id: str
     owner: str
     course: str
-    kind: str  # course | own_work (bài làm riêng không phải nguồn tin cậy, RAG-05)
+    kind: str  # course | own_work (the user's own work is not a trusted source, RAG-05)
     doc: str
     page: str
     section: str
@@ -28,22 +28,21 @@ class Chunk:
     quote_tokens: List[str] = field(default_factory=list)
 
 
+def chunk_from_row(row: dict) -> Chunk:
+    c = Chunk(**row)
+    c.text = " ".join(x for x in (c.before, c.quote, c.after) if x)
+    c.tokens = content_tokens(c.text)
+    c.quote_tokens = content_tokens(c.quote)
+    return c
+
+
 def load_corpus(path: Path) -> List[Chunk]:
-    chunks: List[Chunk] = []
     with path.open(encoding="utf-8") as f:
-        for line in f:
-            if not line.strip():
-                continue
-            c = Chunk(**json.loads(line))
-            c.text = " ".join(x for x in (c.before, c.quote, c.after) if x)
-            c.tokens = content_tokens(c.text)
-            c.quote_tokens = content_tokens(c.quote)
-            chunks.append(c)
-    return chunks
+        return [chunk_from_row(json.loads(line)) for line in f if line.strip()]
 
 
 def corpus_hash(chunks: List[Chunk]) -> str:
-    """Mã băm nội dung kho, dùng cho bộ đệm embedding và ghi vào run_id (NFR-09, NFR-10)."""
+    """Content hash of the store, used for the embedding cache and recorded in run_id (NFR-09, NFR-10)."""
     h = hashlib.sha256()
     for c in chunks:
         h.update(f"{c.id}\x00{c.text}\n".encode("utf-8"))

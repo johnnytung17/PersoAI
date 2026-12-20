@@ -1,6 +1,6 @@
-// Chạy các dịch vụ PersoAI trong một terminal, không cần cài thêm gói.
+// Run the PersoAI services in one terminal, no extra packages needed.
 //   node scripts/dev.mjs            -> db + ai + be + fe
-//   node scripts/dev.mjs fe be      -> chỉ chọn một số dịch vụ (db, ai, be, fe)
+//   node scripts/dev.mjs fe be      -> select only some services (db, ai, be, fe)
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';

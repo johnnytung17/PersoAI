@@ -1,28 +1,21 @@
 "use client";
 
-import { CheckCircle2, ChevronDown, Circle, Database, Eye, Lightbulb, Loader2, Play, Send, XCircle } from "lucide-react";
-import { useState } from "react";
-import { exercises as seed, runInner, runLeft, sandboxSchema, type Exercise } from "@/lib/mock";
+import { CheckCircle2, ChevronDown, Circle, Database, Eye, Lightbulb, Loader2, Play, RotateCw, Send, XCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiOrError } from "@/lib/api";
 
+type Status = "Đạt" | "Chưa đạt" | "Chưa làm";
+type Ex = { id: number; title: string; topic: string; level: string | null; kind: "sql_select" | "sql_dml"; prompt: string; attempts: number; status: Status };
+type Table = { columns: string[]; rows: string[][]; truncated?: boolean };
+type ListRes = { taskId: number | null; schema: { name: string; columns: string[] }[]; exercises: Ex[] };
 type Result =
-  | { kind: "rows"; columns: string[]; rows: string[][]; ms: number }
-  | { kind: "error"; message: string }
-  | { kind: "pass" }
-  | { kind: "fail"; diff: string; examples: string[][] };
+  | ({ kind: "rows"; ms: number } & Table)
+  | { kind: "changed"; rowCount: number; ms: number; after: Table | null }
+  | { kind: "error"; message: string; counted?: boolean }
+  | { kind: "pass"; ms: number }
+  | { kind: "fail"; diff: string; exampleColumns: string[]; examples: string[][] };
 
-const BLOCKED = /\b(create|alter|drop|truncate|copy|grant|revoke|pg_sleep|pg_read_file|dblink)\b|set\s+role/i;
 const PASS_RATE = 0.8;
-
-// Kiểm tra giống parser phía NestJS: một lệnh, không DDL/hàm hệ thống (HND-02, HND-09).
-function precheck(sql: string): string | null {
-  const body = sql.trim().replace(/;\s*$/, "");
-  if (!body) return "Chưa có câu lệnh.";
-  if (body.includes(";")) return `Chỉ được chạy một câu lệnh (gặp “;” ở ký tự ${body.indexOf(";") + 1}).`;
-  const m = body.match(BLOCKED);
-  if (m) return `Lệnh “${m[0].toUpperCase()}” không được phép trong sandbox (vị trí ${(m.index ?? 0) + 1}).`;
-  if (!/^\s*(select|insert|update|delete|with)\b/i.test(body)) return "Chỉ chấp nhận SELECT, INSERT, UPDATE hoặc DELETE.";
-  return null;
-}
 
 function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] }) {
   return (
@@ -30,8 +23,8 @@ function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] })
       <table className="w-full text-left text-sm">
         <thead className="sticky top-0 bg-muted">
           <tr>
-            {columns.map((c) => (
-              <th key={c} scope="col" className="border-b border-line px-3 py-2 font-semibold text-ink-700">
+            {columns.map((c, i) => (
+              <th key={`${c}-${i}`} scope="col" className="border-b border-line px-3 py-2 font-semibold text-ink-700">
                 {c}
               </th>
             ))}
@@ -53,69 +46,124 @@ function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] })
   );
 }
 
-export function PracticePanel({ onPassedChange, fresh = false }: { onPassedChange?: (passed: number, total: number) => void; fresh?: boolean }) {
-  // fresh: buổi đầu tiên của người mới, chưa làm bài nào.
-  const [list, setList] = useState<Exercise[]>(fresh ? seed.map((e) => ({ ...e, status: "Chưa làm" as const, attempts: 0 })) : seed);
-  const [currentId, setCurrentId] = useState("e4");
-  const [sql, setSql] = useState(seed.find((e) => e.id === "e4")!.starter);
+// Every run and submission goes to the NestJS sandbox (single statement, 2 s, 200 rows, always rolled back) and is graded there by
+// comparing result sets, not by AI (BR-13). Nothing here is simulated: when the server is unreachable the panel says so.
+// `review`: the exercises due for review today instead of those of a task.
+export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (passed: number, total: number) => void; review?: boolean }) {
+  const [data, setData] = useState<ListRes | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [list, setList] = useState<Ex[]>([]);
+  const [currentId, setCurrentId] = useState<number | null>(null);
+  const [sql, setSql] = useState("");
   const [result, setResult] = useState<Result | null>(null);
-  const [busy, setBusy] = useState<"run" | "submit" | null>(null);
-  const [hintLevel, setHintLevel] = useState(1); // bậc 1 = chênh lệch, luôn hiện khi nộp sai
-  const [showSolution, setShowSolution] = useState(false);
+  const [busy, setBusy] = useState<"run" | "submit" | "hint" | "solution" | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const [solution, setSolution] = useState<string | null>(null);
   const [schemaOpen, setSchemaOpen] = useState(true);
 
-  const ex = list.find((e) => e.id === currentId)!;
-  const passed = list.filter((e) => e.status === "Đạt").length;
-  const failedSubmits = ex.status === "Chưa đạt" ? ex.attempts : 0;
+  const load = useCallback(async () => {
+    setLoadError(null);
+    const res = await apiOrError<ListRes>(`/practice/exercises${review ? "?review=1" : ""}`);
+    if (!res.data) {
+      setLoadError(res.error ?? "Không tải được bài thực hành.");
+      return;
+    }
+    setData(res.data);
+    setList(res.data.exercises);
+    const first = res.data.exercises.find((e) => e.status !== "Đạt") ?? res.data.exercises[0];
+    setCurrentId(first?.id ?? null);
+    setSql(first?.kind === "sql_dml" ? "" : "SELECT ");
+  }, [review]);
 
-  function select(id: string) {
-    const e = list.find((x) => x.id === id)!;
-    setCurrentId(id);
-    setSql(e.starter || "SELECT ");
-    setResult(null);
-    setHintLevel(1);
-    setShowSolution(false);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const passed = list.filter((e) => e.status === "Đạt").length;
+  // The parent passes a new function each render, so keep it in a ref; otherwise reporting the count re-renders the parent forever.
+  const report = useRef(onPassedChange);
+  report.current = onPassedChange;
+  useEffect(() => {
+    if (list.length) report.current?.(passed, list.length);
+  }, [passed, list.length]);
+
+  if (loadError) {
+    return (
+      <div role="alert" className="rounded-lg border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+        <p className="font-semibold">Chưa mở được phần thực hành SQL</p>
+        <p className="mt-1">{loadError}</p>
+        <button type="button" className="btn-secondary mt-3" onClick={() => void load()}>
+          <RotateCw className="h-4 w-4" aria-hidden />
+          Thử lại
+        </button>
+      </div>
+    );
+  }
+  const ex = list.find((e) => e.id === currentId);
+  if (data && !list.length) return <p className="text-sm text-ink-700">Hôm nay không còn bài SQL nào cần làm lại.</p>;
+  if (!data || !ex) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-ink-500" role="status">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+        Đang tải bài thực hành…
+      </p>
+    );
   }
 
-  function run(action: "run" | "submit") {
-    const err = precheck(sql);
-    if (err) return setResult({ kind: "error", message: err });
+  const taskId = data.taskId ?? undefined;
+  const failedSubmits = ex.status === "Chưa đạt" ? ex.attempts : 0;
+
+  function select(id: number) {
+    const e = list.find((x) => x.id === id)!;
+    setCurrentId(id);
+    setSql(e.kind === "sql_dml" ? "" : "SELECT ");
+    setResult(null);
+    setHint(null);
+    setSolution(null);
+  }
+
+  function bump(id: number, status: Status) {
+    setList((l) => l.map((e) => (e.id === id ? { ...e, status, attempts: e.attempts + 1 } : e)));
+  }
+
+  async function run(action: "run" | "submit") {
     setBusy(action);
-    window.setTimeout(() => {
-      const left = /left\s+(outer\s+)?join/i.test(sql);
-      if (action === "run") {
-        const data = left ? runLeft : runInner;
-        setResult({ kind: "rows", columns: data.columns, rows: data.rows, ms: left ? 38 : 31 });
-      } else {
-        // Chấm bằng so tập kết quả với đáp án, không do AI (BR-13).
-        const ok = left;
-        const updated = list.map((e) =>
-          e.id === ex.id ? { ...e, attempts: e.attempts + 1, status: ok ? ("Đạt" as const) : ("Chưa đạt" as const) } : e,
-        );
-        setList(updated);
-        onPassedChange?.(updated.filter((e) => e.status === "Đạt").length, updated.length);
-        setResult(
-          ok
-            ? { kind: "pass" }
-            : {
-                kind: "fail",
-                diff: "Thiếu 3 dòng so với đáp án · số cột đúng (3/3)",
-                examples: [
-                  ["SV03", "Đỗ Hà", "NULL"],
-                  ["SV06", "Bùi Khánh", "NULL"],
-                  ["SV08", "Hồ Lan", "NULL"],
-                ],
-              },
-        );
-      }
-      setBusy(null);
-    }, 450);
+    const res = await apiOrError<Result>(`/practice/${action}`, { method: "POST", body: { exerciseId: ex!.id, taskId, sql, hintLevel: hint ? 2 : 0 } });
+    setBusy(null);
+    if (!res.data) {
+      setResult({ kind: "error", message: res.error ?? "Không chạy được câu lệnh." });
+      return;
+    }
+    setResult(res.data);
+    if (action === "submit") {
+      if (res.data.kind === "pass") bump(ex!.id, "Đạt");
+      else if (res.data.kind === "fail" || (res.data.kind === "error" && res.data.counted)) bump(ex!.id, ex!.status === "Đạt" ? "Đạt" : "Chưa đạt");
+    }
+  }
+
+  async function showHint() {
+    setBusy("hint");
+    const res = await apiOrError<{ available: boolean; text: string }>("/practice/hint", { method: "POST", body: { exerciseId: ex!.id, level: 2 } });
+    setBusy(null);
+    setHint(res.data?.text ?? res.error ?? "Chưa lấy được gợi ý.");
+  }
+
+  async function showSolution() {
+    setBusy("solution");
+    const res = await apiOrError<{ solution: string; counted: boolean }>("/practice/solution", { method: "POST", body: { exerciseId: ex!.id, taskId } });
+    setBusy(null);
+    if (!res.data) {
+      setResult({ kind: "error", message: res.error ?? "Chưa lấy được lời giải." });
+      return;
+    }
+    setSolution(res.data.solution);
+    if (res.data.counted) bump(ex!.id, "Chưa đạt");
   }
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <ol className="flex flex-wrap gap-2" aria-label="Bài thực hành của nhiệm vụ">
+        <ol className="flex flex-wrap gap-2" aria-label={review ? "Bài SQL cần làm lại" : "Bài thực hành của nhiệm vụ"}>
           {list.map((e) => (
             <li key={e.id}>
               <button
@@ -139,7 +187,7 @@ export function PracticePanel({ onPassedChange, fresh = false }: { onPassedChang
           ))}
         </ol>
         <p className="text-sm text-ink-500">
-          Hoàn thành khi đạt ≥ {Math.ceil(list.length * PASS_RATE)}/{list.length} bài ·{" "}
+          {!review && `Hoàn thành khi đạt ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} bài · `}
           <span className="font-semibold text-ink-900">
             đang đạt {passed}/{list.length}
           </span>
@@ -153,7 +201,6 @@ export function PracticePanel({ onPassedChange, fresh = false }: { onPassedChang
               <h3 className="text-lg font-semibold text-ink-900">
                 {ex.title} · {ex.topic}
               </h3>
-              {ex.generated && <span className="pill bg-amber-50 text-amber-800">AI tạo</span>}
               {ex.attempts > 0 && <span className="text-xs text-ink-500">{ex.attempts} lần nộp</span>}
             </div>
             <p className="mt-1 text-[15px] text-ink-700">{ex.prompt}</p>
@@ -169,14 +216,15 @@ export function PracticePanel({ onPassedChange, fresh = false }: { onPassedChang
               onChange={(e) => setSql(e.target.value)}
               spellCheck={false}
               rows={6}
+              placeholder={ex.kind === "sql_dml" ? "INSERT, UPDATE hoặc DELETE" : "SELECT …"}
               className="focus-ring mt-1.5 w-full resize-y rounded-lg border border-line-strong bg-muted px-3 py-2.5 font-mono text-[13px] leading-6 text-ink-900"
             />
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button type="button" className="btn-secondary" onClick={() => run("run")} disabled={busy !== null}>
+              <button type="button" className="btn-secondary" onClick={() => void run("run")} disabled={busy !== null || !sql.trim()}>
                 {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
                 Chạy
               </button>
-              <button type="button" className="btn-primary" onClick={() => run("submit")} disabled={busy !== null || ex.status === "Đạt"}>
+              <button type="button" className="btn-primary" onClick={() => void run("submit")} disabled={busy !== null || !sql.trim() || ex.status === "Đạt"}>
                 {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
                 Nộp
               </button>
@@ -188,59 +236,72 @@ export function PracticePanel({ onPassedChange, fresh = false }: { onPassedChang
             {result?.kind === "rows" && (
               <>
                 <p className="text-xs text-ink-500">
-                  {result.rows.length} dòng · {result.ms} ms · đã hoàn tác (ROLLBACK)
+                  {result.rows.length}
+                  {result.truncated ? "+" : ""} dòng · {result.ms} ms · đã hoàn tác (ROLLBACK)
+                  {result.truncated ? " · chỉ hiện 200 dòng đầu" : ""}
                 </p>
                 <ResultTable columns={result.columns} rows={result.rows} />
               </>
             )}
+            {result?.kind === "changed" && (
+              <>
+                <p className="text-xs text-ink-500">
+                  Đã thay đổi {result.rowCount} dòng · {result.ms} ms · đã hoàn tác (ROLLBACK), dữ liệu gốc không đổi
+                </p>
+                {result.after && (
+                  <>
+                    <p className="text-xs font-semibold text-ink-500">Bảng ngay sau lệnh của bạn (trước khi hoàn tác)</p>
+                    <ResultTable columns={result.after.columns} rows={result.after.rows} />
+                  </>
+                )}
+              </>
+            )}
             {result?.kind === "error" && (
-              <p className="rounded-lg border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm text-rose-900">{result.message}</p>
+              <p className="rounded-lg border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+                {result.message}
+                {result.counted && <span className="mt-1 block text-xs text-rose-800">Lần nộp này được tính là chưa đạt.</span>}
+              </p>
             )}
             {result?.kind === "pass" && (
               <p className="flex items-center gap-2 rounded-lg border-l-4 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
                 <CheckCircle2 className="h-5 w-5" aria-hidden />
-                Đạt — kết quả khớp đáp án. Bài được tính vào tiêu chí của nhiệm vụ.
+                {review ? "Đạt, kết quả khớp đáp án." : "Đạt — kết quả khớp đáp án. Bài được tính vào tiêu chí của nhiệm vụ."}
               </p>
             )}
             {result?.kind === "fail" && (
               <div className="rounded-lg border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm">
                 <p className="font-semibold text-rose-900">Chưa đạt · {result.diff}</p>
-                <p className="mt-2 text-xs font-semibold text-ink-500">Ví dụ dòng còn thiếu</p>
-                <div className="mt-1">
-                  <ResultTable columns={["MaSV", "HoTen", "Diem"]} rows={result.examples} />
-                </div>
+                {result.examples.length > 0 && (
+                  <>
+                    <p className="mt-2 text-xs font-semibold text-ink-500">Ví dụ dòng còn thiếu</p>
+                    <div className="mt-1">
+                      <ResultTable columns={result.exampleColumns} rows={result.examples} />
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
-            {(result?.kind === "fail" || ex.status === "Chưa đạt") && !showSolution && (
+            {ex.status !== "Đạt" && !solution && (result?.kind === "fail" || ex.status === "Chưa đạt") && (
               <div className="rounded-lg border border-line p-4">
                 <p className="text-sm font-semibold text-ink-900">Gợi ý theo bậc</p>
-                {hintLevel >= 2 && (
+                {hint && (
                   <p className="mt-2 flex gap-2 text-sm text-ink-700">
                     <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
                     <span>
                       <span className="font-semibold">Khái niệm: </span>
-                      {ex.conceptHint}
-                    </span>
-                  </p>
-                )}
-                {hintLevel >= 3 && (
-                  <p className="mt-2 flex gap-2 text-sm text-ink-700">
-                    <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
-                    <span>
-                      <span className="font-semibold">Gợi ý AI (không chứa đáp án): </span>
-                      {ex.aiHint}
+                      {hint}
                     </span>
                   </p>
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {hintLevel < 3 && (
-                    <button type="button" className="btn-ghost px-3 py-1.5" onClick={() => setHintLevel((l) => l + 1)}>
+                  {!hint && (
+                    <button type="button" className="btn-ghost px-3 py-1.5" onClick={() => void showHint()} disabled={busy !== null}>
                       <Lightbulb className="h-4 w-4" aria-hidden />
-                      {hintLevel === 1 ? "Gợi ý" : "Gợi ý thêm"}
+                      Gợi ý
                     </button>
                   )}
-                  <button type="button" className="btn-ghost px-3 py-1.5 text-ink-500" onClick={() => setShowSolution(true)}>
+                  <button type="button" className="btn-ghost px-3 py-1.5 text-ink-500" onClick={() => void showSolution()} disabled={busy !== null}>
                     <Eye className="h-4 w-4" aria-hidden />
                     Xem lời giải{failedSubmits < 3 ? " (tính chưa đạt)" : ""}
                   </button>
@@ -248,11 +309,11 @@ export function PracticePanel({ onPassedChange, fresh = false }: { onPassedChang
               </div>
             )}
 
-            {showSolution && (
+            {solution && (
               <div className="rounded-lg border border-line p-4">
                 <p className="text-sm font-semibold text-ink-900">Lời giải tham khảo</p>
-                <pre className="mt-2 overflow-x-auto rounded bg-ink-900 px-3 py-2 font-mono text-[12.5px] leading-5 text-white">{ex.solution}</pre>
-                <p className="mt-2 text-xs text-ink-500">Bài đã xem lời giải được tính chưa đạt và vào hàng đợi làm lại.</p>
+                <pre className="mt-2 overflow-x-auto rounded bg-ink-900 px-3 py-2 font-mono text-[12.5px] leading-5 text-white">{solution}</pre>
+                <p className="mt-2 text-xs text-ink-500">Bài xem lời giải khi chưa làm đúng được tính chưa đạt và sẽ hỏi lại từ ngày mai.</p>
               </div>
             )}
           </div>
@@ -273,7 +334,7 @@ export function PracticePanel({ onPassedChange, fresh = false }: { onPassedChang
           </button>
           {schemaOpen && (
             <ul className="space-y-3 border-t border-line px-4 py-3">
-              {sandboxSchema.map((t) => (
+              {data.schema.map((t) => (
                 <li key={t.name}>
                   <p className="font-mono text-sm font-semibold text-ink-900">{t.name}</p>
                   <ul className="mt-1 space-y-0.5">

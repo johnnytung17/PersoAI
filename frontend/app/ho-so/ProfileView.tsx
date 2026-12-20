@@ -1,25 +1,22 @@
 "use client";
 
-import { History, RefreshCcw, UserRoundCheck } from "lucide-react";
+import { Camera, History, RefreshCcw, UserRoundCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AvatarDialog } from "@/components/profile/AvatarDialog";
 import { FieldRow, ProvenanceLegend } from "@/components/profile/FieldRow";
+import { Avatar } from "@/components/ui/Avatar";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
-import { profile12, profileVersion, type ProfileField } from "@/lib/mock";
+import { profile12, type ProfileField } from "@/lib/mock";
 
-type ProfileResponse = { version: number; confirmedAt: string | null; sourceText: string; fields: ProfileField[] };
+type ProfileResponse = { version: number; confirmedAt: string | null; sourceText: string; history: { version: number; date: string }[]; fields: ProfileField[] };
 
 const confirmedSeed: ProfileField[] = profile12.map((f) => (f.value && f.source === "Trích xuất" ? { ...f, source: "Đã xác nhận" } : f));
 
-const allHistory = [
-  { version: 2, date: "01/11/2026", note: "Sửa giờ bận Thứ Năm thành 18:00–22:00" },
-  { version: 1, date: "26/10/2026", note: "Tạo từ khảo sát" },
-];
-
-// Hồ sơ (ONB-04, ONB-05): xem, sửa từng trường; mỗi lần xác nhận là một phiên bản mới.
+// Profile (ONB-04, ONB-05): view, edit each field; each confirmation is a new version.
 export function ProfileView() {
   const { ready, setup, account } = useDemo();
   if (!ready) return null;
@@ -33,25 +30,25 @@ export function ProfileView() {
         action="Làm khảo sát"
       />
     );
-  return <ProfileFields key={account} isNew={account === "lan"} />;
+  return <ProfileFields key={account} />;
 }
 
-function ProfileFields({ isNew }: { isNew: boolean }) {
+function ProfileFields() {
   const toast = useToast();
   const { user } = useDemo();
-  const history = isNew ? [{ version: 1, date: "05/11/2026", note: "Tạo từ khảo sát" }] : allHistory;
+  const [history, setHistory] = useState<ProfileResponse["history"]>([]);
   const [fields, setFields] = useState<ProfileField[]>(confirmedSeed);
   const [pending, setPending] = useState(false);
-  const [version, setVersion] = useState(isNew ? 1 : profileVersion.current);
-  const [confirmedAt, setConfirmedAt] = useState<string | null>(isNew ? "05/11/2026" : profileVersion.confirmedAt);
+  const [version, setVersion] = useState(1);
   const [live, setLive] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
 
   useEffect(() => {
     api<ProfileResponse>("/profile").then((p) => {
       if (!p) return;
       setLive(true);
       setVersion(p.version);
-      setConfirmedAt(p.confirmedAt);
+      setHistory(p.history);
       setFields(p.fields);
     });
   }, []);
@@ -67,7 +64,7 @@ function ProfileFields({ isNew }: { isNew: boolean }) {
       if (!p) return toast.show("Không lưu được hồ sơ.");
       setFields(p.fields);
       setVersion(p.version);
-      setConfirmedAt(p.confirmedAt);
+      setHistory(p.history);
       setPending(false);
       return toast.show(`Đã lưu hồ sơ phiên bản ${p.version}`);
     }
@@ -109,14 +106,17 @@ function ProfileFields({ isNew }: { isNew: boolean }) {
 
       <aside className="space-y-5">
         <div className="card flex items-center gap-4 p-5">
-          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-indigo-600 text-xl font-semibold text-white" aria-hidden>
-            {user.initials}
-          </span>
+          <Avatar value={user.avatar} initials={user.initials} className="h-14 w-14 text-xl" />
           <div className="min-w-0">
             <p className="text-lg font-semibold text-ink-900">{user.name}</p>
-            <p className="text-sm text-ink-500">{user.className} · Sinh viên</p>
+            <p className="text-sm text-ink-500">{user.className ? `${user.className} · Học viên` : "Học viên"}</p>
+            <button type="button" onClick={() => setAvatarOpen(true)} className="focus-ring mt-1 inline-flex items-center gap-1.5 rounded text-sm font-semibold text-indigo-600 hover:underline">
+              <Camera className="h-4 w-4" aria-hidden />
+              Đổi ảnh đại diện
+            </button>
           </div>
         </div>
+        <AvatarDialog open={avatarOpen} onClose={() => setAvatarOpen(false)} />
         <section aria-labelledby="history-heading" className="card p-5">
           <h2 id="history-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
             <History className="h-4 w-4 text-indigo-600" aria-hidden />
@@ -129,9 +129,7 @@ function ProfileFields({ isNew }: { isNew: boolean }) {
                   Phiên bản {h.version}
                   {h.version === version && !pending && <span className="pill ml-2 bg-emerald-50 text-emerald-700">Đang dùng</span>}
                 </p>
-                <p className="text-ink-500">
-                  {h.version === version && confirmedAt ? confirmedAt : h.date} · {h.note}
-                </p>
+                {h.date && <p className="text-ink-500">{h.date}</p>}
               </li>
             ))}
           </ol>

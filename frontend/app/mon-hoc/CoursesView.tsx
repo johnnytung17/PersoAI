@@ -4,11 +4,13 @@ import { motion } from "framer-motion";
 import {
   AlertCircle,
   CalendarClock,
+  BookOpen,
   CheckCircle2,
   Database,
   FileText,
   FileType2,
   Loader2,
+  Pencil,
   Plus,
   Target,
   Trash2,
@@ -21,12 +23,11 @@ import { FadeUp } from "@/components/ui/FadeUp";
 import { Modal } from "@/components/ui/Modal";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
+import { DEFAULT_COURSE, onCourseChange, pickCourse, readStoredCourse, storeCourse, type CourseInfo } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import {
   course,
   docKinds,
-  documents,
-  goals as initialGoals,
   scannedError,
   uploadHint,
   type Doc,
@@ -54,6 +55,15 @@ const priorityStyle: Record<Priority, string> = {
   "Trung bình": "bg-amber-50 text-amber-700",
   Thấp: "bg-slate-100 text-ink-500",
 };
+
+/** Built-in document of the course: shared by every account, so it has no delete button. */
+function SharedPill() {
+  return (
+    <span className="pill bg-slate-100 text-ink-500" title="Tài liệu có sẵn của môn học, dùng chung cho mọi tài khoản">
+      Có sẵn
+    </span>
+  );
+}
 
 function StatusPill({ doc }: { doc: Doc }) {
   if (doc.status === "Đã lập chỉ mục")
@@ -103,6 +113,15 @@ function DeleteButton({ name, onClick }: { name: string; onClick: () => void }) 
 
 type GoalForm = { output: string; deadline: string; priority: Priority };
 
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] ?? "");
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+}
+
 export function CoursesView() {
   const { ready, setup, account, complete } = useDemo();
   if (!ready) return null;
@@ -116,17 +135,8 @@ export function CoursesView() {
         action="Làm khảo sát"
       />
     );
-  // Người mới bắt đầu với danh sách trống; có mục tiêu và ≥ 1 tài liệu đã lập chỉ mục thì xong bước 2.
-  const fresh = account === "lan" && !setup.course;
-  return (
-    <CoursesBody
-      key={account}
-      initialDocs={fresh ? [] : documents}
-      initialGoalList={fresh ? [] : initialGoals}
-      onReady={() => complete("course")}
-      showNext={account === "lan" && !setup.roadmap}
-    />
-  );
+  // Goals and documents come from the database; having a goal and ≥ 1 indexed document completes step 2.
+  return <CoursesBody key={account} initialDocs={[]} initialGoalList={[]} onReady={() => complete("course")} showNext={!setup.roadmap} />;
 }
 
 function CoursesBody({
@@ -148,45 +158,107 @@ function CoursesBody({
     if (goals.length > 0 && docs.some((d) => d.status === "Đã lập chỉ mục")) onReady();
   }, [goals, docs, onReady]);
   const [dragging, setDragging] = useState(false);
-  const [pendingFile, setPendingFile] = useState<{ name: string; size: number } | null>(null);
+  const [pendingFile, setPendingFile] = useState<{ name: string; size: number; file: File } | null>(null);
   const [pendingKind, setPendingKind] = useState<DocKind>("Tài liệu môn");
   const [toDelete, setToDelete] = useState<Doc | null>(null);
   const [goalOpen, setGoalOpen] = useState(false);
   const [goalForm, setGoalForm] = useState<GoalForm>({ output: "", deadline: "", priority: "Trung bình" });
   const [goalError, setGoalError] = useState<string | null>(null);
+  const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
+  const [goalToDelete, setGoalToDelete] = useState<Goal | null>(null);
+  // The goal the student wrote in the survey, offered when the course has no goal yet.
+  const [suggestion, setSuggestion] = useState<{ output: string; deadline: string | null } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [live, setLive] = useState(false);
+  const [courses, setCourses] = useState<CourseInfo[]>([]);
+  const [courseId, setCourseId] = useState(() => readStoredCourse() ?? DEFAULT_COURSE);
+  const [courseOpen, setCourseOpen] = useState(false);
+  const [courseForm, setCourseForm] = useState({ name: "", code: "" });
+  const [courseError, setCourseError] = useState<string | null>(null);
+  const current = courses.find((c) => c.id === courseId);
+  const courseLabel = current?.label ?? course.label;
 
-  // Mục tiêu và tài liệu đọc từ PostgreSQL; khi API chưa sẵn sàng thì dùng dữ liệu mẫu.
+  // The header select (or another page) changed the course: follow it.
+  useEffect(() => onCourseChange((id) => id && setCourseId(id)), []);
+
+  // Courses, goals and documents are read from PostgreSQL; when the API is not ready, sample data is used.
   useEffect(() => {
-    Promise.all([api<Goal[]>("/goals"), api<Doc[]>("/documents")]).then(([g, d]) => {
+    api<CourseInfo[]>("/courses").then((c) => {
+      if (!c) return;
+      setCourses(c);
+      setCourseId((cur) => pickCourse(c, cur)); // a stale id (another account) falls back to a course this user has
+    });
+  }, []);
+  useEffect(() => {
+    const q = `?course=${encodeURIComponent(courseId)}`;
+    Promise.all([api<Goal[]>(`/goals${q}`), api<Doc[]>(`/documents${q}`)]).then(([g, d]) => {
       if (!g || !d) return;
       setGoals(g);
       setDocs(d);
       setLive(true);
+      if (g.length === 0) void loadSuggestion(q);
+      else setSuggestion(null);
     });
-  }, []);
+  }, [courseId]);
 
-  async function uploadLive(name: string, size: number) {
-    const d = await api<Doc[]>("/documents", { method: "POST", body: { name, kind: pendingKind, size } });
-    if (!d) return toast.show("Không tải lên được tài liệu.");
-    setDocs(d);
+  async function loadSuggestion(q = `?course=${encodeURIComponent(courseId)}`) {
+    const s = await api<{ output: string | null; deadline: string | null }>(`/goals/suggestion${q}`);
+    setSuggestion(s?.output ? { output: s.output, deadline: s.deadline } : null);
+  }
+
+  // Switching course clears the lists first so the previous course's goals and files are never shown under the new name.
+  function selectCourse(id: string) {
+    if (id === courseId) return;
+    setGoals([]);
+    setDocs([]);
+    setSuggestion(null);
+    storeCourse(id);
+    setCourseId(id);
+  }
+
+  async function saveCourse(e: React.FormEvent) {
+    e.preventDefault();
+    if (courseForm.name.trim().length < 2) return setCourseError("Hãy nhập tên môn học (ít nhất 2 ký tự).");
+    const { data, error } = await apiOrError<{ id: string; builtIn?: boolean; courses: CourseInfo[] }>("/courses", { method: "POST", body: courseForm });
+    if (!data) return setCourseError(error ?? "Không thêm được môn học.");
+    setCourses(data.courses);
+    selectCourse(data.id);
+    setCourseOpen(false);
+    setCourseForm({ name: "", code: "" });
+    setCourseError(null);
+    // A name such as "Cơ sở dữ liệu" joins the built-in course, whose documents are already indexed.
+    const added = data.courses.find((c) => c.id === data.id);
+    toast.show(data.builtIn && added ? `Đã thêm môn ${added.label}, kèm ${added.documents} tài liệu có sẵn` : "Đã thêm môn học mới");
+  }
+
+  // Send the file content (base64) to NestJS; NestJS forwards to ai-service /ingest and returns the updated list.
+  async function uploadLive(file: File) {
+    const { name, size } = file;
+    setDocs((d) => [...d, { name, kind: pendingKind, status: "Đang xử lý" }]);
     toast.show(size > MAX_BYTES ? `"${name}" vượt quá 20 MB` : `Đang trích chữ và lập chỉ mục "${name}"`);
-    window.setTimeout(() => api<Doc[]>("/documents").then((x) => x && setDocs(x)), 2600);
+    const contentB64 = size > MAX_BYTES ? "" : await fileToBase64(file);
+    const { data: d, error } = await apiOrError<Doc[]>(`/documents?course=${encodeURIComponent(courseId)}`, { method: "POST", body: { name, kind: pendingKind, size, contentB64 } });
+    if (!d) {
+      setDocs((x) => x.filter((y) => !(y.name === name && !y.id)));
+      return toast.show(error ?? "Không tải lên được tài liệu.");
+    }
+    setDocs(d);
+    const mine = d.filter((x) => x.name === name).pop();
+    toast.show(mine?.status === "Lỗi" ? `Không lập chỉ mục được "${name}"` : `Đã lập chỉ mục "${name}"`);
   }
 
   function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
     const f = files[0];
     setPendingKind("Tài liệu môn");
-    setPendingFile({ name: f.name, size: f.size });
+    setPendingFile({ name: f.name, size: f.size, file: f });
   }
 
   function startUpload() {
     if (!pendingFile) return;
-    const { name, size } = pendingFile;
+    const { name, size, file } = pendingFile;
     setPendingFile(null);
-    if (live) return void uploadLive(name, size);
+    if (live) return void uploadLive(file);
     if (size > MAX_BYTES) {
       setDocs((d) => [...d, { name, kind: pendingKind, status: "Lỗi", error: "File vượt quá 20 MB." }]);
       toast.show(`"${name}" vượt quá 20 MB`);
@@ -194,7 +266,7 @@ function CoursesBody({
     }
     setDocs((d) => [...d, { name, kind: pendingKind, status: "Đang xử lý" }]);
     toast.show(`Đang trích chữ và lập chỉ mục "${name}"`);
-    // Bản mẫu: file có chữ "scan" trong tên giả lập PDF quét không có lớp chữ.
+    // Sample: a file with "scan" in its name simulates a scanned PDF without a text layer.
     const scanned = /scan/i.test(name);
     window.setTimeout(() => {
       setDocs((d) =>
@@ -220,14 +292,58 @@ function CoursesBody({
     setToDelete(null);
   }
 
+  function closeGoal() {
+    setGoalOpen(false);
+    setEditingGoal(null);
+    setGoalForm({ output: "", deadline: "", priority: "Trung bình" });
+    setGoalError(null);
+  }
+
+  function openEditGoal(g: Goal) {
+    setEditingGoal(g);
+    setGoalForm({ output: g.output, deadline: g.deadlineIso ?? "", priority: g.priority });
+    setGoalError(null);
+    setGoalOpen(true);
+  }
+
+  // The survey goal fills the form; only the deadline is missing, and the text can still be edited.
+  function useSurveyGoal() {
+    setEditingGoal(null);
+    setGoalForm({ output: suggestion?.output ?? "", deadline: suggestion?.deadline ?? "", priority: "Trung bình" });
+    setGoalError(null);
+    setGoalOpen(true);
+  }
+
+  async function confirmDeleteGoal() {
+    const g = goalToDelete;
+    if (!g) return;
+    setGoalToDelete(null);
+    if (live) {
+      const { data, error } = await apiOrError<Goal[]>(`/goals/${g.id}`, { method: "DELETE" });
+      if (error || !data) return toast.show(error ?? "Không xoá được mục tiêu");
+      setGoals(data);
+      if (data.length === 0) void loadSuggestion();
+    } else {
+      setGoals((list) => list.filter((x) => x.id !== g.id));
+    }
+    toast.show("Đã xoá mục tiêu");
+  }
+
   async function saveGoal(e: React.FormEvent) {
     e.preventDefault();
     if (!goalForm.output.trim()) return setGoalError("Hãy nhập đầu ra mong muốn.");
     if (!goalForm.deadline) return setGoalError("Mục tiêu cần có hạn chót.");
+    const editing = editingGoal;
     if (live) {
-      const { data, error } = await apiOrError<Goal[]>("/goals", { method: "POST", body: goalForm });
+      const { data, error } = editing
+        ? await apiOrError<Goal[]>(`/goals/${editing.id}`, { method: "PUT", body: goalForm })
+        : await apiOrError<Goal[]>(`/goals?course=${encodeURIComponent(courseId)}`, { method: "POST", body: goalForm });
       if (error || !data) return setGoalError(error ?? "Không lưu được mục tiêu.");
       setGoals(data);
+      setSuggestion(null);
+    } else if (editing) {
+      const [y, m, d] = goalForm.deadline.split("-");
+      setGoals((g) => g.map((x) => (x.id === editing.id ? { ...x, output: goalForm.output.trim(), deadline: `${d}/${m}/${y}`, deadlineIso: goalForm.deadline, priority: goalForm.priority } : x)));
     } else {
       const [y, m, d] = goalForm.deadline.split("-");
       setGoals((g) => [
@@ -235,10 +351,8 @@ function CoursesBody({
         { id: `g-${g.length + 1}`, output: goalForm.output.trim(), deadline: `${d}/${m}/${y}`, priority: goalForm.priority, status: "Đang theo đuổi" },
       ]);
     }
-    setGoalOpen(false);
-    setGoalForm({ output: "", deadline: "", priority: "Trung bình" });
-    setGoalError(null);
-    toast.show("Đã tạo mục tiêu mới");
+    closeGoal();
+    toast.show(editing ? "Đã cập nhật mục tiêu" : "Đã tạo mục tiêu mới");
   }
 
   const indexed = docs.filter((d) => d.status === "Đã lập chỉ mục").length;
@@ -261,15 +375,51 @@ function CoursesBody({
         )}
       </div>
     )}
+    {live && courses.length === 0 && (
+      <div className="card p-8 text-center">
+        <BookOpen className="mx-auto h-10 w-10 text-indigo-600" aria-hidden />
+        <h2 className="mt-3 text-lg font-semibold text-ink-900">Chưa có môn học nào</h2>
+        <p className="mx-auto mt-1 max-w-md text-sm text-ink-500">Thêm môn bạn muốn học, rồi đặt mục tiêu và tải tài liệu cho môn đó.</p>
+        <button type="button" className="btn-primary mt-4 px-4 py-2" onClick={() => setCourseOpen(true)}>
+          <Plus className="h-4 w-4" aria-hidden />
+          Thêm môn học đầu tiên
+        </button>
+      </div>
+    )}
+    {live && courses.length > 0 && (
+      <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Chọn môn học">
+        {courses.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            aria-pressed={c.id === courseId}
+            onClick={() => selectCourse(c.id)}
+            className={`focus-ring rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
+              c.id === courseId ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-line bg-white text-ink-700 hover:border-indigo-600"
+            }`}
+          >
+            {c.code}
+            <span className="ml-2 font-normal text-ink-500">{c.name}</span>
+          </button>
+        ))}
+        <button type="button" className="btn-secondary px-3 py-1.5 text-sm" onClick={() => setCourseOpen(true)}>
+          <Plus className="h-4 w-4" aria-hidden />
+          Thêm môn học
+        </button>
+      </div>
+    )}
     <div className="grid gap-5 xl:grid-cols-[360px_minmax(0,1fr)]">
-      <FadeUp className="min-w-0">
+      <FadeUp className={`min-w-0 ${live && courses.length === 0 ? "hidden" : ""}`}>
         <article className="card overflow-hidden">
           <div className="grid h-28 place-items-center bg-indigo-50" aria-hidden>
-            <Database className="h-10 w-10 text-indigo-600" />
+            {current && !current.builtIn ? <BookOpen className="h-10 w-10 text-indigo-600" /> : <Database className="h-10 w-10 text-indigo-600" />}
           </div>
           <div className="p-6">
             <p className="label-eyebrow">Môn học</p>
-            <h2 className="mt-1 text-xl font-semibold text-ink-900">{course.label}</h2>
+            <h2 className="mt-1 text-xl font-semibold text-ink-900">{courseLabel}</h2>
+            {current && !current.builtIn && (
+              <p className="mt-2 text-sm text-ink-500">Môn bạn tự thêm. Hỏi đáp chỉ trả lời từ tài liệu bạn tải lên cho môn này.</p>
+            )}
             <div className="mt-4 flex flex-wrap gap-1.5">
               <span className="pill bg-indigo-50 text-indigo-700">{docs.length} tài liệu</span>
               <span className="pill bg-emerald-50 text-emerald-700">{indexed} đã lập chỉ mục</span>
@@ -277,19 +427,55 @@ function CoursesBody({
 
             <div className="mt-6 flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-ink-900">Mục tiêu</h3>
-              <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={() => setGoalOpen(true)}>
+              {/* One goal per course: the roadmap and the weekly plan follow a single goal. */}
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => setGoalOpen(true)}
+                disabled={live && goals.length > 0}
+                title={live && goals.length > 0 ? "Mỗi môn có một mục tiêu. Thêm môn khác để đặt mục tiêu mới." : undefined}
+              >
                 <Plus className="h-3.5 w-3.5" aria-hidden />
                 Thêm mục tiêu
               </button>
             </div>
-            {goals.length === 0 && <p className="mt-3 text-sm text-ink-500">Chưa có mục tiêu. Bấm “Thêm mục tiêu” để nhập kết quả mong muốn và hạn chót.</p>}
+            {live && goals.length > 0 && <p className="mt-2 text-xs text-ink-500">Mỗi môn có một mục tiêu. Muốn học thêm, hãy thêm môn khác.</p>}
+            {goals.length === 0 && suggestion && (
+              <div className="mt-3 rounded-2xl border border-line bg-slate-50 p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Mục tiêu bạn ghi trong khảo sát</p>
+                <p className="mt-1.5 flex items-start gap-2 text-sm font-semibold text-ink-900">
+                  <Target className="mt-0.5 h-4 w-4 shrink-0 text-violet-500" aria-hidden />
+                  {suggestion.output}
+                </p>
+                {suggestion.deadline ? (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-xs text-ink-500">
+                    <CalendarClock className="h-3.5 w-3.5 text-cyan-500" aria-hidden />
+                    Hạn chót lấy từ khảo sát: {suggestion.deadline.split("-").reverse().join("/")}. Bạn vẫn sửa được trước khi lưu.
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-xs text-ink-500">Khảo sát chưa ghi ngày cụ thể nên bạn chọn hạn chót khi lưu. Nội dung vẫn sửa được.</p>
+                )}
+                <button type="button" className="btn-primary mt-2.5 px-3 py-1.5 text-xs" onClick={useSurveyGoal}>
+                  Dùng mục tiêu này
+                </button>
+              </div>
+            )}
+            {goals.length === 0 && !suggestion && <p className="mt-3 text-sm text-ink-500">Chưa có mục tiêu. Bấm “Thêm mục tiêu” để nhập kết quả mong muốn và hạn chót.</p>}
             <ul className="mt-3 space-y-2">
               {goals.map((g) => (
                 <li key={g.id} className="rounded-2xl bg-slate-50 p-3">
-                  <p className="flex items-start gap-2 text-sm font-semibold text-ink-900">
-                    <Target className="mt-0.5 h-4 w-4 shrink-0 text-violet-500" aria-hidden />
-                    {g.output}
-                  </p>
+                  <div className="flex items-start gap-2">
+                    <p className="flex min-w-0 flex-1 items-start gap-2 text-sm font-semibold text-ink-900">
+                      <Target className="mt-0.5 h-4 w-4 shrink-0 text-violet-500" aria-hidden />
+                      {g.output}
+                    </p>
+                    <button type="button" className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-ink-500 hover:bg-white hover:text-indigo-600" onClick={() => openEditGoal(g)} aria-label={`Sửa mục tiêu ${g.output}`}>
+                      <Pencil className="h-4 w-4" aria-hidden />
+                    </button>
+                    <button type="button" className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-ink-500 hover:bg-white hover:text-rose-600" onClick={() => setGoalToDelete(g)} aria-label={`Xoá mục tiêu ${g.output}`}>
+                      <Trash2 className="h-4 w-4" aria-hidden />
+                    </button>
+                  </div>
                   <p className="mt-2 flex flex-wrap items-center gap-1.5 pl-6 text-xs text-ink-500">
                     <CalendarClock className="h-3.5 w-3.5 text-cyan-500" aria-hidden />
                     Hạn {g.deadline}
@@ -302,7 +488,7 @@ function CoursesBody({
         </article>
       </FadeUp>
 
-      <div className="min-w-0 space-y-5">
+      <div className={`min-w-0 space-y-5 ${live && courses.length === 0 ? "hidden" : ""}`}>
         <FadeUp delay={0.06}>
           <section aria-labelledby="docs-heading" className="card overflow-hidden">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
@@ -349,7 +535,7 @@ function CoursesBody({
                       <StatusPill doc={d} />
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <DeleteButton name={d.name} onClick={() => setToDelete(d)} />
+                      {d.shared ? <SharedPill /> : <DeleteButton name={d.name} onClick={() => setToDelete(d)} />}
                     </td>
                   </tr>
                 ))}
@@ -370,7 +556,7 @@ function CoursesBody({
                       <StatusPill doc={d} />
                     </p>
                   </div>
-                  <DeleteButton name={d.name} onClick={() => setToDelete(d)} />
+                  {d.shared ? <SharedPill /> : <DeleteButton name={d.name} onClick={() => setToDelete(d)} />}
                 </li>
               ))}
             </ul>
@@ -482,13 +668,13 @@ function CoursesBody({
 
       <Modal
         open={goalOpen}
-        onClose={() => setGoalOpen(false)}
-        title="Thêm mục tiêu"
-        description={`Môn ${course.label}`}
+        onClose={closeGoal}
+        title={editingGoal ? "Sửa mục tiêu" : "Thêm mục tiêu"}
+        description={`Môn ${courseLabel}`}
         icon={<Target className="h-5 w-5" />}
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => setGoalOpen(false)}>
+            <button type="button" className="btn-secondary" onClick={closeGoal}>
               Huỷ
             </button>
             <button type="submit" form="goal-form" className="btn-primary">
@@ -512,7 +698,7 @@ function CoursesBody({
               id="goal-output"
               value={goalForm.output}
               onChange={(e) => setGoalForm({ ...goalForm, output: e.target.value })}
-              placeholder="Ví dụ: Thi cuối kỳ CSDL đạt trên 8"
+              placeholder={current?.builtIn === false ? "Ví dụ: Đạt trên 8 điểm thi cuối kỳ" : "Ví dụ: Thi cuối kỳ CSDL đạt trên 8"}
               className="focus-ring mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm placeholder:text-ink-400"
             />
           </div>
@@ -544,6 +730,84 @@ function CoursesBody({
                 <option>Thấp</option>
               </select>
             </div>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={goalToDelete !== null}
+        onClose={() => setGoalToDelete(null)}
+        title="Xoá mục tiêu này?"
+        description={goalToDelete?.output}
+        tone="danger"
+        icon={<Trash2 className="h-5 w-5" />}
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setGoalToDelete(null)} data-autofocus>
+              Huỷ
+            </button>
+            <button type="button" className="btn-danger" onClick={confirmDeleteGoal}>
+              Xoá mục tiêu
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink-700">
+          {goalToDelete && (goalToDelete.plans ?? 0) > 0
+            ? `Mục tiêu này đang có ${goalToDelete.plans} kế hoạch hoặc lộ trình. Xoá mục tiêu sẽ xoá cả chúng, cùng nhiệm vụ và nhật ký học đi kèm. Không hoàn tác được.`
+            : "Mục tiêu chưa có kế hoạch hay lộ trình nào gắn kèm. Bạn có thể đặt lại mục tiêu bất cứ lúc nào."}
+        </p>
+      </Modal>
+
+      <Modal
+        open={courseOpen}
+        onClose={() => setCourseOpen(false)}
+        title="Thêm môn học"
+        description="Bất kỳ môn nào của ngành bạn đang học."
+        icon={<BookOpen className="h-5 w-5" />}
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setCourseOpen(false)}>
+              Huỷ
+            </button>
+            <button type="submit" form="course-form" className="btn-primary">
+              Thêm môn
+            </button>
+          </>
+        }
+      >
+        <form id="course-form" onSubmit={saveCourse} className="space-y-4" noValidate>
+          {courseError && (
+            <p role="alert" className="flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              {courseError}
+            </p>
+          )}
+          <div>
+            <label htmlFor="course-name" className="text-sm font-semibold text-ink-700">
+              Tên môn học
+            </label>
+            <input
+              id="course-name"
+              value={courseForm.name}
+              maxLength={80}
+              onChange={(e) => setCourseForm({ ...courseForm, name: e.target.value })}
+              placeholder="Ví dụ: Marketing căn bản"
+              className="focus-ring mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm placeholder:text-ink-400"
+            />
+          </div>
+          <div>
+            <label htmlFor="course-code" className="text-sm font-semibold text-ink-700">
+              Mã môn <span className="font-normal text-ink-500">(không bắt buộc)</span>
+            </label>
+            <input
+              id="course-code"
+              value={courseForm.code}
+              maxLength={10}
+              onChange={(e) => setCourseForm({ ...courseForm, code: e.target.value })}
+              placeholder="Ví dụ: MKT101"
+              className="focus-ring mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm placeholder:text-ink-400"
+            />
           </div>
         </form>
       </Modal>

@@ -1,4 +1,4 @@
-// Toàn bộ dữ liệu mẫu (mock) cho PersoAI — không có backend.
+// All sample (mock) data for PersoAI — no backend.
 
 export const user = {
   name: "Tùng",
@@ -15,7 +15,7 @@ export const course = {
 };
 
 export type Priority = "Cao" | "Trung bình" | "Thấp";
-export type Goal = { id: string; output: string; deadline: string; priority: Priority; status: string };
+export type Goal = { id: string; output: string; deadline: string; priority: Priority; status: string; deadlineIso?: string; plans?: number };
 
 export const goals: Goal[] = [
   { id: "g-1", output: "Thi giữa kỳ CSDL", deadline: "20/11/2026", priority: "Cao", status: "Đang theo đuổi" },
@@ -28,18 +28,20 @@ export const weekProgress = "Tuần 2 · 3/5 nhiệm vụ xong";
 
 export type NavItem = { href: string; label: string; short: string };
 
-// Thanh ngang trên cùng (kiểu Coursera): các trang làm việc chính.
+// Top bar (Coursera style): the main working pages.
 export const navItems: NavItem[] = [
   { href: "/", label: "Hôm nay", short: "Hôm nay" },
   { href: "/ke-hoach", label: "Kế hoạch tuần", short: "Kế hoạch" },
   { href: "/lo-trinh", label: "Lộ trình", short: "Lộ trình" },
   { href: "/mon-hoc", label: "Môn học & tài liệu", short: "Môn học" },
+  { href: "/luyen-tap", label: "Luyện tập", short: "Luyện tập" },
   { href: "/bao-cao", label: "Báo cáo tuần", short: "Báo cáo" },
 ];
 
-// Menu avatar: hồ sơ, khảo sát lại, quyền riêng tư.
+// Avatar menu: profile, redo survey, privacy.
 export const accountItems: NavItem[] = [
   { href: "/ho-so", label: "Hồ sơ học tập", short: "Hồ sơ" },
+  { href: "/gio-ranh", label: "Giờ rảnh", short: "Giờ rảnh" },
   { href: "/khao-sat", label: "Khảo sát lại", short: "Khảo sát" },
   { href: "/quyen-rieng-tu", label: "Quyền riêng tư", short: "Riêng tư" },
 ];
@@ -49,13 +51,15 @@ export const pageTitles: Record<string, string> = {
   "/ke-hoach": "Kế hoạch tuần",
   "/lo-trinh": "Lộ trình",
   "/mon-hoc": "Môn học & tài liệu",
+  "/luyen-tap": "Luyện tập",
+  "/gio-ranh": "Giờ rảnh",
   "/bao-cao": "Báo cáo tuần",
   "/ho-so": "Hồ sơ học tập",
   "/khao-sat": "Khảo sát",
   "/quyen-rieng-tu": "Quyền riêng tư",
 };
 
-/* ---------------- Màn 1 — Hôm nay ---------------- */
+/* ---------------- Screen 1 — Today ---------------- */
 
 export const todayTaskId = "task-12";
 
@@ -70,7 +74,7 @@ export const todayTask = {
 
 export type OtherTask = { title: string; minutes: number; status: "Đã xong" | "Quá hạn"; due?: string };
 
-// Quá hạn được tính tự động theo ngày (Asia/Ho_Chi_Minh), không nhập tay.
+// Overdue is computed automatically by date (Asia/Ho_Chi_Minh), not entered by hand.
 export const otherTasksToday: OtherTask[] = [
   { title: "Khóa chính", minutes: 30, status: "Đã xong", due: "T2 02/11" },
   { title: "Lọc WHERE", minutes: 30, status: "Quá hạn", due: "T3 03/11" },
@@ -122,6 +126,9 @@ export type Source = {
   isCode?: boolean;
   before: string;
   after: string;
+  /** the exact page and passage behind the claim, when the API could locate it */
+  focus?: { page: number | null; text: string };
+  documentId?: number | null;
 };
 
 export const sources: Source[] = [
@@ -148,7 +155,7 @@ export const sources: Source[] = [
   },
 ];
 
-/* ---------------- Màn 2 — Kế hoạch tuần ---------------- */
+/* ---------------- Screen 2 — Weekly plan ---------------- */
 
 export const plan = {
   title: "Kế hoạch tuần 02/11 – 08/11",
@@ -174,6 +181,9 @@ export type PlanTask = {
   output: string;
   criteria: string;
   material: string;
+  /** marked as missed: not counted in the week's minutes */
+  missed?: boolean;
+  done?: boolean;
 };
 
 export type BusySlot = { label: string; allDay?: boolean; start?: string; end?: string };
@@ -185,6 +195,8 @@ export type PlanDay = {
   full: string;
   iso?: string;
   busy: BusySlot[];
+  /** hours the student can study that day; undefined = not set */
+  free?: { start: string; end: string }[];
   tasks: PlanTask[];
   rest?: boolean;
 };
@@ -227,7 +239,7 @@ export const clarifyingQuestions = [
   { id: "q3", question: "Khối lượng tuần này nên thế nào?", options: ["Vừa sức (≤ 180 phút)", "Nhiều hơn, thêm chủ đề nâng cao"] },
 ];
 
-/* ---------------- Màn 3 — Báo cáo tuần ---------------- */
+/* ---------------- Screen 3 — Weekly report ---------------- */
 
 export type Metric = {
   label: string;
@@ -254,6 +266,10 @@ export type WeeklyReport = {
   metrics: Metric[];
   summary: string | null;
   suggestions: Suggestion[];
+  /** Live reports only: quiz and SQL practice of the week by topic. */
+  topics?: { topic: string; quiz: string; exercise: string; retest: string }[];
+  retest?: { pending: number; cleared: number; escalated: number };
+  version?: number;
 };
 
 export const reportNote = "Số liệu từ nhật ký, không suy đoán năng lực";
@@ -305,7 +321,7 @@ export const reports: WeeklyReport[] = [
   },
 ];
 
-/* ---------------- Môn học & tài liệu ---------------- */
+/* ---------------- Courses & documents ---------------- */
 
 export type DocKind = "Tài liệu môn" | "Bài làm của tôi" | "Tham khảo";
 export const docKinds: DocKind[] = ["Tài liệu môn", "Tham khảo", "Bài làm của tôi"];
@@ -317,6 +333,8 @@ export type Doc = {
   pages?: string;
   status: "Đã lập chỉ mục" | "Đang xử lý" | "Lỗi";
   error?: string;
+  /** Built-in document of the course (shared by every account): cannot be deleted. */
+  shared?: boolean;
 };
 
 export const scannedError = "Không tìm thấy chữ (PDF quét). PersoAI chưa hỗ trợ OCR.";
@@ -330,7 +348,7 @@ export const documents: Doc[] = [
 
 export const uploadHint = "PDF có chữ, DOCX, TXT · tối đa 20 MB";
 
-/* ---------------- Hồ sơ ---------------- */
+/* ---------------- Profile ---------------- */
 
 export type Provenance = "Đã xác nhận" | "Trích xuất" | "Tự nhập";
 
@@ -343,12 +361,11 @@ export type ProfileField = {
 };
 
 export const profileMaxChars = 2000;
-export const profileVersion = { current: 2, confirmedAt: "01/11/2026" };
 
 export const profileSampleText =
-  "Mình là sinh viên năm 3 ngành CNTT, đi làm thêm từ 18h đến 22h các ngày thứ Năm, cả ngày thứ Tư cũng đi làm. Mỗi tuần mình chỉ dành được khoảng 3 tiếng để học môn Cơ sở dữ liệu. SQL cơ bản thì biết nhưng hay nhầm JOIN với GROUP BY. Mục tiêu là thi giữa kỳ CSDL đạt trên 8 điểm.";
+  "Mình là sinh viên năm 3 ngành Công nghệ thông tin. Kỳ này mình học Cơ sở dữ liệu và Lập trình Python, mục tiêu là đạt trên 8 điểm thi cuối kỳ, thi vào ngày 20/12. Mỗi tuần mình tự học được khoảng 4 tiếng, mỗi buổi liền khoảng 45 phút, học tốt nhất vào buổi tối. Mình bận cả ngày thứ Tư và tối thứ Năm từ 18h đến 22h vì đi làm thêm khoảng 8 giờ mỗi tuần, Chủ Nhật mình nghỉ. Mình khá tự tin ở phần khái niệm và câu lệnh cơ bản nhưng hay nhầm giữa JOIN và GROUP BY. Mình học tốt nhất khi làm bài tập và xem ví dụ code, muốn được giải thích bằng tiếng Việt.";
 
-// Kết quả trích xuất mẫu: trường không rõ để trống và được hỏi lại, không đoán.
+// Sample extraction result: unclear fields are left blank and asked again, not guessed.
 export const extractedFields: ProfileField[] = [
   { key: "budget", label: "Thời gian học mỗi tuần", value: "180 phút", source: "Trích xuất" },
   { key: "busy", label: "Giờ bận", value: "T4 cả ngày; T5 18:00–22:00", source: "Trích xuất" },
@@ -365,7 +382,7 @@ export const profileFields: ProfileField[] = [
   { key: "best", label: "Thời điểm học hiệu quả nhất", value: null, question: "Bạn thường học hiệu quả nhất vào buổi nào (sáng, chiều hay tối)?" },
 ];
 
-/* ---------------- Quyền riêng tư ---------------- */
+/* ---------------- Privacy ---------------- */
 
 export const privacySent = [
   "Câu hỏi bạn gõ trong khung hỏi đáp và tên nhiệm vụ đang làm.",
@@ -379,7 +396,7 @@ export const privacyNotSent = [
   "Lịch bận chi tiết — kế hoạch được kiểm tra bằng quy tắc ngay trên máy chủ PersoAI.",
 ];
 
-/* ---------------- v0.3 — Buổi học (SES, HND) ---------------- */
+/* ---------------- v0.3 — Study session (SES, HND) ---------------- */
 
 export type SessionStepKey = "retest" | "study" | "practice" | "log" | "quiz";
 
@@ -396,15 +413,16 @@ export type QuizItem = {
   topic: string;
   stem: string;
   options: string[];
-  key: number;
+  /** Only in sample data. Real questions from the API carry no key: the server reveals it after the answer is locked (POST /quiz/check). */
+  key?: number;
   hint: string;
-  whyCorrect: string;
-  whyWrong: string[]; // theo thứ tự các phương án sai
+  whyCorrect?: string;
+  whyWrong?: string[]; // in the order of the wrong options
   source: string;
   generated: boolean;
 };
 
-// Câu sai từ buổi trước cùng môn (SES-07): phải làm lại hoặc bỏ qua kèm lý do.
+// Wrong answers from the previous session of the same course (SES-07): must redo or skip with a reason.
 export const retestItems: (QuizItem & { wrongCount: number })[] = [
   {
     id: "r1",
@@ -490,80 +508,16 @@ export const quizItems: QuizItem[] = [
   },
 ];
 
-export type SqlTable = { name: string; columns: string[] };
-
-export const sandboxSchema: SqlTable[] = [
-  { name: "SinhVien", columns: ["MaSV PK", "HoTen", "Lop", "NamSinh"] },
-  { name: "MonHoc", columns: ["MaMH PK", "TenMH", "SoTC"] },
-  { name: "Diem", columns: ["MaSV FK", "MaMH FK", "Diem"] },
-];
-
-export type Exercise = {
-  id: string;
-  title: string;
-  topic: string;
-  prompt: string;
-  starter: string;
-  conceptHint: string;
-  aiHint: string;
-  solution: string;
-  status: "Đạt" | "Chưa đạt" | "Chưa làm";
-  attempts: number;
-  generated?: boolean;
-};
-
-export const exercises: Exercise[] = [
-  { id: "e1", title: "Bài 1", topic: "JOIN", prompt: "Liệt kê họ tên sinh viên và tên môn đã có điểm.", starter: "", conceptHint: "", aiHint: "", solution: "", status: "Đạt", attempts: 1 },
-  { id: "e2", title: "Bài 2", topic: "JOIN", prompt: "Liệt kê điểm môn CSDL của lớp IT01.", starter: "", conceptHint: "", aiHint: "", solution: "", status: "Đạt", attempts: 2 },
-  { id: "e3", title: "Bài 3", topic: "JOIN", prompt: "Đếm số môn mỗi sinh viên đã có điểm.", starter: "", conceptHint: "", aiHint: "", solution: "", status: "Đạt", attempts: 1 },
-  {
-    id: "e4",
-    title: "Bài 4",
-    topic: "JOIN",
-    prompt: "Liệt kê MaSV, HoTen và Diem môn CSDL của TẤT CẢ sinh viên lớp IT01; sinh viên chưa có điểm vẫn phải xuất hiện (Diem để trống).",
-    starter: "SELECT sv.MaSV, sv.HoTen, d.Diem\nFROM SinhVien sv\nJOIN Diem d ON d.MaSV = sv.MaSV AND d.MaMH = 'CSDL'\nWHERE sv.Lop = 'IT01';",
-    conceptHint: "INNER JOIN bỏ các dòng không khớp. Cần giữ cả sinh viên chưa có điểm?",
-    aiHint: "Câu của bạn dùng JOIN (INNER) nên 3 sinh viên chưa có dòng trong Diem bị loại. Hãy đổi kiểu nối để giữ mọi dòng của SinhVien [S1].",
-    solution: "SELECT sv.MaSV, sv.HoTen, d.Diem\nFROM SinhVien sv\nLEFT JOIN Diem d ON d.MaSV = sv.MaSV AND d.MaMH = 'CSDL'\nWHERE sv.Lop = 'IT01';",
-    status: "Chưa đạt",
-    attempts: 1,
-  },
-  { id: "e5", title: "Bài 5", topic: "JOIN", prompt: "Liệt kê môn chưa có sinh viên nào có điểm.", starter: "", conceptHint: "", aiHint: "", solution: "", status: "Chưa làm", attempts: 0, generated: true },
-];
-
-// Kết quả mẫu khi chạy bài 4: INNER JOIN thiếu 3 dòng; LEFT JOIN đủ 8 dòng.
-const innerRows = [
-  ["SV01", "Nguyễn An", "8.5"],
-  ["SV02", "Trần Bình", "7.0"],
-  ["SV04", "Lê Chi", "9.0"],
-  ["SV05", "Phạm Dũng", "6.5"],
-  ["SV07", "Võ Giang", "8.0"],
-];
-export const runInner = { columns: ["MaSV", "HoTen", "Diem"], rows: innerRows };
-export const runLeft = {
-  columns: ["MaSV", "HoTen", "Diem"],
-  rows: [
-    innerRows[0],
-    innerRows[1],
-    ["SV03", "Đỗ Hà", "NULL"],
-    innerRows[2],
-    innerRows[3],
-    ["SV06", "Bùi Khánh", "NULL"],
-    innerRows[4],
-    ["SV08", "Hồ Lan", "NULL"],
-  ],
-};
-
-/* ---------------- Góc học tập: slide của nhiệm vụ ---------------- */
+/* ---------------- Study Corner: slides of the task ---------------- */
 
 export type Slide = {
   title: string;
   bullets?: { text: string; cite?: string }[];
   code?: string[];
-  highlight?: number[]; // dòng code được tô sáng
+  highlight?: number[]; // highlighted code lines
 };
 
-// Bản mẫu thay cho PDF thật; khi có tài liệu đã lập chỉ mục sẽ hiển thị trang PDF gốc.
+// Sample replacing the real PDF; once an indexed document exists, the original PDF page is shown.
 export const slideDeck = {
   file: "Slide_CSDL_Chuong4.pdf",
   total: 24,
@@ -608,38 +562,12 @@ export const keyPoints = [
   "Hàm gộp (COUNT, SUM) đi cùng GROUP BY.",
 ];
 
-/* ---------------- v0.3 — Chat nổi (CHAT, RAG-08) ---------------- */
+/* ---------------- v0.3 — Floating chat (CHAT, RAG-08) ---------------- */
 
-export type StructuredAnswer = {
-  direct: string;
-  points: { text: string; cite: string[] }[];
-  example?: string;
-  insufficient?: boolean;
-  followups: string[];
-};
+/** page: the exact page of the cited passage, null when the document has no pages (DOCX, TXT). */
+export type ChatSource = { id: string; file: string; page: number | null; pageLabel: string; quote: string; documentId: number | null };
 
-// Trả lời theo mẫu giao diện Johnny duyệt 26/10: các ý ngắn có **nhấn mạnh** và `code`, mỗi ý một [S].
-export const sampleAnswer: StructuredAnswer = {
-  direct: "",
-  points: [
-    { text: "WHERE lọc **từng dòng** trước khi nhóm.", cite: ["S1"] },
-    { text: "HAVING lọc **từng nhóm** sau GROUP BY, thường với COUNT, SUM...", cite: ["S2"] },
-    { text: "Ví dụ: `HAVING COUNT(*) > 5` giữ khoa có trên 5 sinh viên.", cite: ["S2"] },
-  ],
-  followups: ["Phân biệt INNER và LEFT JOIN?", "Tuần này tôi còn gì?"],
-};
-
-export type ChatSource = { id: string; file: string; page: number; pageLabel: string; quote: string };
-
-export const chatSources: ChatSource[] = [
-  { id: "S1", file: "Slide_CSDL_Chuong4.pdf", page: 7, pageLabel: "trang 7", quote: "WHERE lọc từng dòng, thực hiện trước khi nhóm." },
-  { id: "S2", file: "Slide_CSDL_Chuong4.pdf", page: 7, pageLabel: "trang 7–8", quote: "HAVING lọc từng nhóm, thực hiện sau GROUP BY." },
-];
-
-export const expandedAnswer =
-  "WHERE được áp dụng lên từng dòng ngay sau FROM, nên lúc đó chưa có nhóm nào và chưa tính được COUNT hay SUM [S2]. Sau GROUP BY, mỗi nhóm thành một dòng kết quả; HAVING xét điều kiện trên các dòng nhóm này, nên dùng được hàm gộp [S1]. Khi cần cả hai: dùng WHERE để bỏ dòng không liên quan trước, rồi HAVING để lọc nhóm.";
-
-/* ---------------- v0.3 — Lộ trình (DIR, RMP) ---------------- */
+/* ---------------- v0.3 — Roadmap (DIR, RMP) ---------------- */
 
 export type Direction = {
   id: string;
@@ -647,7 +575,7 @@ export type Direction = {
   focus: string;
   prereq: string;
   load: string;
-  perWeek: number; // phút/tuần
+  perWeek: number; // minutes/week
   feasible: boolean;
   why: string;
   risk: string;
@@ -706,7 +634,7 @@ export const milestones: Milestone[] = [
   { week: 4, range: "16/11 – 20/11", topic: "Ôn đề 2025", minutes: 150, output: "1 đề thi thử", check: "Tự chấm theo đáp án", state: "next" },
 ];
 
-// Lộ trình của người mới (Lan): bắt đầu tuần 02/11, 3 tuần tới hạn 20/11; tuần 1 khớp kế hoạch tuần 02/11 – 08/11.
+// Roadmap of the new user (Lan): starts the week of 02/11, deadline in 3 weeks on 20/11; week 1 matches the week 02/11 – 08/11 plan.
 export const lanMilestones: Milestone[] = [
   { week: 1, range: "02/11 – 08/11", topic: "Khóa, WHERE và JOIN", minutes: 180, output: "5 bài SQL JOIN đạt", check: "Thực hành ≥ 4/5", state: "current" },
   { week: 2, range: "09/11 – 15/11", topic: "GROUP BY, HAVING", minutes: 160, output: "4 bài gom nhóm đạt", check: "Thực hành ≥ 3/4", state: "next" },
@@ -722,7 +650,7 @@ export const roadmapRules:{ id: string; label: string; ok: boolean; warn?: boole
   { id: "R6", label: "Dự phòng", ok: false, warn: true, detail: "Tuần 1–2 dùng 100% quỹ giờ (nên chừa ≥ 10%)" },
 ];
 
-// Cùng bộ quy tắc, mô tả theo lộ trình 3 tuần của Lan.
+// Same rule set, described for Lan's 3-week roadmap.
 export const lanRoadmapRules = roadmapRules.map((r) =>
   r.id === "R2"
     ? { ...r, detail: "3 tuần, mỗi tuần một cột mốc" }
@@ -733,7 +661,7 @@ export const lanRoadmapRules = roadmapRules.map((r) =>
         : r,
 );
 
-/* ---------------- v0.3 — Khảo sát (ONB, Phụ lục B) ---------------- */
+/* ---------------- v0.3 — Survey (ONB, Appendix B) ---------------- */
 
 export const surveyHints = [
   "Thói quen học: lúc nào, bao lâu, học thế nào",

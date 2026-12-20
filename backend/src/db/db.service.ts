@@ -3,7 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Pool, QueryResultRow, types } from 'pg';
 
-// Trả DATE/TIME dạng chuỗi ("2026-11-05", "19:00:00") thay vì Date để tránh lệch múi giờ.
+// Return DATE/TIME as strings ("2026-11-05", "19:00:00") instead of Date to avoid timezone shifts.
 types.setTypeParser(1082, (v: string) => v);
 types.setTypeParser(1083, (v: string) => v);
 
@@ -32,7 +32,7 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
       this.ready = true;
       this.logger.log('Đã kết nối PostgreSQL.');
     } catch (err) {
-      // API vẫn chạy (hỏi đáp, kiểm tra kế hoạch); các API dữ liệu trả 503 cho tới khi có CSDL.
+      // The API keeps running (Q&A, plan validation); data APIs return 503 until a database is available.
       this.logger.warn(`Chưa kết nối được PostgreSQL: ${(err as Error).message}`);
     }
   }

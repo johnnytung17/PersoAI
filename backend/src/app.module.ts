@@ -1,15 +1,84 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { AuthController } from './auth/auth.controller';
+import { AccessGuard } from './auth/auth.guard';
+import { AuthService } from './auth/auth.service';
 import { HealthController } from './health.controller';
 import { QaController } from './qa/qa.controller';
 import { QaService } from './qa/qa.service';
 import { PlanController } from './plan/plan.controller';
+import { PlanGeneratorService } from './plan/plan-generator.service';
 import { PlanValidatorService } from './plan/plan-validator.service';
 import { DbService } from './db/db.service';
 import { DataController } from './data/data.controller';
 import { DataService } from './data/data.service';
+import { SharedDocsService } from './data/shared-docs.service';
+import { LlmClient } from './llm/llm-client.service';
+import { ProfileExtractService } from './profile/profile-extract.service';
+import { RoadmapController } from './roadmap/roadmap.controller';
+import { RoadmapService } from './roadmap/roadmap.service';
+import { PracticeController } from './practice/practice.controller';
+import { QuizController } from './quiz/quiz.controller';
+import { QuizService } from './quiz/quiz.service';
+import { PracticeService } from './practice/practice.service';
+import { SandboxService } from './practice/sandbox.service';
+import { InsightsController } from './insights/insights.controller';
+import { InsightsService } from './insights/insights.service';
+import { ChatController } from './chat/chat.controller';
+import { ChatService } from './chat/chat.service';
+import { MentorController } from './mentor/mentor.controller';
+import { MentorService } from './mentor/mentor.service';
+import { MailerService } from './reminders/mailer.service';
+import { RemindersController } from './reminders/reminders.controller';
+import { RemindersService } from './reminders/reminders.service';
+import { ReportService } from './report/report.service';
+import { CoachService } from './schedule/coach.service';
+import { ScheduleController } from './schedule/schedule.controller';
+import { ScheduleService } from './schedule/schedule.service';
+import { StudyController } from './study/study.controller';
+import { StudyService } from './study/study.service';
 
 @Module({
-  controllers: [HealthController, QaController, PlanController, DataController],
-  providers: [DbService, QaService, PlanValidatorService, DataService],
+  controllers: [
+    HealthController,
+    AuthController,
+    QaController,
+    PlanController,
+    DataController,
+    RoadmapController,
+    PracticeController,
+    QuizController,
+    InsightsController,
+    MentorController,
+    ChatController,
+    RemindersController,
+    StudyController,
+    ScheduleController,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: AccessGuard },
+    AuthService,
+    DbService,
+    QaService,
+    PlanValidatorService,
+    DataService,
+    SharedDocsService,
+    LlmClient,
+    ProfileExtractService,
+    RoadmapService,
+    PlanGeneratorService,
+    SandboxService,
+    PracticeService,
+    QuizService,
+    InsightsService,
+    MailerService,
+    RemindersService,
+    MentorService,
+    ChatService,
+    ReportService,
+    StudyService,
+    ScheduleService,
+    CoachService,
+  ],
 })
 export class AppModule {}

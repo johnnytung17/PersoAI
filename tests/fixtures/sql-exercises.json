@@ -1,0 +1,445 @@
+{
+ "version": 1,
+ "database": "persoai_sandbox",
+ "note": "Bộ 15 bài SQL chuẩn (SELECT/WHERE 4, JOIN 4, GROUP BY/HAVING 4, DML 3). Mỗi bài có ≥ 2 lời giải đúng khác đáp án mẫu và ≥ 2 lời giải sai; sandbox ở backend/db/sandbox/schema.sql. Bộ chấm so kết quả: cột theo vị trí (bỏ qua tên), dòng như tập hợp; bài có ORDER BY thì xét cả thứ tự.",
+ "exercises": [
+  {
+   "code": "sel-01",
+   "group": "SELECT/WHERE",
+   "topicId": 2,
+   "kind": "sql_select",
+   "level": "cơ bản",
+   "prompt": "Liệt kê MaSV và HoTen của các sinh viên lớp IT02.",
+   "conceptHint": "Dùng WHERE để lọc theo cột Lop; chuỗi ký tự đặt trong dấu nháy đơn.",
+   "referenceSql": "SELECT MaSV, HoTen FROM SinhVien WHERE Lop = 'IT02'",
+   "orderMatters": false,
+   "correct": [
+    "SELECT masv, hoten FROM sinhvien WHERE lop IN ('IT02')",
+    "SELECT sv.MaSV, sv.HoTen FROM SinhVien AS sv WHERE sv.Lop LIKE 'IT02' ORDER BY sv.MaSV"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT MaSV, HoTen FROM SinhVien WHERE Lop = 'IT01'",
+     "why": "lọc nhầm lớp IT01"
+    },
+    {
+     "sql": "SELECT MaSV, HoTen FROM SinhVien",
+     "why": "thiếu điều kiện WHERE nên lấy cả lớp IT01"
+    },
+    {
+     "sql": "SELECT HoTen, MaSV FROM SinhVien WHERE Lop = 'IT02'",
+     "why": "đổi thứ tự hai cột so với đề"
+    }
+   ]
+  },
+  {
+   "code": "sel-02",
+   "group": "SELECT/WHERE",
+   "topicId": 2,
+   "kind": "sql_select",
+   "level": "cơ bản",
+   "prompt": "Liệt kê MaSV, HoTen, NamSinh của các sinh viên sinh từ năm 2004 trở về sau (NamSinh >= 2004). Sắp xếp theo NamSinh giảm dần, cùng năm thì theo MaSV tăng dần.",
+   "conceptHint": "ORDER BY có thể sắp theo nhiều cột; mỗi cột có ASC hoặc DESC riêng.",
+   "referenceSql": "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NamSinh >= 2004 ORDER BY NamSinh DESC, MaSV ASC",
+   "orderMatters": true,
+   "correct": [
+    "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NamSinh BETWEEN 2004 AND 2005 ORDER BY NamSinh DESC, MaSV",
+    "SELECT masv, hoten, namsinh FROM sinhvien WHERE namsinh >= 2004 ORDER BY 3 DESC, 1"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NamSinh >= 2004 ORDER BY NamSinh ASC, MaSV ASC",
+     "why": "sắp xếp năm sinh tăng dần thay vì giảm dần"
+    },
+    {
+     "sql": "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NamSinh > 2004 ORDER BY NamSinh DESC, MaSV",
+     "why": "dùng > thay cho >= nên bỏ sót người sinh năm 2004"
+    },
+    {
+     "sql": "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NamSinh >= 2004 ORDER BY MaSV",
+     "why": "sắp theo MaSV thay vì NamSinh giảm dần"
+    }
+   ]
+  },
+  {
+   "code": "sel-03",
+   "group": "SELECT/WHERE",
+   "topicId": 2,
+   "kind": "sql_select",
+   "level": "cơ bản",
+   "prompt": "Liệt kê MaMH và TenMH của các môn có SoTC = 3 và tên môn chứa chữ 'mạng' (không phân biệt hoa thường).",
+   "conceptHint": "LIKE phân biệt hoa thường trong PostgreSQL; ILIKE hoặc LOWER() thì không.",
+   "referenceSql": "SELECT MaMH, TenMH FROM MonHoc WHERE SoTC = 3 AND TenMH ILIKE '%mạng%'",
+   "orderMatters": false,
+   "correct": [
+    "SELECT MaMH, TenMH FROM MonHoc WHERE SoTC = 3 AND LOWER(TenMH) LIKE '%mạng%'",
+    "SELECT mamh, tenmh FROM monhoc WHERE tenmh ILIKE '%mạng%' AND sotc >= 3"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT MaMH, TenMH FROM MonHoc WHERE SoTC = 3 AND TenMH LIKE '%mạng%'",
+     "why": "LIKE phân biệt hoa thường nên bỏ sót 'Mạng máy tính'"
+    },
+    {
+     "sql": "SELECT MaMH, TenMH FROM MonHoc WHERE SoTC = 3",
+     "why": "thiếu điều kiện về tên môn"
+    },
+    {
+     "sql": "SELECT MaMH, TenMH FROM MonHoc WHERE SoTC = 3 OR TenMH ILIKE '%mạng%'",
+     "why": "dùng OR thay cho AND"
+    }
+   ]
+  },
+  {
+   "code": "sel-04",
+   "group": "SELECT/WHERE",
+   "topicId": 2,
+   "kind": "sql_select",
+   "level": "trung bình",
+   "prompt": "Liệt kê MaSV và HoTen của các sinh viên có điểm môn CSDL từ 8 trở lên (bảng SinhVien và Diem). Mỗi sinh viên xuất hiện một lần.",
+   "conceptHint": "Có thể lọc bằng IN với truy vấn con, EXISTS hoặc nối bảng rồi lọc.",
+   "referenceSql": "SELECT MaSV, HoTen FROM SinhVien WHERE MaSV IN (SELECT MaSV FROM Diem WHERE MaMH = 'CSDL' AND Diem >= 8)",
+   "orderMatters": false,
+   "correct": [
+    "SELECT sv.MaSV, sv.HoTen FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV WHERE d.MaMH = 'CSDL' AND d.Diem >= 8",
+    "SELECT MaSV, HoTen FROM SinhVien sv WHERE EXISTS (SELECT 1 FROM Diem d WHERE d.MaSV = sv.MaSV AND d.MaMH = 'CSDL' AND d.Diem >= 8)"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT MaSV, HoTen FROM SinhVien WHERE MaSV IN (SELECT MaSV FROM Diem WHERE MaMH = 'CSDL' AND Diem > 8)",
+     "why": "dùng > thay cho >= nên bỏ sót người đúng 8 điểm"
+    },
+    {
+     "sql": "SELECT MaSV, HoTen FROM SinhVien WHERE MaSV IN (SELECT MaSV FROM Diem WHERE Diem >= 8)",
+     "why": "không giới hạn môn CSDL"
+    },
+    {
+     "sql": "SELECT sv.MaSV, sv.HoTen FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV WHERE d.MaMH = 'CTDL' AND d.Diem >= 8",
+     "why": "nhầm môn CTDL"
+    }
+   ]
+  },
+  {
+   "code": "join-01",
+   "group": "JOIN",
+   "topicId": 3,
+   "kind": "sql_select",
+   "level": "cơ bản",
+   "prompt": "Liệt kê HoTen, TenMH và Diem của các sinh viên lớp IT02 (chỉ những dòng đã có điểm).",
+   "conceptHint": "Nối ba bảng: SinhVien – Diem qua MaSV, Diem – MonHoc qua MaMH.",
+   "referenceSql": "SELECT sv.HoTen, mh.TenMH, d.Diem FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV JOIN MonHoc mh ON mh.MaMH = d.MaMH WHERE sv.Lop = 'IT02'",
+   "orderMatters": false,
+   "correct": [
+    "SELECT sv.HoTen, mh.TenMH, d.Diem FROM SinhVien sv INNER JOIN Diem d ON d.MaSV = sv.MaSV INNER JOIN MonHoc mh ON mh.MaMH = d.MaMH WHERE sv.Lop = 'IT02'",
+    "SELECT sv.HoTen, mh.TenMH, d.Diem FROM SinhVien sv, Diem d, MonHoc mh WHERE sv.MaSV = d.MaSV AND mh.MaMH = d.MaMH AND sv.Lop = 'IT02'"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT sv.HoTen, mh.TenMH, d.Diem FROM SinhVien sv LEFT JOIN Diem d ON d.MaSV = sv.MaSV LEFT JOIN MonHoc mh ON mh.MaMH = d.MaMH WHERE sv.Lop = 'IT02'",
+     "why": "LEFT JOIN thêm sinh viên chưa có điểm"
+    },
+    {
+     "sql": "SELECT sv.HoTen, d.MaMH, d.Diem FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV WHERE sv.Lop = 'IT02'",
+     "why": "hiện mã môn thay vì tên môn"
+    },
+    {
+     "sql": "SELECT sv.HoTen, mh.TenMH, d.Diem FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV JOIN MonHoc mh ON mh.MaMH = d.MaMH",
+     "why": "thiếu điều kiện lớp IT02"
+    }
+   ]
+  },
+  {
+   "code": "join-02",
+   "group": "JOIN",
+   "topicId": 3,
+   "kind": "sql_select",
+   "level": "trung bình",
+   "prompt": "Liệt kê MaSV và HoTen của các sinh viên chưa có điểm môn nào.",
+   "conceptHint": "LEFT JOIN giữ mọi sinh viên; những người không khớp có cột bên Diem là NULL.",
+   "referenceSql": "SELECT sv.MaSV, sv.HoTen FROM SinhVien sv LEFT JOIN Diem d ON d.MaSV = sv.MaSV WHERE d.MaSV IS NULL",
+   "orderMatters": false,
+   "correct": [
+    "SELECT MaSV, HoTen FROM SinhVien sv WHERE NOT EXISTS (SELECT 1 FROM Diem d WHERE d.MaSV = sv.MaSV)",
+    "SELECT MaSV, HoTen FROM SinhVien WHERE MaSV NOT IN (SELECT MaSV FROM Diem)"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT sv.MaSV, sv.HoTen FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV WHERE d.MaSV IS NULL",
+     "why": "INNER JOIN rồi lọc NULL luôn trả về rỗng"
+    },
+    {
+     "sql": "SELECT sv.MaSV, sv.HoTen FROM SinhVien sv LEFT JOIN Diem d ON d.MaSV = sv.MaSV",
+     "why": "không lọc nên lấy cả người đã có điểm"
+    },
+    {
+     "sql": "SELECT sv.MaSV, sv.HoTen FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV",
+     "why": "chỉ lấy người đã có điểm (ngược đề)"
+    }
+   ]
+  },
+  {
+   "code": "join-03",
+   "group": "JOIN",
+   "topicId": 3,
+   "kind": "sql_select",
+   "level": "trung bình",
+   "prompt": "Liệt kê các cặp sinh viên khác nhau cùng lớp IT02, mỗi cặp một lần (MaSV1 < MaSV2): hai cột MaSV1 và MaSV2.",
+   "conceptHint": "Tự nối (self join): nối bảng SinhVien với chính nó, điều kiện a.MaSV < b.MaSV để mỗi cặp chỉ xuất hiện một lần.",
+   "referenceSql": "SELECT a.MaSV AS MaSV1, b.MaSV AS MaSV2 FROM SinhVien a JOIN SinhVien b ON a.Lop = b.Lop AND a.MaSV < b.MaSV WHERE a.Lop = 'IT02'",
+   "orderMatters": false,
+   "correct": [
+    "SELECT a.MaSV, b.MaSV FROM SinhVien a, SinhVien b WHERE a.Lop = b.Lop AND a.MaSV < b.MaSV AND a.Lop = 'IT02'",
+    "SELECT a.MaSV, b.MaSV FROM SinhVien a CROSS JOIN SinhVien b WHERE a.MaSV < b.MaSV AND a.Lop = 'IT02' AND b.Lop = 'IT02'"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT a.MaSV, b.MaSV FROM SinhVien a JOIN SinhVien b ON a.Lop = b.Lop AND a.MaSV <> b.MaSV WHERE a.Lop = 'IT02'",
+     "why": "dùng <> nên mỗi cặp xuất hiện hai lần"
+    },
+    {
+     "sql": "SELECT a.MaSV, b.MaSV FROM SinhVien a JOIN SinhVien b ON a.Lop = b.Lop AND a.MaSV < b.MaSV",
+     "why": "thiếu điều kiện lớp IT02 nên lấy cả lớp IT01"
+    },
+    {
+     "sql": "SELECT a.MaSV, b.MaSV FROM SinhVien a JOIN SinhVien b ON a.Lop = b.Lop AND a.MaSV <= b.MaSV WHERE a.Lop = 'IT02'",
+     "why": "dùng <= nên có cả cặp một sinh viên với chính mình"
+    }
+   ]
+  },
+  {
+   "code": "join-04",
+   "group": "JOIN",
+   "topicId": 3,
+   "kind": "sql_select",
+   "level": "nâng cao",
+   "prompt": "Liệt kê HoTen của các sinh viên có điểm ở cả hai môn CSDL và CTDL. Mỗi tên xuất hiện một lần.",
+   "conceptHint": "Cần hai dòng điểm khác nhau của cùng một sinh viên: nối bảng Diem hai lần với hai bí danh.",
+   "referenceSql": "SELECT sv.HoTen FROM SinhVien sv JOIN Diem a ON a.MaSV = sv.MaSV AND a.MaMH = 'CSDL' JOIN Diem b ON b.MaSV = sv.MaSV AND b.MaMH = 'CTDL'",
+   "orderMatters": false,
+   "correct": [
+    "SELECT HoTen FROM SinhVien WHERE MaSV IN (SELECT MaSV FROM Diem WHERE MaMH = 'CSDL') AND MaSV IN (SELECT MaSV FROM Diem WHERE MaMH = 'CTDL')",
+    "SELECT sv.HoTen FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV WHERE d.MaMH IN ('CSDL', 'CTDL') GROUP BY sv.MaSV, sv.HoTen HAVING COUNT(DISTINCT d.MaMH) = 2"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT sv.HoTen FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV WHERE d.MaMH IN ('CSDL', 'CTDL')",
+     "why": "IN nghĩa là một trong hai môn và còn lặp tên"
+    },
+    {
+     "sql": "SELECT sv.HoTen FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV WHERE d.MaMH = 'CSDL' OR d.MaMH = 'CTDL'",
+     "why": "OR nghĩa là một trong hai môn"
+    },
+    {
+     "sql": "SELECT sv.HoTen FROM SinhVien sv JOIN Diem a ON a.MaSV = sv.MaSV AND a.MaMH = 'CSDL'",
+     "why": "chỉ xét môn CSDL"
+    }
+   ]
+  },
+  {
+   "code": "grp-01",
+   "group": "GROUP BY/HAVING",
+   "topicId": 4,
+   "kind": "sql_select",
+   "level": "cơ bản",
+   "prompt": "Đếm số sinh viên của mỗi lớp: hai cột Lop và SoSV.",
+   "conceptHint": "GROUP BY Lop rồi dùng hàm tổng hợp COUNT.",
+   "referenceSql": "SELECT Lop, COUNT(*) AS SoSV FROM SinhVien GROUP BY Lop",
+   "orderMatters": false,
+   "correct": [
+    "SELECT lop, COUNT(masv) FROM sinhvien GROUP BY lop",
+    "SELECT Lop, COUNT(1) AS SoSV FROM SinhVien GROUP BY 1"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT Lop, COUNT(*) AS SoSV FROM SinhVien GROUP BY Lop HAVING COUNT(*) > 4",
+     "why": "HAVING loại mất lớp IT02 (4 sinh viên)"
+    },
+    {
+     "sql": "SELECT Lop, COUNT(DISTINCT NamSinh) AS SoSV FROM SinhVien GROUP BY Lop",
+     "why": "đếm số năm sinh khác nhau chứ không phải số sinh viên"
+    },
+    {
+     "sql": "SELECT NamSinh, COUNT(*) AS SoSV FROM SinhVien GROUP BY NamSinh",
+     "why": "gom theo năm sinh thay vì lớp"
+    }
+   ]
+  },
+  {
+   "code": "grp-02",
+   "group": "GROUP BY/HAVING",
+   "topicId": 4,
+   "kind": "sql_select",
+   "level": "cơ bản",
+   "prompt": "Tính điểm trung bình của từng môn đã có điểm, làm tròn 2 chữ số thập phân: hai cột MaMH và DiemTB.",
+   "conceptHint": "AVG tính trung bình theo nhóm; ROUND(giá_trị, 2) làm tròn 2 chữ số.",
+   "referenceSql": "SELECT MaMH, ROUND(AVG(Diem), 2) AS DiemTB FROM Diem GROUP BY MaMH",
+   "orderMatters": false,
+   "correct": [
+    "SELECT mamh, ROUND(SUM(diem) / COUNT(diem), 2) FROM diem GROUP BY mamh",
+    "SELECT d.MaMH, ROUND(AVG(d.Diem), 2) AS DiemTB FROM Diem d GROUP BY d.MaMH ORDER BY d.MaMH"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT MaMH, AVG(Diem) AS DiemTB FROM Diem GROUP BY MaMH",
+     "why": "chưa làm tròn 2 chữ số"
+    },
+    {
+     "sql": "SELECT MaMH, ROUND(AVG(Diem), 1) AS DiemTB FROM Diem GROUP BY MaMH",
+     "why": "làm tròn 1 chữ số thay vì 2"
+    },
+    {
+     "sql": "SELECT MaSV, ROUND(AVG(Diem), 2) AS DiemTB FROM Diem GROUP BY MaSV",
+     "why": "gom theo sinh viên thay vì môn"
+    }
+   ]
+  },
+  {
+   "code": "grp-03",
+   "group": "GROUP BY/HAVING",
+   "topicId": 4,
+   "kind": "sql_select",
+   "level": "trung bình",
+   "prompt": "Liệt kê các môn có ít nhất 4 sinh viên có điểm và điểm trung bình từ 7 trở lên: hai cột MaMH và SoSV (số sinh viên có điểm).",
+   "conceptHint": "Điều kiện trên kết quả của hàm tổng hợp phải đặt trong HAVING, không phải WHERE.",
+   "referenceSql": "SELECT MaMH, COUNT(*) AS SoSV FROM Diem GROUP BY MaMH HAVING COUNT(*) >= 4 AND AVG(Diem) >= 7",
+   "orderMatters": false,
+   "correct": [
+    "SELECT MaMH, COUNT(Diem) FROM Diem GROUP BY MaMH HAVING AVG(Diem) >= 7 AND COUNT(Diem) >= 4",
+    "SELECT t.MaMH, t.n AS SoSV FROM (SELECT MaMH, COUNT(*) AS n, AVG(Diem) AS tb FROM Diem GROUP BY MaMH) t WHERE t.n >= 4 AND t.tb >= 7"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT MaMH, COUNT(*) AS SoSV FROM Diem GROUP BY MaMH HAVING COUNT(*) >= 4",
+     "why": "thiếu điều kiện điểm trung bình (lấy cả CTDL)"
+    },
+    {
+     "sql": "SELECT MaMH, COUNT(*) AS SoSV FROM Diem GROUP BY MaMH HAVING COUNT(*) > 4 AND AVG(Diem) >= 7",
+     "why": "dùng > 4 nên bỏ sót môn đúng 4 sinh viên"
+    },
+    {
+     "sql": "SELECT MaMH, COUNT(*) AS SoSV FROM Diem WHERE Diem >= 7 GROUP BY MaMH HAVING COUNT(*) >= 4",
+     "why": "lọc từng điểm bằng WHERE chứ không lọc trung bình nhóm"
+    }
+   ]
+  },
+  {
+   "code": "grp-04",
+   "group": "GROUP BY/HAVING",
+   "topicId": 4,
+   "kind": "sql_select",
+   "level": "nâng cao",
+   "prompt": "Với mỗi sinh viên (kể cả sinh viên chưa có điểm), cho MaSV và số môn đã có điểm (cột SoMon, bằng 0 nếu chưa có).",
+   "conceptHint": "LEFT JOIN để giữ mọi sinh viên; COUNT(cột của bảng Diem) không đếm NULL còn COUNT(*) thì có.",
+   "referenceSql": "SELECT sv.MaSV, COUNT(d.MaMH) AS SoMon FROM SinhVien sv LEFT JOIN Diem d ON d.MaSV = sv.MaSV GROUP BY sv.MaSV",
+   "orderMatters": false,
+   "correct": [
+    "SELECT MaSV, (SELECT COUNT(*) FROM Diem d WHERE d.MaSV = sv.MaSV) AS SoMon FROM SinhVien sv",
+    "SELECT sv.MaSV, COUNT(d.Diem) FROM SinhVien sv LEFT OUTER JOIN Diem d ON sv.MaSV = d.MaSV GROUP BY sv.MaSV ORDER BY sv.MaSV"
+   ],
+   "wrong": [
+    {
+     "sql": "SELECT sv.MaSV, COUNT(*) AS SoMon FROM SinhVien sv LEFT JOIN Diem d ON d.MaSV = sv.MaSV GROUP BY sv.MaSV",
+     "why": "COUNT(*) đếm cả dòng NULL nên người chưa có điểm ra 1"
+    },
+    {
+     "sql": "SELECT sv.MaSV, COUNT(d.MaMH) AS SoMon FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV GROUP BY sv.MaSV",
+     "why": "INNER JOIN làm mất sinh viên chưa có điểm"
+    },
+    {
+     "sql": "SELECT d.MaSV, COUNT(*) AS SoMon FROM Diem d GROUP BY d.MaSV",
+     "why": "chỉ gồm sinh viên đã có điểm"
+    }
+   ]
+  },
+  {
+   "code": "dml-01",
+   "group": "DML",
+   "topicId": 2,
+   "kind": "sql_dml",
+   "level": "cơ bản",
+   "prompt": "Thêm một sinh viên mới: MaSV = 'SV13', HoTen = 'Trần Hải', Lop = 'IT02', NamSinh = 2005.",
+   "conceptHint": "INSERT INTO bảng (các cột) VALUES (các giá trị tương ứng).",
+   "referenceSql": "INSERT INTO SinhVien (MaSV, HoTen, Lop, NamSinh) VALUES ('SV13', 'Trần Hải', 'IT02', 2005)",
+   "orderMatters": false,
+   "checkSql": "SELECT MaSV, HoTen, Lop, NamSinh FROM SinhVien ORDER BY MaSV",
+   "correct": [
+    "INSERT INTO SinhVien VALUES ('SV13', 'Trần Hải', 'IT02', 2005)",
+    "INSERT INTO sinhvien (hoten, masv, namsinh, lop) VALUES ('Trần Hải', 'SV13', 2005, 'IT02')"
+   ],
+   "wrong": [
+    {
+     "sql": "INSERT INTO SinhVien (MaSV, HoTen, Lop, NamSinh) VALUES ('SV13', 'Trần Hải', 'IT01', 2005)",
+     "why": "sai lớp"
+    },
+    {
+     "sql": "INSERT INTO SinhVien (MaSV, HoTen, Lop, NamSinh) VALUES ('SV13', 'Trần Hải', 'IT02', 2004)",
+     "why": "sai năm sinh"
+    },
+    {
+     "sql": "INSERT INTO SinhVien (MaSV, HoTen, Lop, NamSinh) VALUES ('SV13', 'Trần Hải', 'IT02', 2005), ('SV14', 'Mai Linh', 'IT02', 2005)",
+     "why": "thêm thừa một sinh viên"
+    }
+   ]
+  },
+  {
+   "code": "dml-02",
+   "group": "DML",
+   "topicId": 2,
+   "kind": "sql_dml",
+   "level": "trung bình",
+   "prompt": "Cộng thêm 0,5 điểm cho mọi điểm môn CSDL đang dưới 7 (các môn khác giữ nguyên).",
+   "conceptHint": "UPDATE bảng SET cột = biểu_thức WHERE điều_kiện; không có WHERE thì cập nhật mọi dòng.",
+   "referenceSql": "UPDATE Diem SET Diem = Diem + 0.5 WHERE MaMH = 'CSDL' AND Diem < 7",
+   "orderMatters": false,
+   "checkSql": "SELECT MaSV, MaMH, Diem FROM Diem ORDER BY MaSV, MaMH",
+   "correct": [
+    "UPDATE diem SET diem = LEAST(diem + 0.5, 10) WHERE mamh = 'CSDL' AND diem < 7",
+    "UPDATE Diem d SET Diem = d.Diem + 0.5 WHERE d.Diem < 7 AND d.MaMH = 'CSDL'"
+   ],
+   "wrong": [
+    {
+     "sql": "UPDATE Diem SET Diem = Diem + 0.5 WHERE Diem < 7",
+     "why": "thiếu điều kiện môn CSDL nên đổi cả môn khác"
+    },
+    {
+     "sql": "UPDATE Diem SET Diem = Diem + 1 WHERE MaMH = 'CSDL' AND Diem < 7",
+     "why": "cộng 1 điểm thay vì 0,5"
+    },
+    {
+     "sql": "UPDATE Diem SET Diem = Diem + 0.5 WHERE MaMH = 'CSDL'",
+     "why": "thiếu điều kiện điểm dưới 7"
+    }
+   ]
+  },
+  {
+   "code": "dml-03",
+   "group": "DML",
+   "topicId": 2,
+   "kind": "sql_dml",
+   "level": "cơ bản",
+   "prompt": "Xoá khỏi bảng Diem mọi dòng điểm dưới 6.",
+   "conceptHint": "DELETE FROM bảng WHERE điều_kiện; nhớ WHERE, nếu không sẽ xoá hết.",
+   "referenceSql": "DELETE FROM Diem WHERE Diem < 6",
+   "orderMatters": false,
+   "checkSql": "SELECT MaSV, MaMH, Diem FROM Diem ORDER BY MaSV, MaMH",
+   "correct": [
+    "DELETE FROM diem WHERE diem <= 5.5",
+    "DELETE FROM Diem d WHERE d.Diem < 6"
+   ],
+   "wrong": [
+    {
+     "sql": "DELETE FROM Diem WHERE Diem <= 6",
+     "why": "dùng <= nên xoá cả điểm 6,0"
+    },
+    {
+     "sql": "DELETE FROM Diem WHERE Diem < 5",
+     "why": "ngưỡng 5 nên còn sót điểm 5,0 và 5,5"
+    },
+    {
+     "sql": "DELETE FROM Diem",
+     "why": "thiếu WHERE nên xoá toàn bộ"
+    }
+   ]
+  }
+ ]
+}

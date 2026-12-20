@@ -1,0 +1,110 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { addDays, daysBetween, today, WEEKDAY, WEEKDAY_SHORT, weekdaysIn } from '../common/dates';
+import { DbService } from '../db/db.service';
+import { BusySlot, PlanDayInput } from '../plan/plan.types';
+import { FreeSlot, freeRanges, parseFreeSlots, shareBudget, totalMinutes } from './slots';
+
+const hhmm = (t: string): string => t.slice(0, 5);
+
+/** The student's week: hours they can study, fixed busy hours, and tasks already placed for other courses. */
+@Injectable()
+export class ScheduleService {
+  constructor(private readonly db: DbService) {}
+
+  freeSlots(userId: string): Promise<FreeSlot[]> {
+    return this.db
+      .query<{ weekday: number; start_at: string; end_at: string }>('SELECT weekday, start_at, end_at FROM free_slot WHERE user_id = $1 ORDER BY weekday, start_at', [userId])
+      .then((rows) => rows.map((r) => ({ weekday: r.weekday, start: hhmm(r.start_at), end: hhmm(r.end_at) })));
+  }
+
+  /**
+   * The 7 days of a week without tasks. `goalId`: tasks of the student's OTHER active plans become busy time, so two
+   * courses never get the same hour. `allTasks`: every active task counts as busy (used to find room for a make-up).
+   */
+  async week(userId: string, weekStart: string, opts: { goalId?: number; allTasks?: boolean } = {}): Promise<PlanDayInput[]> {
+    const [busy, free, others, profile] = await Promise.all([
+      this.db.query<{ weekday: number; label: string; all_day: boolean; start_at: string | null; end_at: string | null }>(
+        'SELECT weekday, label, all_day, start_at, end_at FROM busy_slot WHERE user_id = $1 ORDER BY weekday, start_at',
+        [userId],
+      ),
+      this.freeSlots(userId),
+      this.db.query<{ date: string; start: string; stop: string; name: string }>(
+        `SELECT t.date, to_char(t.start_time, 'HH24:MI') AS start, to_char(LEAST(t.start_time + make_interval(mins => t.minutes), TIME '23:59'), 'HH24:MI') AS stop, c.name
+           FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id JOIN course c ON c.id = g.course_id
+          WHERE g.user_id = $1 AND p.status = 'active' AND t.date BETWEEN $2 AND $3 AND t.start_time IS NOT NULL AND t.minutes > 0 AND t.status <> 'skipped'
+            AND ($4::boolean OR p.goal_id <> $5) ORDER BY t.date, t.start_time`,
+        [userId, weekStart, addDays(weekStart, 6), opts.allTasks === true, opts.goalId ?? 0],
+      ),
+      this.db.query<{ rest: string | null }>(`SELECT data->>'rest_days' AS rest FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 1`, [userId]),
+    ]);
+    const rest = weekdaysIn(profile[0]?.rest);
+    return Array.from({ length: 7 }, (_, i) => {
+      const wd = i + 1;
+      const iso = addDays(weekStart, i);
+      const slots: BusySlot[] = busy
+        .filter((b) => b.weekday === wd)
+        .map((b) => ({ label: b.label, allDay: b.all_day || undefined, start: b.start_at ? hhmm(b.start_at) : undefined, end: b.end_at ? hhmm(b.end_at) : undefined }));
+      for (const o of others) if (o.date === iso) slots.push({ label: `${opts.allTasks ? 'Đã có lịch' : 'Môn khác'}: ${o.name} ${o.start}–${o.stop}`, start: o.start, end: o.stop });
+      return {
+        key: WEEKDAY_SHORT[wd].toLowerCase(),
+        short: WEEKDAY_SHORT[wd],
+        full: WEEKDAY[wd],
+        iso,
+        busy: slots,
+        rest: rest.has(wd) || undefined,
+        // Once the student has drawn free hours, a weekday without any is a day without study time.
+        free: free.length ? free.filter((f) => f.weekday === wd).map((f) => ({ start: f.start, end: f.end })) : undefined,
+        tasks: [],
+      };
+    });
+  }
+
+  /** GET /availability: the drawn hours, the fixed busy hours, and how the week's budget compares with them. */
+  async availability(userId: string) {
+    const [slots, budget, busy] = await Promise.all([
+      this.freeSlots(userId),
+      this.budget(userId),
+      this.db.query<{ weekday: number; label: string; all_day: boolean; start_at: string | null; end_at: string | null }>(
+        'SELECT weekday, label, all_day, start_at, end_at FROM busy_slot WHERE user_id = $1 ORDER BY weekday, start_at',
+        [userId],
+      ),
+    ]);
+    const days = await this.week(userId, '2026-01-05'); // any past Monday: no tasks, only the weekly pattern
+    return {
+      slots,
+      busy: busy.map((b) => ({ weekday: b.weekday, label: b.label, allDay: b.all_day, start: b.start_at ? hhmm(b.start_at) : null, end: b.end_at ? hhmm(b.end_at) : null })),
+      freeMinutes: totalMinutes(days.flatMap(freeRanges)),
+      restDays: days.flatMap((d, i) => (d.rest ? [i + 1] : [])),
+      budget,
+    };
+  }
+
+  async saveAvailability(userId: string, raw: unknown) {
+    const slots = parseFreeSlots(raw);
+    if (!slots) throw new BadRequestException('Giờ rảnh không hợp lệ: mỗi khung cần thứ (1–7) và giờ kết thúc sau giờ bắt đầu.');
+    await this.db.tx(async (q) => {
+      await q('DELETE FROM free_slot WHERE user_id = $1', [userId]);
+      for (const s of slots) await q('INSERT INTO free_slot (user_id, weekday, start_at, end_at) VALUES ($1, $2, $3, $4)', [userId, s.weekday, s.start, s.end]);
+    });
+    return this.availability(userId);
+  }
+
+  /** Weekly study budget of the profile in minutes (180 when the student gave none). */
+  async budget(userId: string): Promise<number> {
+    const [p] = await this.db.query<{ v: string | null }>(
+      `SELECT COALESCE(data->>'weekly_budget_min', data->>'budget') AS v FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 1`,
+      [userId],
+    );
+    return Math.min(2400, Math.max(30, Math.round(Number(String(p?.v ?? '').replace(/[^\d.]/g, ''))) || 180));
+  }
+
+  /** Minutes per week for each course that has an active roadmap (see shareBudget). */
+  async shares(userId: string, budget: number): Promise<Map<string, number>> {
+    const goals = await this.db.query<{ course_id: string; priority: string; deadline: string }>(
+      `SELECT DISTINCT ON (g.course_id) g.course_id, g.priority, g.deadline FROM goal g
+        WHERE g.user_id = $1 AND g.status = 'active' AND EXISTS (SELECT 1 FROM roadmap r WHERE r.goal_id = g.id AND r.status = 'active') ORDER BY g.course_id, g.deadline, g.id`,
+      [userId],
+    );
+    return shareBudget(budget, goals.map((g) => ({ courseId: g.course_id, priority: g.priority, daysLeft: daysBetween(today(), g.deadline) })));
+  }
+}

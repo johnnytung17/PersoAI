@@ -1,0 +1,8 @@
+# Files locked by sha256 in experiments/locked-config.json: keep every byte, no line-ending conversion.
+config/prod.yaml -text
+experiments/configs/*.yaml -text
+experiments/golden/** -text
+experiments/locked-config.json -text
+ai-service/rag/*.py -text
+ai-service/llm/*.py -text
+ai-service/requirements.txt -text

@@ -1,4 +1,4 @@
-// Tiêu đề trang kiểu Coursera: chữ lớn, mô tả một dòng, hành động bên phải.
+// Page title in Coursera style: large text, one-line description, action on the right.
 export function PageHeader({
   title,
   description,

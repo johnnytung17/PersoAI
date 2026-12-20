@@ -7,8 +7,11 @@ __pycache__/
 .venv/
 data/models/
 data/corpus/.cache/
+data/llm-spend.json
+data/raw/
+data/corpus/uploads.jsonl
 
-# secrets (giữ lại .env.example)
+# secrets (keep .env.example)
 .env
 !.env.example
 
@@ -18,20 +21,30 @@ data/corpus/.cache/
 # log
 *.log
 
-# model nặng nằm ngoài data/models
+# heavy model files (also kept out of git outside data/models)
 *.safetensors
 *.onnx
 
-# file tạm, bản sao lưu
+# temp files, backups
 *.bak_*
 ~$*
 .DS_Store
 Thumbs.db
 
-# tài liệu và ghi chú riêng, không đưa lên (chỉ đẩy source code)
+# private docs and notes, not pushed (only source code is pushed)
 docs/
-AGENTS.md
 
-# cấu hình riêng của máy và công cụ ngoài source code
+# machine-specific config and tools outside the source code
 .claude/
 figma-plugin/
+
+# original PDFs kept for the slide viewer
+data/uploads/
+
+# contains the lecturer's slide text (the repo is public)
+data/corpus/chunks-v1.jsonl
+data/corpus/csdl_raw.jsonl
+data/corpus/source-register.csv
+experiments/golden/pool-v3.json
+experiments/results/rq2-*/answers.jsonl
+experiments/results/rq2-*/blind-sheet.csv

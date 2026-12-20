@@ -1,13 +1,11 @@
 "use client";
 
-import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles, User } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { accounts, useDemo, type AccountId } from "@/lib/demo";
-
-// Bản mẫu: không có backend. Mật khẩu mẫu sai sẽ hiện lỗi để minh hoạ AUTH-01.
-const WRONG_PASSWORD = "sai123";
+import { useEffect, useState } from "react";
+import { authApi, type Role } from "@/lib/api";
+import { useDemo } from "@/lib/demo";
 
 function Field({
   id,
@@ -70,16 +68,21 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [consent, setConsent] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [role, setRole] = useState<Role>("student");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const isLogin = mode === "login";
   const demo = useDemo();
 
-  function submit(e: React.FormEvent) {
+  // With a valid session there is no need to stay on the login/registration page.
+  useEffect(() => {
+    if (demo.session === "in" && !busy) router.replace("/");
+  }, [demo.session, busy, router]);
+
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (isLogin && password === WRONG_PASSWORD) {
-      setError("Email hoặc mật khẩu không đúng.");
-      return;
-    }
+    if (busy) return;
     if (!isLogin && password.length < 8) {
       setError("Mật khẩu cần ít nhất 8 ký tự.");
       return;
@@ -93,15 +96,17 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       return;
     }
     setError(null);
-    // Đăng ký = người dùng mới (Lan, bắt đầu trống). Đăng nhập: chưa xác nhận hồ sơ thì về Khảo sát (activity 4.2).
-    const s = isLogin ? demo.login(email.trim().toLowerCase() === accounts.lan.email ? "lan" : "tung") : demo.login("lan", true);
-    router.push(s.setup.survey ? "/" : "/khao-sat");
-  }
-
-  function fillDemo(id: AccountId) {
-    setEmail(accounts[id].email);
-    setPassword("demo1234");
-    setError(null);
+    setBusy(true);
+    const r = isLogin ? await authApi.login(email.trim(), password) : await authApi.register(email.trim(), password, displayName.trim(), consent, role);
+    if (!r.user) {
+      setBusy(false);
+      setError(r.error ?? "Không đăng nhập được.");
+      return;
+    }
+    // Registration = new user (starts empty). Login: if the profile is not confirmed, go to Survey (activity 4.2).
+    const { setup } = demo.signedIn(r.user);
+    // A mentor has no study profile: go straight to the student list.
+    router.push(r.user.role === "mentor" ? "/mentor" : setup.survey ? "/" : "/khao-sat");
   }
 
   return (
@@ -111,12 +116,12 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           perso<span className="text-ink-900">AI</span>
         </span>
         <div className="max-w-md">
-          <h2 className="text-[34px] font-semibold leading-tight text-ink-900">Một tuần bạn thật sự học xong, với câu trả lời từ chính tài liệu môn học.</h2>
+          <h2 className="text-[34px] font-semibold leading-tight text-ink-900">Học bất kỳ môn nào, theo kế hoạch vừa sức với quỹ giờ của bạn.</h2>
           <ul className="mt-8 space-y-3 text-[15px] text-ink-700">
             {[
-              "Kế hoạch kiểm tra theo giờ rảnh và hạn chót thật",
-              "Hỏi đáp ngắn gọn, trích nguồn từ tài liệu môn",
-              "Thực hành SQL chạy thật và bài luyện sau mỗi buổi",
+              "Tự thêm môn học và tải tài liệu của chính bạn",
+              "Lộ trình và kế hoạch tuần theo giờ rảnh và hạn chót thật",
+              "Hỏi đáp trích nguồn từ tài liệu bạn đã tải lên",
               "Báo cáo tuần từ nhật ký bạn đã ghi",
             ].map((t) => (
               <li key={t} className="flex items-start gap-2.5">
@@ -126,7 +131,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             ))}
           </ul>
         </div>
-        <p className="text-xs text-ink-500">Đồ án tốt nghiệp · Kỹ thuật phần mềm · JIT</p>
+        <p className="text-xs text-ink-500">PersoAI · Trợ lý học tập cá nhân hóa</p>
       </section>
 
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
@@ -145,6 +150,29 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                 {error}
               </p>
+            )}
+            {!isLogin && (
+              <fieldset>
+                <legend className="mb-1.5 text-sm font-semibold text-ink-900">Bạn là</legend>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup">
+                  {([
+                    ["student", "Học viên", "Lập kế hoạch và tự học"],
+                    ["mentor", "Mentor", "Theo dõi học viên đã đồng ý"],
+                  ] as const).map(([v, label, hint]) => (
+                    <label
+                      key={v}
+                      className={`cursor-pointer rounded-lg border p-3 text-sm ${role === v ? "border-indigo-600 bg-indigo-50 ring-1 ring-indigo-600" : "border-line-strong hover:border-ink-500"}`}
+                    >
+                      <input type="radio" name="role" value={v} checked={role === v} onChange={() => setRole(v)} className="sr-only" />
+                      <span className="block font-semibold text-ink-900">{label}</span>
+                      <span className="block text-xs text-ink-500">{hint}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {!isLogin && (
+              <Field id="name" label="Tên hiển thị" type="text" value={displayName} onChange={setDisplayName} icon={<User className="h-4 w-4" />} autoComplete="name" />
             )}
             <Field id="email" label="Email" type="email" value={email} onChange={setEmail} icon={<Mail className="h-4 w-4" />} autoComplete="email" />
             <Field
@@ -181,23 +209,10 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                 </label>
               </>
             )}
-            <button type="submit" className="btn-primary w-full">
-              {isLogin ? "Đăng nhập" : "Tạo tài khoản"}
+            <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
+              {busy ? "Đang xử lý…" : isLogin ? "Đăng nhập" : "Tạo tài khoản"}
               <ArrowRight className="h-4 w-4" aria-hidden />
             </button>
-            {isLogin && (
-              <div className="border-t border-line pt-4">
-                <p className="text-xs font-semibold text-ink-500">Tài khoản mẫu để demo</p>
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <button type="button" className="btn-secondary px-3 py-2 text-xs" onClick={() => fillDemo("lan")}>
-                    Người mới · Lan
-                  </button>
-                  <button type="button" className="btn-secondary px-3 py-2 text-xs" onClick={() => fillDemo("tung")}>
-                    Đang học · Tùng
-                  </button>
-                </div>
-              </div>
-            )}
             {isLogin && (
               <p className="flex items-center justify-center gap-1.5 text-xs text-ink-400">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden />

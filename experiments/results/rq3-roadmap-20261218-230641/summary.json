@@ -1,0 +1,74 @@
+{
+ "n": 30,
+ "costUsd": 0.0168,
+ "design": "Cặp: bản nháp đầu dùng chung; \"tắt\" = giữ bản nháp đầu, \"bật\" = tối đa 2 lần sửa + giảm phạm vi bằng code.",
+ "all": {
+  "n": 30,
+  "offPass": 29,
+  "onPassFirst": 29,
+  "onPassAfterRepair": 29,
+  "onPass": 30,
+  "fallback": 1
+ },
+ "byHorizon": {
+  "ngắn hạn": {
+   "n": 15,
+   "offPass": 15,
+   "onPassFirst": 15,
+   "onPassAfterRepair": 15,
+   "onPass": 15,
+   "fallback": 0
+  },
+  "học kỳ": {
+   "n": 15,
+   "offPass": 14,
+   "onPassFirst": 14,
+   "onPassAfterRepair": 14,
+   "onPass": 15,
+   "fallback": 1
+  }
+ },
+ "byNote": {
+  "quỹ thoáng": {
+   "n": 9,
+   "offPass": 8,
+   "onPassFirst": 8,
+   "onPassAfterRepair": 8,
+   "onPass": 9,
+   "fallback": 1
+  },
+  "quỹ chật, hướng gần hết quỹ": {
+   "n": 9,
+   "offPass": 9,
+   "onPassFirst": 9,
+   "onPassAfterRepair": 9,
+   "onPass": 9,
+   "fallback": 0
+  },
+  "hạn chót giữa tuần": {
+   "n": 9,
+   "offPass": 9,
+   "onPassFirst": 9,
+   "onPassAfterRepair": 9,
+   "onPass": 9,
+   "fallback": 0
+  },
+  "quỹ lớn": {
+   "n": 3,
+   "offPass": 3,
+   "onPassFirst": 3,
+   "onPassAfterRepair": 3,
+   "onPass": 3,
+   "fallback": 0
+  }
+ },
+ "offBlockingByRule": {
+  "R2": 1,
+  "R5": 1
+ },
+ "onBlockingByRule": {},
+ "onWarningsByRule": {
+  "R6": 3
+ },
+ "meanAttempts": 1.1
+}

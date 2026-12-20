@@ -3,13 +3,25 @@
 import { AlarmClock, CheckCircle2, Clock, FileText, Flag, NotebookPen, Target } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
+import { MakeupDialog } from "./MakeupDialog";
 import { useToast } from "@/components/ui/Toast";
 import { api, apiOrError } from "@/lib/api";
+import { onCourseChange, readStoredCourse, storeCourse } from "@/lib/courses";
 import { logStatuses, otherTasksToday, todayTask as mockTask, todayTaskId, weekProgress, type LogStatus, type OtherTask } from "@/lib/mock";
 
 export type Task = typeof mockTask & { id: string };
 type Other = OtherTask & { id: string };
-type TodayResponse = { weekLabel: string; task: Task | null; others: (Omit<Other, "status"> & { status: string })[] };
+export type TodayCourse = { courseId: string; courseName: string; tasksToday: number; openToday: number };
+type TodayResponse = {
+  hasPlan: boolean;
+  courses?: TodayCourse[];
+  dateLabel: string;
+  courseId?: string;
+  courseName?: string;
+  weekLabel: string;
+  task: Task | null;
+  others: (Omit<Other, "status"> & { status: string })[];
+};
 
 const statusStyle: Record<string, string> = {
   "Đang làm": "bg-amber-50 text-amber-800",
@@ -19,75 +31,163 @@ const statusStyle: Record<string, string> = {
   "Bỏ qua": "bg-slate-100 text-ink-500",
 };
 
-/** Đọc nhiệm vụ hôm nay từ PostgreSQL; API chưa sẵn sàng thì giữ dữ liệu mẫu. */
+/**
+ * Reads today's tasks from PostgreSQL. status: loading → live (real data, `hasTask` tells whether today has a task) |
+ * offline (the API is not answering: sample data is kept so the screen still renders).
+ */
 export function useToday() {
   const [task, setTask] = useState<Task>({ ...mockTask, id: todayTaskId });
   const [others, setOthers] = useState<Other[]>(otherTasksToday.map((t, i) => ({ ...t, id: `mock-${i}` })));
   const [weekLabel, setWeekLabel] = useState(weekProgress);
-  const [live, setLive] = useState(false);
+  const [status, setStatus] = useState<"loading" | "live" | "offline">("loading");
+  const [info, setInfo] = useState<{ hasPlan: boolean; hasTask: boolean; dateLabel: string | null; courseId: string | null; courseName: string | null }>({
+    hasPlan: false,
+    hasTask: false,
+    dateLabel: null,
+    courseId: null,
+    courseName: null,
+  });
 
+  const [courses, setCourses] = useState<TodayCourse[]>([]);
+
+  // The course comes from the header select / the chips below; the backend falls back to a course that has a task today.
   const load = useCallback(async () => {
-    const d = await api<TodayResponse>("/today");
-    if (!d || !d.task) return;
-    setTask(d.task);
+    const stored = readStoredCourse();
+    const d = await api<TodayResponse>(stored ? `/today?course=${encodeURIComponent(stored)}` : "/today");
+    if (!d) return setStatus("offline");
+    if (d.task) setTask(d.task);
     setOthers(d.others.filter((o) => o.status === "Đã xong" || o.status === "Quá hạn") as Other[]);
     setWeekLabel(d.weekLabel);
-    setLive(true);
+    setCourses(d.courses ?? []);
+    setInfo({ hasPlan: d.hasPlan, hasTask: d.task !== null, dateLabel: d.dateLabel, courseId: d.courseId ?? null, courseName: d.courseName ?? null });
+    setStatus("live");
   }, []);
 
   useEffect(() => {
     void load();
+    return onCourseChange(() => void load()); // another course was picked: show its session
   }, [load]);
 
-  return { task, setTask, others, weekLabel, live, reload: load };
+  return { task, setTask, others, weekLabel, live: status === "live" && info.hasTask, status, courses, ...info, reload: load };
 }
 
-export function TaskBanner({ task, done, total }: { task: Task; done: number; total: number }) {
+/** Every course that has a plan this week, with how many tasks are still open today. Shown only when there are two or more. */
+export function TodayCourses({ courses, courseId }: { courses: TodayCourse[]; courseId: string | null }) {
+  if (courses.length < 2) return null;
   return (
-    <section aria-labelledby="task-heading" className="card p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="label-eyebrow">Nhiệm vụ hôm nay · Cơ sở dữ liệu</p>
-          <h2 id="task-heading" className="mt-1 text-2xl font-semibold text-ink-900">
-            {task.title}
-          </h2>
-          <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink-700">
-            <li className="flex items-center gap-1.5">
-              <Clock className="h-4 w-4 text-ink-500" aria-hidden />
-              {task.minutes} phút
-            </li>
-            <li className="flex items-center gap-1.5">
-              <Target className="h-4 w-4 text-ink-500" aria-hidden />
-              <span className="sr-only">Đầu ra: </span>
-              {task.output}
-            </li>
-            <li className="flex items-center gap-1.5">
-              <Flag className="h-4 w-4 text-ink-500" aria-hidden />
-              <span className="sr-only">Tiêu chí: </span>
-              {task.criteria}
-            </li>
-            <li className="flex items-center gap-1.5">
-              <FileText className="h-4 w-4 text-ink-500" aria-hidden />
-              <span className="font-semibold text-indigo-600">{task.material}</span>
-            </li>
-          </ul>
+    <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Môn học hôm nay">
+      {courses.map((c) => (
+        <button
+          key={c.courseId}
+          type="button"
+          aria-pressed={c.courseId === courseId}
+          onClick={() => storeCourse(c.courseId)}
+          className={`focus-ring rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
+            c.courseId === courseId ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-line bg-white text-ink-700 hover:border-indigo-600"
+          }`}
+        >
+          {c.courseName}
+          <span className={`ml-2 text-xs font-normal ${c.openToday > 0 ? "text-amber-700" : "text-ink-500"}`}>
+            {c.tasksToday === 0 ? "không có việc" : c.openToday > 0 ? `${c.openToday} việc hôm nay` : "đã xong"}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The "Study Corner" for a real task: what to do, what counts as done, and which document to read (the slide viewer is sample-only). */
+export function TaskBrief({ task }: { task: Task }) {
+  return (
+    <section aria-labelledby="brief-heading" className="card space-y-4 p-5 sm:p-6">
+      <h3 id="brief-heading" className="text-base font-semibold text-ink-900">
+        Việc cần làm
+      </h3>
+      <dl className="space-y-3.5 text-sm">
+        <div className="flex items-start gap-3">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600" aria-hidden>
+            <Target className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <dt className="text-ink-500">Đầu ra</dt>
+            <dd className="font-semibold text-ink-900">{task.output}</dd>
+          </div>
         </div>
-        <span className={`pill ${statusStyle[task.status] ?? statusStyle["Đang làm"]}`}>
-          <span className="sr-only">Trạng thái: </span>
-          {task.status}
-        </span>
+        <div className="flex items-start gap-3">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600" aria-hidden>
+            <Flag className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <dt className="text-ink-500">Tiêu chí hoàn thành</dt>
+            <dd className="font-semibold text-ink-900">{task.criteria}</dd>
+          </div>
+        </div>
+        <div className="flex items-start gap-3">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-indigo-50 text-indigo-600" aria-hidden>
+            <FileText className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <dt className="text-ink-500">Tài liệu</dt>
+            <dd className="break-words font-semibold text-indigo-600 [overflow-wrap:anywhere]">{task.material || "Không chỉ định"}</dd>
+          </div>
+        </div>
+      </dl>
+      <p className="border-t border-line pt-3 text-sm text-ink-700">
+        Đọc phần liên quan trong tài liệu, rồi bấm “Hỏi AI” ở góc dưới bên phải để hỏi. Trợ lý chỉ trả lời từ tài liệu của môn này và trích dẫn nguồn.
+      </p>
+    </section>
+  );
+}
+
+/** Circular progress: the percentage sits in the middle, "done/total bước" underneath. */
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  const r = 30;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-1" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${pct}%, ${done}/${total} bước`} aria-label="Tiến độ buổi học">
+      <div className="relative h-14 w-14">
+        <svg viewBox="0 0 72 72" className="h-full w-full -rotate-90" aria-hidden>
+          <circle cx="36" cy="36" r={r} fill="none" stroke="#E9EEF7" strokeWidth="8" />
+          <circle cx="36" cy="36" r={r} fill="none" stroke="#0056D2" strokeWidth="8" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)} className="transition-[stroke-dashoffset] duration-500" />
+        </svg>
+        <span className="absolute inset-0 grid place-items-center text-[13px] font-bold text-ink-900">{pct}%</span>
       </div>
-      <div className="mt-5">
-        <div className="flex items-center justify-between text-xs font-semibold text-ink-500">
-          <span>Tiến độ buổi học</span>
-          <span>
-            {done}/{total} bước
+      <span className="text-[10px] font-semibold text-ink-500">
+        {done}/{total} bước
+      </span>
+    </div>
+  );
+}
+
+export function TaskBanner({ task, done, total, courseName }: { task: Task; done: number; total: number; courseName?: string | null }) {
+  return (
+    <section aria-labelledby="task-heading" className="card flex items-center gap-3 p-3.5 sm:p-4">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <p className="label-eyebrow">Nhiệm vụ hôm nay</p>
+          <span className={`pill px-2 py-0 text-[11px] ${statusStyle[task.status] ?? statusStyle["Đang làm"]}`}>
+            <span className="sr-only">Trạng thái: </span>
+            {task.status}
           </span>
         </div>
-        <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total} aria-label="Tiến độ buổi học">
-          <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: `${(done / total) * 100}%` }} />
-        </div>
+        <h2 id="task-heading" className="mt-0.5 text-base font-semibold leading-snug text-ink-900 sm:text-lg">
+          {task.title}
+        </h2>
+        <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-700">
+          <li className="flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5 text-ink-500" aria-hidden />
+            {task.minutes} phút
+          </li>
+          {task.material && (
+            <li className="flex min-w-0 items-center gap-1.5">
+              <FileText className="h-3.5 w-3.5 shrink-0 text-ink-500" aria-hidden />
+              <span className="truncate font-semibold text-indigo-600">{task.material}</span>
+            </li>
+          )}
+        </ul>
       </div>
+      <ProgressRing done={done} total={total} />
     </section>
   );
 }
@@ -172,7 +272,7 @@ function LogFields({
   );
 }
 
-/** Bước Ghi nhật ký trong buổi học (LOG-01). */
+/** Log-writing step in the study session (LOG-01). */
 export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; onSaved: (status: LogStatus) => void }) {
   const toast = useToast();
   const [status, setStatus] = useState<LogStatus>("Xong");
@@ -201,7 +301,7 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
   );
 }
 
-/** Nhiệm vụ khác trong tuần, kèm ghi nhật ký muộn cho nhiệm vụ quá hạn. */
+/** Other tasks of the week, with late logging for overdue tasks. */
 export function OtherTasks({ others, live, reload }: { others: Other[]; live: boolean; reload: () => Promise<void> }) {
   const toast = useToast();
   const [target, setTarget] = useState<Other | null>(null);
@@ -209,6 +309,7 @@ export function OtherTasks({ others, live, reload }: { others: Other[]; live: bo
   const [minutes, setMinutes] = useState("30");
   const [note, setNote] = useState("");
   const [lateLogged, setLateLogged] = useState<string[]>([]);
+  const [missing, setMissing] = useState<Other | null>(null);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -254,12 +355,19 @@ export function OtherTasks({ others, live, reload }: { others: Other[]; live: bo
                     Ghi nhật ký muộn
                   </button>
                 )}
+                {overdue && live && (
+                  <button type="button" className="focus-ring mt-1 block rounded text-xs font-semibold text-ink-500 hover:text-indigo-600 hover:underline" onClick={() => setMissing(t)}>
+                    Bỏ lỡ · xếp làm bù
+                  </button>
+                )}
               </span>
             </li>
           );
         })}
       </ul>
       <p className="mt-1 px-2 text-[11px] text-ink-400">Quá hạn tính tự động theo giờ Việt Nam.</p>
+
+      <MakeupDialog task={missing} onClose={() => setMissing(null)} onDone={() => void reload()} />
 
       <Modal
         open={target !== null}

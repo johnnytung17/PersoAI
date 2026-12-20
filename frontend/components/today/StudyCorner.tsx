@@ -1,33 +1,68 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, API_URL } from "@/lib/api";
 import { onGotoPage, reportViewing } from "@/lib/assistant";
 import { keyPoints, slideDeck } from "@/lib/mock";
+import { TaskBrief, type Task } from "./TaskCard";
 
-// Góc học tập: đọc slide ngay trên trang (không mở tab khác). Lối vào hỏi đáp duy nhất là nút nổi "Hỏi Trợ lý";
-// Trợ lý vẫn biết trang đang xem qua reportViewing.
-export function StudyCorner() {
-  const [page, setPage] = useState(slideDeck.startPage);
-  const [draft, setDraft] = useState(String(slideDeck.startPage));
-  const slide = slideDeck.pages[page];
+// Study Corner: read slides right on the page (no new tab). The only entry point to Q&A is the floating "Ask Assistant" button;
+// the Assistant still knows the page being viewed via reportViewing.
+
+type ViewerProps = {
+  file: string;
+  total: number;
+  startPage: number;
+  /** false: a slide drawn from sample content (16:10 card); true: a page image from the real PDF. */
+  image?: boolean;
+  slide: (page: number, full: boolean) => React.ReactNode;
+  aside: React.ReactNode;
+};
+
+function SlideViewer({ file, total, startPage, image = false, slide, aside }: ViewerProps) {
+  const [page, setPage] = useState(startPage);
+  const [draft, setDraft] = useState(String(startPage));
+  // Full screen uses the browser Fullscreen API on the viewer; Esc leaves it, ← → turn pages while it is on.
+  const box = useRef<HTMLElement>(null);
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const sync = () => setFull(document.fullscreenElement === box.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return; // typing a question or a page number
+      if (e.key === "ArrowRight" || e.key === "PageDown") setPage((p) => Math.min(total, p + 1));
+      if (e.key === "ArrowLeft" || e.key === "PageUp") setPage((p) => Math.max(1, p - 1));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full, total]);
+  function toggleFull() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void box.current?.requestFullscreen?.().catch(() => undefined);
+  }
 
   useEffect(() => {
     setDraft(String(page));
-    reportViewing({ file: slideDeck.file, page });
-  }, [page]);
+    reportViewing({ file, page });
+  }, [page, file]);
   useEffect(() => () => reportViewing(null), []);
-  useEffect(() => onGotoPage((p) => setPage(Math.min(Math.max(1, p), slideDeck.total))), []);
+  useEffect(() => onGotoPage((p) => setPage(Math.min(Math.max(1, p), total))), [total]);
 
   function go(p: number) {
-    setPage(Math.min(Math.max(1, p), slideDeck.total));
+    setPage(Math.min(Math.max(1, p), total));
   }
 
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
-      <section aria-label={`Tài liệu ${slideDeck.file}`} className="min-w-0 overflow-hidden rounded-lg border border-line">
+      <section ref={box} aria-label={`Tài liệu ${file}`} className={`min-w-0 overflow-hidden rounded-lg border border-line ${full ? "flex h-screen flex-col rounded-none border-0 bg-white" : ""}`}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line bg-white px-4 py-3">
-          <span className="min-w-0 basis-full break-all text-sm font-semibold text-indigo-600 sm:flex-1 sm:basis-auto">{slideDeck.file}</span>
+          <span className="min-w-0 basis-full break-all text-sm font-semibold text-indigo-600 sm:flex-1 sm:basis-auto">{file}</span>
           <div className="flex items-center gap-1.5 text-sm text-ink-500">
             <button type="button" className="focus-ring grid h-7 w-7 place-items-center rounded border border-line-strong hover:bg-slate-50 disabled:opacity-40" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Trang trước">
               <ChevronLeft className="h-4 w-4" aria-hidden />
@@ -42,48 +77,85 @@ export function StudyCorner() {
               onKeyDown={(e) => e.key === "Enter" && go(Number(draft) || page)}
               className="focus-ring h-7 w-9 rounded border border-line-strong text-center text-ink-900"
             />
-            <span>/ {slideDeck.total}</span>
-            <button type="button" className="focus-ring grid h-7 w-7 place-items-center rounded border border-line-strong hover:bg-slate-50 disabled:opacity-40" onClick={() => go(page + 1)} disabled={page >= slideDeck.total} aria-label="Trang sau">
+            <span>/ {total}</span>
+            <button type="button" className="focus-ring grid h-7 w-7 place-items-center rounded border border-line-strong hover:bg-slate-50 disabled:opacity-40" onClick={() => go(page + 1)} disabled={page >= total} aria-label="Trang sau">
               <ChevronRight className="h-4 w-4" aria-hidden />
+            </button>
+            <button
+              type="button"
+              className="focus-ring ml-1 inline-flex h-7 items-center gap-1.5 rounded border border-line-strong px-2 text-[13px] font-semibold text-indigo-600 hover:bg-slate-50"
+              onClick={toggleFull}
+              aria-label={full ? "Thoát toàn màn hình" : "Xem toàn màn hình"}
+              title={full ? "Thoát toàn màn hình (Esc)" : "Xem toàn màn hình"}
+            >
+              {full ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}
+              <span className="hidden sm:inline">{full ? "Thu nhỏ" : "Toàn màn hình"}</span>
             </button>
           </div>
         </div>
 
-        <div className="bg-slate-200/70 p-3 sm:p-6">
-          {/* Màn hẹp: slide cao theo nội dung để không cắt chữ; từ sm giữ tỉ lệ 16:10. */}
-          <article className="relative mx-auto min-h-[200px] w-full max-w-[680px] overflow-hidden rounded bg-white p-4 pb-7 shadow-lift sm:aspect-[16/10] sm:min-h-0 sm:p-[5%]" aria-label={`Trang ${page}`}>
-            {slide ? (
-              <>
-                <h3 className="text-[clamp(15px,3.6vw,26px)] font-bold text-indigo-700">{slide.title}</h3>
-                {slide.bullets && (
-                  <ul className="mt-[3%] list-disc space-y-1 pl-5 text-[clamp(11px,2.2vw,16px)] text-ink-900">
-                    {slide.bullets.map((b) => (
-                      <li key={b.text}>
-                        <span className={b.cite ? "bg-amber-100 px-0.5" : ""}>{b.text}</span>
-                        {b.cite && <span className="ml-1.5 inline-block rounded bg-indigo-600 px-1 text-[0.7em] font-bold leading-snug text-white">{b.cite}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {slide.code && (
-                  <pre className="mt-[3%] overflow-hidden rounded bg-slate-50 px-[3%] py-[2%] font-mono text-[clamp(9px,1.8vw,13px)] leading-relaxed text-ink-900">
-                    {slide.code.map((line, i) => (
-                      <span key={i} className={`block ${slide.highlight?.includes(i) ? "bg-amber-100" : ""}`}>
-                        {line}
-                      </span>
-                    ))}
-                  </pre>
-                )}
-              </>
-            ) : (
-              <div className="grid h-full place-items-center text-center text-[clamp(11px,2.2vw,15px)] text-ink-400">Trang {page} của tài liệu</div>
-            )}
-            <span className="absolute bottom-[3%] right-[3%] text-[10px] text-ink-400">{page}</span>
+        <div className={`bg-slate-200/70 p-3 sm:p-6 ${full ? "flex min-h-0 flex-1 items-center justify-center overflow-auto" : ""}`}>
+          {/* Narrow screen: slide height follows the content so text isn't cut; from sm up keep the 16:10 ratio (image pages keep their own ratio). */}
+          <article
+            className={
+              full
+                ? image
+                  ? "relative mx-auto w-fit max-w-full overflow-hidden rounded bg-white shadow-lift"
+                  : "relative mx-auto aspect-[16/10] w-[min(1200px,100%,calc((100vh-140px)*1.6))] overflow-hidden rounded bg-white p-[5%] shadow-lift"
+                : image
+                  ? "relative mx-auto min-h-[160px] w-full max-w-[760px] overflow-hidden rounded bg-white shadow-lift"
+                  : "relative mx-auto min-h-[200px] w-full max-w-[680px] overflow-hidden rounded bg-white p-4 pb-7 shadow-lift sm:aspect-[16/10] sm:min-h-0 sm:p-[5%]"
+            }
+            aria-label={`Trang ${page}`}
+          >
+            {slide(page, full)}
+            {!image && <span className="absolute bottom-[3%] right-[3%] text-[10px] text-ink-400">{page}</span>}
           </article>
         </div>
       </section>
 
-      <aside>
+      <aside>{aside}</aside>
+    </div>
+  );
+}
+
+/** Sample content (offline / demo data): one hand-written slide deck about GROUP BY. */
+export function StudyCorner() {
+  return (
+    <SlideViewer
+      file={slideDeck.file}
+      total={slideDeck.total}
+      startPage={slideDeck.startPage}
+      slide={(page) => {
+        const slide = slideDeck.pages[page];
+        return slide ? (
+          <>
+            <h3 className="text-[clamp(15px,3.6vw,26px)] font-bold text-indigo-700">{slide.title}</h3>
+            {slide.bullets && (
+              <ul className="mt-[3%] list-disc space-y-1 pl-5 text-[clamp(11px,2.2vw,16px)] text-ink-900">
+                {slide.bullets.map((b) => (
+                  <li key={b.text}>
+                    <span className={b.cite ? "bg-amber-100 px-0.5" : ""}>{b.text}</span>
+                    {b.cite && <span className="ml-1.5 inline-block rounded bg-indigo-600 px-1 text-[0.7em] font-bold leading-snug text-white">{b.cite}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {slide.code && (
+              <pre className="mt-[3%] overflow-hidden rounded bg-slate-50 px-[3%] py-[2%] font-mono text-[clamp(9px,1.8vw,13px)] leading-relaxed text-ink-900">
+                {slide.code.map((line, i) => (
+                  <span key={i} className={`block ${slide.highlight?.includes(i) ? "bg-amber-100" : ""}`}>
+                    {line}
+                  </span>
+                ))}
+              </pre>
+            )}
+          </>
+        ) : (
+          <div className="grid h-full place-items-center text-center text-[clamp(11px,2.2vw,15px)] text-ink-400">Trang {page} của tài liệu</div>
+        );
+      }}
+      aside={
         <section aria-labelledby="key-points" className="rounded-lg border border-line p-4 sm:p-5">
           <h3 id="key-points" className="text-base font-semibold text-ink-900">
             Ý chính cần nắm
@@ -94,7 +166,55 @@ export function StudyCorner() {
             ))}
           </ul>
         </section>
-      </aside>
-    </div>
+      }
+    />
+  );
+}
+
+type DocItem = { id: string; name: string };
+
+/**
+ * Study Corner of a real task: shows the pages of the task's PDF as slides (rendered by ai-service from the student's own file).
+ * When the task has no document, or the original PDF is not available (an older upload, or a .docx/.txt), it falls back to the task summary.
+ */
+export function TaskStudyCorner({ task, courseId }: { task: Task; courseId?: string | null }) {
+  const [doc, setDoc] = useState<{ id: string; name: string; total: number } | null | "loading">("loading");
+
+  useEffect(() => {
+    let alive = true;
+    setDoc("loading");
+    (async () => {
+      if (!task.material) return alive && setDoc(null);
+      const docs = await api<DocItem[]>(`/documents${courseId ? `?course=${encodeURIComponent(courseId)}` : ""}`);
+      const found = docs?.find((d) => d.name === task.material);
+      if (!found) return alive && setDoc(null);
+      const info = await api<{ pages: number }>(`/documents/${found.id}/pages`);
+      if (alive) setDoc(info && info.pages > 0 ? { id: found.id, name: found.name, total: info.pages } : null);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [task.material, courseId]);
+
+  if (doc === "loading") return <p className="text-sm text-ink-500">Đang tải tài liệu…</p>;
+  if (!doc) return <TaskBrief task={task} />;
+  return (
+    <SlideViewer
+      key={doc.id}
+      file={doc.name}
+      total={doc.total}
+      startPage={1}
+      image
+      slide={(page, full) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={page}
+          src={`${API_URL}/api/documents/${doc.id}/page/${page}?width=${full ? 1600 : 1100}`}
+          alt={`Trang ${page} của ${doc.name}`}
+          className={full ? "block h-auto max-h-[calc(100vh-140px)] w-auto max-w-full object-contain" : "block h-auto w-full"}
+        />
+      )}
+      aside={<TaskBrief task={task} />}
+    />
   );
 }

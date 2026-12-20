@@ -1,0 +1,1218 @@
+{
+ "note": "30 kịch bản lộ trình cho RQ3 (15 ngắn hạn 1–4 tuần, 15 học kỳ 5–20 tuần), sinh một lần bằng seed 5, không chỉnh sau khi chạy. Đồ thị tiên quyết lấy từ bảng topic của môn csdl.",
+ "scenarios": [
+  {
+   "id": "r01",
+   "horizon": "ngắn hạn",
+   "note": "quỹ thoáng",
+   "start": "2026-12-21",
+   "deadline": "2026-12-27",
+   "budget": 300,
+   "direction": {
+    "name": "Nền tảng SQL",
+    "focus": "SELECT, lọc, sắp xếp rồi JOIN và GROUP BY",
+    "perWeek": 210
+   },
+   "goal": "Đạt ≥ 8 điểm bài kiểm tra giữa kỳ",
+   "student": {
+    "strengths": "",
+    "weaknesses": "chuẩn hoá",
+    "learningStyle": "examples",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r02",
+   "horizon": "ngắn hạn",
+   "note": "quỹ thoáng",
+   "start": "2026-12-21",
+   "deadline": "2027-01-03",
+   "budget": 180,
+   "direction": {
+    "name": "Thiết kế CSDL",
+    "focus": "Khóa, mô hình ER rồi chuẩn hoá đến 3NF",
+    "perWeek": 125
+   },
+   "goal": "Làm được đề thi cuối kỳ năm trước",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "JOIN",
+    "learningStyle": "practice",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r03",
+   "horizon": "ngắn hạn",
+   "note": "quỹ thoáng",
+   "start": "2026-12-21",
+   "deadline": "2027-01-10",
+   "budget": 240,
+   "direction": {
+    "name": "Ôn thi cuối kỳ",
+    "focus": "Ôn toàn bộ: khóa, SQL, JOIN, GROUP BY, chuẩn hoá, luyện đề",
+    "perWeek": 165
+   },
+   "goal": "Tự viết truy vấn cho đồ án môn học",
+   "student": {
+    "strengths": "",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "60"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r04",
+   "horizon": "ngắn hạn",
+   "note": "quỹ thoáng",
+   "start": "2026-12-21",
+   "deadline": "2027-01-17",
+   "budget": 180,
+   "direction": {
+    "name": "Luyện truy vấn nâng cao",
+    "focus": "JOIN nhiều bảng, truy vấn con, GROUP BY có HAVING",
+    "perWeek": 125
+   },
+   "goal": "Qua môn Cơ sở dữ liệu",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "examples",
+    "sessionLengthMin": "60"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf",
+    "Chapter5_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r05",
+   "horizon": "ngắn hạn",
+   "note": "quỹ chật, hướng gần hết quỹ",
+   "start": "2026-12-21",
+   "deadline": "2026-12-27",
+   "budget": 60,
+   "direction": {
+    "name": "Nền tảng SQL",
+    "focus": "SELECT, lọc, sắp xếp rồi JOIN và GROUP BY",
+    "perWeek": 55
+   },
+   "goal": "Đạt ≥ 8 điểm bài kiểm tra giữa kỳ",
+   "student": {
+    "strengths": "",
+    "weaknesses": "chuẩn hoá",
+    "learningStyle": "practice",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r06",
+   "horizon": "ngắn hạn",
+   "note": "quỹ chật, hướng gần hết quỹ",
+   "start": "2026-12-21",
+   "deadline": "2027-01-03",
+   "budget": 60,
+   "direction": {
+    "name": "Thiết kế CSDL",
+    "focus": "Khóa, mô hình ER rồi chuẩn hoá đến 3NF",
+    "perWeek": 55
+   },
+   "goal": "Làm được đề thi cuối kỳ năm trước",
+   "student": {
+    "strengths": "SELECT cơ bản",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r07",
+   "horizon": "ngắn hạn",
+   "note": "quỹ chật, hướng gần hết quỹ",
+   "start": "2026-12-21",
+   "deadline": "2027-01-10",
+   "budget": 60,
+   "direction": {
+    "name": "Ôn thi cuối kỳ",
+    "focus": "Ôn toàn bộ: khóa, SQL, JOIN, GROUP BY, chuẩn hoá, luyện đề",
+    "perWeek": 55
+   },
+   "goal": "Tự viết truy vấn cho đồ án môn học",
+   "student": {
+    "strengths": "SELECT cơ bản",
+    "weaknesses": "JOIN",
+    "learningStyle": "practice",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r08",
+   "horizon": "ngắn hạn",
+   "note": "quỹ chật, hướng gần hết quỹ",
+   "start": "2026-12-21",
+   "deadline": "2027-01-17",
+   "budget": 60,
+   "direction": {
+    "name": "Luyện truy vấn nâng cao",
+    "focus": "JOIN nhiều bảng, truy vấn con, GROUP BY có HAVING",
+    "perWeek": 55
+   },
+   "goal": "Qua môn Cơ sở dữ liệu",
+   "student": {
+    "strengths": "SELECT cơ bản",
+    "weaknesses": "chuẩn hoá",
+    "learningStyle": "read",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf",
+    "Chapter5_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r09",
+   "horizon": "ngắn hạn",
+   "note": "hạn chót giữa tuần",
+   "start": "2026-12-21",
+   "deadline": "2027-01-01",
+   "budget": 150,
+   "direction": {
+    "name": "Nền tảng SQL",
+    "focus": "SELECT, lọc, sắp xếp rồi JOIN và GROUP BY",
+    "perWeek": 120
+   },
+   "goal": "Đạt ≥ 8 điểm bài kiểm tra giữa kỳ",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r10",
+   "horizon": "ngắn hạn",
+   "note": "hạn chót giữa tuần",
+   "start": "2026-12-21",
+   "deadline": "2027-01-07",
+   "budget": 150,
+   "direction": {
+    "name": "Thiết kế CSDL",
+    "focus": "Khóa, mô hình ER rồi chuẩn hoá đến 3NF",
+    "perWeek": 120
+   },
+   "goal": "Làm được đề thi cuối kỳ năm trước",
+   "student": {
+    "strengths": "",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "practice",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r11",
+   "horizon": "ngắn hạn",
+   "note": "hạn chót giữa tuần",
+   "start": "2026-12-21",
+   "deadline": "2027-01-14",
+   "budget": 150,
+   "direction": {
+    "name": "Ôn thi cuối kỳ",
+    "focus": "Ôn toàn bộ: khóa, SQL, JOIN, GROUP BY, chuẩn hoá, luyện đề",
+    "perWeek": 120
+   },
+   "goal": "Tự viết truy vấn cho đồ án môn học",
+   "student": {
+    "strengths": "",
+    "weaknesses": "JOIN",
+    "learningStyle": "read",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r12",
+   "horizon": "ngắn hạn",
+   "note": "hạn chót giữa tuần",
+   "start": "2026-12-21",
+   "deadline": "2027-01-14",
+   "budget": 200,
+   "direction": {
+    "name": "Luyện truy vấn nâng cao",
+    "focus": "JOIN nhiều bảng, truy vấn con, GROUP BY có HAVING",
+    "perWeek": 160
+   },
+   "goal": "Qua môn Cơ sở dữ liệu",
+   "student": {
+    "strengths": "",
+    "weaknesses": "",
+    "learningStyle": "read",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf",
+    "Chapter5_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r13",
+   "horizon": "ngắn hạn",
+   "note": "quỹ lớn",
+   "start": "2026-12-21",
+   "deadline": "2026-12-27",
+   "budget": 600,
+   "direction": {
+    "name": "Nền tảng SQL",
+    "focus": "SELECT, lọc, sắp xếp rồi JOIN và GROUP BY",
+    "perWeek": 360
+   },
+   "goal": "Đạt ≥ 8 điểm bài kiểm tra giữa kỳ",
+   "student": {
+    "strengths": "",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "examples",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r14",
+   "horizon": "ngắn hạn",
+   "note": "quỹ lớn",
+   "start": "2026-12-21",
+   "deadline": "2027-01-10",
+   "budget": 400,
+   "direction": {
+    "name": "Thiết kế CSDL",
+    "focus": "Khóa, mô hình ER rồi chuẩn hoá đến 3NF",
+    "perWeek": 240
+   },
+   "goal": "Làm được đề thi cuối kỳ năm trước",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "chuẩn hoá",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r15",
+   "horizon": "ngắn hạn",
+   "note": "quỹ lớn",
+   "start": "2026-12-21",
+   "deadline": "2027-01-17",
+   "budget": 600,
+   "direction": {
+    "name": "Ôn thi cuối kỳ",
+    "focus": "Ôn toàn bộ: khóa, SQL, JOIN, GROUP BY, chuẩn hoá, luyện đề",
+    "perWeek": 360
+   },
+   "goal": "Tự viết truy vấn cho đồ án môn học",
+   "student": {
+    "strengths": "",
+    "weaknesses": "",
+    "learningStyle": "examples",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r16",
+   "horizon": "học kỳ",
+   "note": "quỹ thoáng",
+   "start": "2026-12-21",
+   "deadline": "2027-01-24",
+   "budget": 180,
+   "direction": {
+    "name": "Luyện truy vấn nâng cao",
+    "focus": "JOIN nhiều bảng, truy vấn con, GROUP BY có HAVING",
+    "perWeek": 125
+   },
+   "goal": "Qua môn Cơ sở dữ liệu",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "practice",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf",
+    "Chapter5_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r17",
+   "horizon": "học kỳ",
+   "note": "quỹ thoáng",
+   "start": "2026-12-21",
+   "deadline": "2027-02-14",
+   "budget": 180,
+   "direction": {
+    "name": "Nền tảng SQL",
+    "focus": "SELECT, lọc, sắp xếp rồi JOIN và GROUP BY",
+    "perWeek": 125
+   },
+   "goal": "Đạt ≥ 8 điểm bài kiểm tra giữa kỳ",
+   "student": {
+    "strengths": "",
+    "weaknesses": "chuẩn hoá",
+    "learningStyle": "read",
+    "sessionLengthMin": "60"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r18",
+   "horizon": "học kỳ",
+   "note": "quỹ thoáng",
+   "start": "2026-12-21",
+   "deadline": "2027-03-14",
+   "budget": 240,
+   "direction": {
+    "name": "Thiết kế CSDL",
+    "focus": "Khóa, mô hình ER rồi chuẩn hoá đến 3NF",
+    "perWeek": 165
+   },
+   "goal": "Làm được đề thi cuối kỳ năm trước",
+   "student": {
+    "strengths": "",
+    "weaknesses": "JOIN",
+    "learningStyle": "read",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r19",
+   "horizon": "học kỳ",
+   "note": "quỹ thoáng",
+   "start": "2026-12-21",
+   "deadline": "2027-04-11",
+   "budget": 180,
+   "direction": {
+    "name": "Ôn thi cuối kỳ",
+    "focus": "Ôn toàn bộ: khóa, SQL, JOIN, GROUP BY, chuẩn hoá, luyện đề",
+    "perWeek": 125
+   },
+   "goal": "Tự viết truy vấn cho đồ án môn học",
+   "student": {
+    "strengths": "",
+    "weaknesses": "JOIN",
+    "learningStyle": "practice",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r20",
+   "horizon": "học kỳ",
+   "note": "quỹ thoáng",
+   "start": "2026-12-21",
+   "deadline": "2027-05-09",
+   "budget": 300,
+   "direction": {
+    "name": "Luyện truy vấn nâng cao",
+    "focus": "JOIN nhiều bảng, truy vấn con, GROUP BY có HAVING",
+    "perWeek": 210
+   },
+   "goal": "Qua môn Cơ sở dữ liệu",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "chuẩn hoá",
+    "learningStyle": "practice",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf",
+    "Chapter5_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r21",
+   "horizon": "học kỳ",
+   "note": "quỹ chật, hướng gần hết quỹ",
+   "start": "2026-12-21",
+   "deadline": "2027-01-31",
+   "budget": 90,
+   "direction": {
+    "name": "Nền tảng SQL",
+    "focus": "SELECT, lọc, sắp xếp rồi JOIN và GROUP BY",
+    "perWeek": 85
+   },
+   "goal": "Đạt ≥ 8 điểm bài kiểm tra giữa kỳ",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "JOIN",
+    "learningStyle": "read",
+    "sessionLengthMin": "60"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r22",
+   "horizon": "học kỳ",
+   "note": "quỹ chật, hướng gần hết quỹ",
+   "start": "2026-12-21",
+   "deadline": "2027-02-28",
+   "budget": 90,
+   "direction": {
+    "name": "Thiết kế CSDL",
+    "focus": "Khóa, mô hình ER rồi chuẩn hoá đến 3NF",
+    "perWeek": 85
+   },
+   "goal": "Làm được đề thi cuối kỳ năm trước",
+   "student": {
+    "strengths": "",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "examples",
+    "sessionLengthMin": "60"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r23",
+   "horizon": "học kỳ",
+   "note": "quỹ chật, hướng gần hết quỹ",
+   "start": "2026-12-21",
+   "deadline": "2027-03-28",
+   "budget": 60,
+   "direction": {
+    "name": "Ôn thi cuối kỳ",
+    "focus": "Ôn toàn bộ: khóa, SQL, JOIN, GROUP BY, chuẩn hoá, luyện đề",
+    "perWeek": 55
+   },
+   "goal": "Tự viết truy vấn cho đồ án môn học",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "chuẩn hoá",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r24",
+   "horizon": "học kỳ",
+   "note": "quỹ chật, hướng gần hết quỹ",
+   "start": "2026-12-21",
+   "deadline": "2027-04-25",
+   "budget": 120,
+   "direction": {
+    "name": "Luyện truy vấn nâng cao",
+    "focus": "JOIN nhiều bảng, truy vấn con, GROUP BY có HAVING",
+    "perWeek": 110
+   },
+   "goal": "Qua môn Cơ sở dữ liệu",
+   "student": {
+    "strengths": "SELECT cơ bản",
+    "weaknesses": "JOIN",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf",
+    "Chapter5_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r25",
+   "horizon": "học kỳ",
+   "note": "quỹ chật, hướng gần hết quỹ",
+   "start": "2026-12-21",
+   "deadline": "2027-05-09",
+   "budget": 60,
+   "direction": {
+    "name": "Nền tảng SQL",
+    "focus": "SELECT, lọc, sắp xếp rồi JOIN và GROUP BY",
+    "perWeek": 55
+   },
+   "goal": "Đạt ≥ 8 điểm bài kiểm tra giữa kỳ",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "chuẩn hoá",
+    "learningStyle": "read",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r26",
+   "horizon": "học kỳ",
+   "note": "hạn chót giữa tuần",
+   "start": "2026-12-21",
+   "deadline": "2027-02-05",
+   "budget": 200,
+   "direction": {
+    "name": "Thiết kế CSDL",
+    "focus": "Khóa, mô hình ER rồi chuẩn hoá đến 3NF",
+    "perWeek": 160
+   },
+   "goal": "Làm được đề thi cuối kỳ năm trước",
+   "student": {
+    "strengths": "SELECT cơ bản",
+    "weaknesses": "JOIN",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r27",
+   "horizon": "học kỳ",
+   "note": "hạn chót giữa tuần",
+   "start": "2026-12-21",
+   "deadline": "2027-03-05",
+   "budget": 150,
+   "direction": {
+    "name": "Ôn thi cuối kỳ",
+    "focus": "Ôn toàn bộ: khóa, SQL, JOIN, GROUP BY, chuẩn hoá, luyện đề",
+    "perWeek": 120
+   },
+   "goal": "Tự viết truy vấn cho đồ án môn học",
+   "student": {
+    "strengths": "vẽ ER",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "30"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r28",
+   "horizon": "học kỳ",
+   "note": "hạn chót giữa tuần",
+   "start": "2026-12-21",
+   "deadline": "2027-04-01",
+   "budget": 150,
+   "direction": {
+    "name": "Luyện truy vấn nâng cao",
+    "focus": "JOIN nhiều bảng, truy vấn con, GROUP BY có HAVING",
+    "perWeek": 120
+   },
+   "goal": "Qua môn Cơ sở dữ liệu",
+   "student": {
+    "strengths": "",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "examples",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf",
+    "Chapter4_session1.pdf",
+    "Chapter5_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r29",
+   "horizon": "học kỳ",
+   "note": "hạn chót giữa tuần",
+   "start": "2026-12-21",
+   "deadline": "2027-04-30",
+   "budget": 200,
+   "direction": {
+    "name": "Nền tảng SQL",
+    "focus": "SELECT, lọc, sắp xếp rồi JOIN và GROUP BY",
+    "perWeek": 160
+   },
+   "goal": "Đạt ≥ 8 điểm bài kiểm tra giữa kỳ",
+   "student": {
+    "strengths": "",
+    "weaknesses": "GROUP BY",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  },
+  {
+   "id": "r30",
+   "horizon": "học kỳ",
+   "note": "hạn chót giữa tuần",
+   "start": "2026-12-21",
+   "deadline": "2027-03-18",
+   "budget": 200,
+   "direction": {
+    "name": "Thiết kế CSDL",
+    "focus": "Khóa, mô hình ER rồi chuẩn hoá đến 3NF",
+    "perWeek": 160
+   },
+   "goal": "Làm được đề thi cuối kỳ năm trước",
+   "student": {
+    "strengths": "",
+    "weaknesses": "chuẩn hoá",
+    "learningStyle": "mixed",
+    "sessionLengthMin": "45"
+   },
+   "documents": [
+    "Chapter1_Introduction.pdf",
+    "Chapter2_session1.pdf",
+    "Chapter3_session1.pdf"
+   ],
+   "prereq": {
+    "SQL cơ bản": [
+     "Khóa"
+    ],
+    "JOIN": [
+     "Khóa",
+     "SQL cơ bản"
+    ],
+    "GROUP BY": [
+     "SQL cơ bản"
+    ],
+    "Chuẩn hoá": [
+     "Khóa"
+    ]
+   }
+  }
+ ]
+}

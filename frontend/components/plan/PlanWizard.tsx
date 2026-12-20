@@ -8,7 +8,7 @@ import { clarifyingQuestions, goals, plan } from "@/lib/mock";
 type Step = "goal" | "questions" | "running" | "infeasible" | "done";
 type LogLine = { text: string; tone: "info" | "ok" | "fail" };
 
-// Kịch bản minh hoạ UC-06: soạn nháp → kiểm tra → sửa tối đa 2 lần.
+// Illustrative scenario UC-06: draft → check → revise at most 2 times.
 const NORMAL_RUN: LogLine[] = [
   { text: "Gửi hồ sơ đã xác nhận, mục tiêu, câu trả lời và danh sách tài liệu tới AI", tone: "info" },
   { text: "Nhận bản nháp 7 ngày", tone: "info" },

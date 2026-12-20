@@ -1,0 +1,49 @@
+{
+ "locked_at": "2026-11-18T14:45:13",
+ "task": "M1",
+ "note": "Khóa trước khi chạy bất kỳ phép đo nào trên 40 câu test. Chỉ được đổi bằng một mục ghi lý do trong KeHoach (Q của M1/M2).",
+ "retrieval": "hybrid (BM25 + BGE-M3, RRF k=60) top_n=20; B = + BGE-reranker-v2-m3; answer top_k=5, max_sources=2, min_rerank_score=0.01",
+ "answer_prompt_version": "answer-v2",
+ "llm": {
+  "qa": "claude-haiku-5-5 (thinking disabled, effort low)",
+  "feedback": "claude-sonnet-5-5"
+ },
+ "model_snapshots": {
+  "models--BAAI--bge-m3": [
+   "5617a9f61b028005a4858fdac845db406aefb181",
+   "9a0624b896d81da7492a910ffa53731274b6cf3d"
+  ],
+  "models--BAAI--bge-reranker-v2-m3": [
+   "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+  ]
+ },
+ "dev_selection": "20 câu dev d01–d20; ngưỡng min_rerank_score chọn ở L1 (docs/l1-dev-run-thinking-off.json); kiểm lại 18/11 bằng experiments/results/20261118-144457-1a494edb6e1f (chỉ dev)",
+ "golden": {
+  "dev": 20,
+  "test": 40,
+  "test_unanswerable": 8,
+  "labels": "nhãn tay (Claude đọc) + nhãn pooling Sonnet 5.5; CHƯA có người duyệt độc lập"
+ },
+ "sha256": {
+  "config/prod.yaml": "e5dda38bfa92f8f095cdbf90bab05c23d0940f8c141b5c38f7afbfb652b7ff33",
+  "experiments/configs/hybrid.yaml": "0e387d2bb3faf91c0ae4965b96702d883b1adaacb8acfd2424be43cf15f9a889",
+  "experiments/configs/hybrid_rerank.yaml": "96fbaf82cae0cf1bb0ef282a58e6d5792834893420ae7f84c7bf653e72db7c6f",
+  "experiments/configs/dense.yaml": "e75abc54448bb0c62a356bd7f7d967e7e1640288ca87cd79502acada2d1fd922",
+  "data/corpus/chunks-v1.jsonl": "8bc8416475fd36a31c6dc4b7216bb3257d2c91d93e8b57c294f4d1fdd7d557ed",
+  "experiments/golden/questions-final.jsonl": "063e818a49646a74d0675cbb1ea36355f95fdd6928dadb8f75d9325f16a38be8",
+  "experiments/golden/qrels-final.csv": "fe8cdbfd0cfad5d0fbb22cf304f5eee8b5a34c4e82288e0f19f87e146bb4f3ec",
+  "experiments/golden/split.json": "20b740cc1d68fdf75189b49ee925cf4c8ffb1a1ffd83e1b2eea7320d7b211756",
+  "ai-service/rag/answer.py": "1baa191f4a1761d018bf6733aa08db9028bd5c27ce78e2f03a72d896aa314577",
+  "ai-service/requirements.txt": "76b0492cabd757878cd8cbca5cf5ae19fd4dc402284107fc1918f400698617a2"
+ },
+ "sha256_tree": {
+  "ai-service/rag/*.py": "3745753702e593c54198fe3cb03bdc13dcc3341d25395c3773700e7f526dffcc",
+  "ai-service/llm/*.py": "293dcb657d955c7016bbdca3f6ca4cccc6cafa184885a0a27d269650d4ccf232"
+ },
+ "git": {
+  "head": "8f80c48a3744fd77cdd0dab576a9a56804313580",
+  "branch": "develop",
+  "uncommitted_files": 109,
+  "note": "working tree chưa commit; P6 cần chạy lại từ repo sạch"
+ }
+}

@@ -1,64 +1,134 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Put, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { CurrentUser } from '../auth/auth.guard';
+import { PlanGeneratorService } from '../plan/plan-generator.service';
+import { profileIssues } from '../profile/profile-checks';
+import { ProfileExtractService } from '../profile/profile-extract.service';
+import { ReportService } from '../report/report.service';
 import { DataService } from './data.service';
 
 @Controller()
 export class DataController {
-  constructor(private readonly data: DataService) {}
+  constructor(
+    private readonly data: DataService,
+    private readonly extractor: ProfileExtractService,
+    private readonly planGenerator: PlanGeneratorService,
+    private readonly reports: ReportService,
+  ) {}
 
   @Get('today')
-  today() {
-    return this.data.today();
+  today(@CurrentUser() uid: string, @Query('course') course?: string) {
+    return this.data.today(uid, course);
   }
 
   @Post('logs')
-  addLog(@Body() body: Record<string, unknown>) {
-    return this.data.addLog(body);
+  addLog(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.data.addLog(uid, body);
   }
 
   @Get('plan/current')
-  currentPlan() {
-    return this.data.currentPlan();
+  currentPlan(@CurrentUser() uid: string, @Query('course') course?: string) {
+    return this.data.currentPlan(uid, course);
+  }
+
+  // First (or a new) draft of this week's plan, written by Claude from the active roadmap and checked by the plan rules.
+  @Post('plan/generate')
+  @HttpCode(200)
+  generatePlan(@CurrentUser() uid: string, @Query('course') course?: string, @Query('week') week?: string) {
+    return this.planGenerator.generate(uid, course, week);
+  }
+
+  // Moves this week's open tasks into the student's free hours (no LLM); the result is a draft to confirm.
+  @Post('plan/reschedule')
+  @HttpCode(200)
+  reschedule(@CurrentUser() uid: string, @Query('course') course?: string) {
+    return this.data.reschedule(uid, course);
+  }
+
+  // Plans of the weeks after the current one (drafts and confirmed), for the multi-week calendar.
+  @Get('plan/weeks')
+  planWeeks(@CurrentUser() uid: string, @Query('course') course?: string) {
+    return this.data.planWeeks(uid, course);
   }
 
   @Post('plan/drafts')
-  newDraft() {
-    return this.data.newDraft();
+  newDraft(@CurrentUser() uid: string) {
+    return this.data.newDraft(uid);
   }
 
   @Post('plan/:id/confirm')
   @HttpCode(200)
-  confirm(@Param('id', ParseIntPipe) id: number) {
-    return this.data.confirmPlan(id);
+  confirm(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number) {
+    return this.data.confirmPlan(uid, id);
   }
 
   @Put('tasks/:id')
-  updateTask(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>) {
-    return this.data.updateTask(id, body);
+  updateTask(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>) {
+    return this.data.updateTask(uid, id, body);
+  }
+
+  // Courses: built-in ones plus the ones this student added. Goals, documents and reports take ?course=<id> (default: csdl).
+  @Get('courses')
+  courses(@CurrentUser() uid: string) {
+    return this.data.courses(uid);
+  }
+
+  @Post('courses')
+  addCourse(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.data.addCourse(uid, body);
   }
 
   @Get('goals')
-  goals() {
-    return this.data.goals();
+  goals(@CurrentUser() uid: string, @Query('course') course?: string) {
+    return this.data.goals(uid, course);
+  }
+
+  // The student's goal from the survey ("Mục tiêu học kỳ"), offered as a ready-made goal for a course that has none yet.
+  @Get('goals/suggestion')
+  goalSuggestion(@CurrentUser() uid: string, @Query('course') course?: string) {
+    return this.data.goalSuggestion(uid, course);
+  }
+
+  @Put('goals/:id')
+  updateGoal(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>) {
+    return this.data.updateGoal(uid, id, body);
+  }
+
+  @Delete('goals/:id')
+  deleteGoal(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number) {
+    return this.data.deleteGoal(uid, id);
   }
 
   @Post('goals')
-  addGoal(@Body() body: Record<string, unknown>) {
-    return this.data.addGoal(body);
+  addGoal(@CurrentUser() uid: string, @Body() body: Record<string, unknown>, @Query('course') course?: string) {
+    return this.data.addGoal(uid, body, course);
   }
 
   @Get('documents')
-  documents() {
-    return this.data.documents();
+  documents(@CurrentUser() uid: string, @Query('course') course?: string) {
+    return this.data.documents(uid, course);
+  }
+
+  // Study Corner: page images of a PDF the student owns (rendered by ai-service).
+  @Get('documents/:id/pages')
+  documentPages(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number) {
+    return this.data.documentPages(uid, id);
+  }
+
+  @Get('documents/:id/page/:n')
+  async documentPage(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number, @Param('n', ParseIntPipe) n: number, @Query('width') width: string | undefined, @Res() res: Response) {
+    const png = await this.data.documentPage(uid, id, n, Number(width) || 1100);
+    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600' }).send(png);
   }
 
   @Post('documents')
-  addDocument(@Body() body: Record<string, unknown>) {
-    return this.data.addDocument(body);
+  addDocument(@CurrentUser() uid: string, @Body() body: Record<string, unknown>, @Query('course') course?: string) {
+    return this.data.addDocument(uid, body, course);
   }
 
   @Delete('documents/:id')
-  deleteDocument(@Param('id', ParseIntPipe) id: number) {
-    return this.data.deleteDocument(id);
+  deleteDocument(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number) {
+    return this.data.deleteDocument(uid, id);
   }
 
   @Get('reports')
@@ -67,29 +137,51 @@ export class DataController {
   }
 
   @Get('reports/:start')
-  report(@Param('start') start: string) {
-    return this.data.report(start);
+  report(@CurrentUser() uid: string, @Param('start') start: string, @Query('course') course?: string) {
+    return this.reports.read(uid, start, course);
   }
 
   @Post('reports/:start/generate')
   @HttpCode(200)
-  generate(@Param('start') start: string) {
-    return this.data.report(start, true);
+  generate(@CurrentUser() uid: string, @Param('start') start: string, @Query('course') course?: string) {
+    return this.reports.generate(uid, start, course);
   }
 
   @Post('suggestions/:id/decision')
   @HttpCode(200)
-  decide(@Param('id', ParseIntPipe) id: number, @Body() body: { decision?: unknown }) {
-    return this.data.decideSuggestion(id, body?.decision);
+  decide(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number, @Body() body: { decision?: unknown }) {
+    return this.data.decideSuggestion(uid, id, body?.decision);
   }
 
   @Get('profile')
-  profile() {
-    return this.data.profile();
+  profile(@CurrentUser() uid: string) {
+    return this.data.profile(uid);
+  }
+
+  // Survey step 1: the narrative goes to Claude, which returns the 12 fields. Nothing is saved until the user confirms (POST /profile).
+  @Post('profile/extract')
+  @HttpCode(200)
+  extractProfile(@CurrentUser() uid: string, @Body() body: { text?: unknown }) {
+    return this.extractor.extract(uid, body?.text);
+  }
+
+  // ONB-02, ONB-06: type/range errors and contradictions of the values on screen (nothing is saved).
+  @Post('profile/check')
+  @HttpCode(200)
+  checkProfile(@Body() body: { fields?: unknown }) {
+    const fields = Array.isArray(body?.fields) ? (body.fields as { key?: unknown; value?: unknown }[]) : [];
+    const values = Object.fromEntries(fields.filter((f) => typeof f?.key === 'string').map((f) => [f.key as string, typeof f.value === 'string' ? f.value : null]));
+    return { issues: profileIssues(values) };
+  }
+
+  // The 4 "Get started" steps, computed from the database so the screens do not rely on what the browser remembers.
+  @Get('setup')
+  setup(@CurrentUser() uid: string) {
+    return this.data.setup(uid);
   }
 
   @Post('profile')
-  saveProfile(@Body() body: Record<string, unknown>) {
-    return this.data.saveProfile(body);
+  saveProfile(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.data.saveProfile(uid, body);
   }
 }

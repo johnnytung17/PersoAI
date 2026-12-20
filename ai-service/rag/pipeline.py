@@ -1,10 +1,10 @@
-"""Đường truy hồi duy nhất cho app (/qa) và thí nghiệm A/B (SDD: "một đường mã truy hồi").
+"""The single retrieval path for the app (/qa) and the A/B experiments (SDD: "one retrieval code path").
 
-Các bước:
-  1. Lọc theo chủ sở hữu + môn trước khi xếp hạng (RAG-01).
-  2. Vòng 1 lấy Top-N theo mode: bm25 | dense (BGE-M3) | hybrid (gộp hai nhánh bằng RRF).
-  3. Re-rank Top-N → Top-K khi bật (RAG-02).
-  4. Tài liệu môn đứng trước bài làm riêng (RAG-05); thiếu bằng chứng thì từ chối (RAG-04).
+Steps:
+  1. Filter by owner + course before ranking (RAG-01).
+  2. Stage 1 takes the Top-N by mode: bm25 | dense (BGE-M3) | hybrid (fuse the two branches with RRF).
+  3. Re-rank Top-N → Top-K when enabled (RAG-02).
+  4. Course documents come before the user's own work (RAG-05); refuse when evidence is lacking (RAG-04).
 """
 
 from __future__ import annotations
@@ -17,20 +17,20 @@ from .bm25 import BM25Index
 from .config import RagConfig
 from .corpus import Chunk, corpus_hash, load_corpus
 from .dense import DenseEncoder, VectorIndex, load_or_encode
-from .rerank import coverage, rerank
+from .rerank import BgeReranker, coverage, get_bge, rerank
 from .text import content_tokens
 
 REFUSAL = "Không đủ bằng chứng trong tài liệu để trả lời câu này. Bạn thử hỏi cụ thể hơn về nội dung môn học."
 
-Ranked = List[Tuple[int, float]]  # (chỉ số đoạn, điểm)
+Ranked = List[Tuple[int, float]]  # (chunk index, score)
 
 
 @dataclass
 class Retrieval:
     tokens: List[str]
-    candidates: Ranked  # Top-N vòng 1
-    ranked: Ranked  # toàn bộ Top-N theo thứ tự cuối (sau re-rank nếu bật) — dùng cho MRR@10, Recall@20
-    final: Ranked  # K đầu của ranked, đưa vào ngữ cảnh trả lời
+    candidates: Ranked  # Top-N of stage 1
+    ranked: Ranked  # the whole Top-N in final order (after re-rank if enabled) — used for MRR@10, Recall@20
+    final: Ranked  # first K of ranked, passed into the answer context
     ms: Dict[str, float]
 
 
@@ -43,17 +43,31 @@ class RagPipeline:
     def __init__(self, cfg: RagConfig, chunks: Optional[List[Chunk]] = None, encoder: Optional[DenseEncoder] = None):
         self.cfg = cfg
         self.chunks = chunks if chunks is not None else load_corpus(cfg.path(cfg.corpus))
-        self.corpus_hash = corpus_hash(self.chunks)
-        self.bm25 = BM25Index(self.chunks)
         self.encoder: Optional[DenseEncoder] = None
         self.index: Optional[VectorIndex] = None
+        self.bge: Optional[BgeReranker] = None
+        rr = cfg.rerank
+        if rr.enabled and rr.method == "bge":
+            self.bge = get_bge(rr.model, rr.device, rr.fp16, rr.max_length, rr.batch_size, cfg.path(cfg.dense.cache_dir))
         if cfg.retrieval.mode in ("dense", "hybrid"):
             self.encoder = encoder or make_encoder(cfg)
-            slug = cfg.dense.model.replace("/", "__")
-            cache = cfg.path("data/corpus/.cache") / f"{slug}_{self.corpus_hash}.npy"
+        self._build_indexes()
+
+    def _build_indexes(self) -> None:
+        self.corpus_hash = corpus_hash(self.chunks)
+        self.bm25 = BM25Index(self.chunks)
+        if self.encoder is not None:
+            slug = self.cfg.dense.model.replace("/", "__")
+            cache = self.cfg.path("data/corpus/.cache") / f"{slug}_{self.corpus_hash}.npy"
             self.index = VectorIndex(load_or_encode(self.encoder, [c.text for c in self.chunks], cache))
 
-    # ------------------------------------------------------------ vòng 1
+    def reload(self, chunks: List[Chunk]) -> None:
+        """Replace the whole chunk store and rebuild BM25 + vectors (after ingesting or deleting a document).
+        Embeddings are cached by store hash, so every store change re-encodes the whole store; acceptable for a small store."""
+        self.chunks = chunks
+        self._build_indexes()
+
+    # ------------------------------------------------------------ stage 1
     def _bm25(self, q: List[str], ids: List[int]) -> Ranked:
         s = [(i, self.bm25.score(q, i)) for i in ids]
         return sorted((x for x in s if x[1] > 0), key=lambda x: (-x[1], self.chunks[x[0]].id))
@@ -88,7 +102,7 @@ class RagPipeline:
         candidates = self._first_stage(question, q, ids) if ids else []
         t1 = time.perf_counter()
         if self.cfg.rerank.enabled and candidates:
-            scores = rerank(self.cfg.rerank.method, q, [self.chunks[i] for i, _ in candidates], [s for _, s in candidates])
+            scores = rerank(self.cfg.rerank.method, q, [self.chunks[i] for i, _ in candidates], [s for _, s in candidates], question=question, bge=self.bge)
             ranked = sorted(zip((i for i, _ in candidates), scores), key=lambda x: (-x[1], self.chunks[x[0]].id))
         else:
             ranked = list(candidates)
@@ -96,9 +110,13 @@ class RagPipeline:
         return Retrieval(q, candidates, ranked, ranked[: self.cfg.answer.top_k], {"first_stage": (t1 - t0) * 1000, "rerank": (t2 - t1) * 1000})
 
     def usable(self, r: Retrieval) -> Ranked:
-        """Đoạn đủ bằng chứng để trả lời: tài liệu môn (RAG-05) và phủ ≥ ngưỡng từ khoá câu hỏi."""
+        """Chunks with enough evidence to answer: course documents (RAG-05) and a sufficient score.
+        bge re-rank: reranker score ≥ min_rerank_score. Heuristic or no re-rank: keyword coverage ≥ min_coverage."""
         evidence = sorted(r.final, key=lambda x: self.chunks[x[0]].kind != "course")
-        return [x for x in evidence if self.chunks[x[0]].kind == "course" and coverage(r.tokens, self.chunks[x[0]]) >= self.cfg.answer.min_coverage]
+        a = self.cfg.answer
+        if self.bge is not None:
+            return [x for x in evidence if self.chunks[x[0]].kind == "course" and x[1] >= a.min_rerank_score]
+        return [x for x in evidence if self.chunks[x[0]].kind == "course" and coverage(r.tokens, self.chunks[x[0]]) >= a.min_coverage]
 
     def public(self, item: Tuple[int, float]) -> Dict:
         c = self.chunks[item[0]]

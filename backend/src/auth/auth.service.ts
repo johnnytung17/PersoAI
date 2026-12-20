@@ -1,0 +1,115 @@
+import { BadRequestException, ConflictException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { compare, hash } from 'bcryptjs';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
+import { DbService } from '../db/db.service';
+import { parseAvatar } from './avatar';
+
+export const SESSION_COOKIE = 'persoai_session';
+/** Session expires after 8 hours of inactivity (NFR-08); each valid request extends it by 8 more hours. */
+export const SESSION_MS = 8 * 60 * 60 * 1000;
+const BCRYPT_COST = 12;
+// Dummy hash to compare against when the email does not exist, avoiding leaking which emails are registered via response time.
+const DUMMY_HASH = '$2b$12$jXKtLlrw7RF//jSC1KcTY.eNoANM/d7zOBGqZcZXNcTefHYscgs1K';
+
+export type Role = 'student' | 'mentor';
+export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null };
+type UserRow = { id: string; email: string; password_hash: string; display_name: string; class_name: string | null; role: Role; avatar: string | null };
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger('AuthService');
+  private readonly secret: Buffer;
+
+  constructor(private readonly db: DbService) {
+    // The session signing key lives only in an environment variable (NFR-07). If missing, a random one is generated: all sessions become invalid on restart.
+    const fromEnv = process.env.AUTH_SECRET;
+    if (fromEnv && fromEnv.length >= 16) {
+      this.secret = Buffer.from(fromEnv, 'utf8');
+    } else {
+      this.secret = randomBytes(32);
+      this.logger.warn('Chưa đặt AUTH_SECRET (≥ 16 ký tự): dùng khoá ngẫu nhiên, phiên sẽ mất khi khởi động lại backend.');
+    }
+  }
+
+  /* ---------- Session: HMAC-SHA256 signed cookie, in the form base64url(payload).signature ---------- */
+
+  private sign(payload: string): string {
+    return createHmac('sha256', this.secret).update(payload).digest('base64url');
+  }
+
+  issueToken(userId: string, now = Date.now()): string {
+    const payload = Buffer.from(JSON.stringify({ u: userId, exp: now + SESSION_MS }), 'utf8').toString('base64url');
+    return `${payload}.${this.sign(payload)}`;
+  }
+
+  /** Returns owner_id if the token has a valid signature and has not expired, otherwise null. */
+  verifyToken(token: string | undefined, now = Date.now()): string | null {
+    if (!token) return null;
+    const [payload, sig, extra] = token.split('.');
+    if (!payload || !sig || extra !== undefined) return null;
+    const expected = Buffer.from(this.sign(payload));
+    const given = Buffer.from(sig);
+    if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+    try {
+      const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { u?: unknown; exp?: unknown };
+      if (typeof data.u !== 'string' || typeof data.exp !== 'number' || data.exp <= now) return null;
+      return data.u;
+    } catch {
+      return null;
+    }
+  }
+
+  /* ---------- Accounts ---------- */
+
+  private toUser(row: UserRow, hasProfile: boolean): AuthUser {
+    return { id: row.id, email: row.email, displayName: row.display_name, className: row.class_name, hasProfile, role: row.role ?? 'student', avatar: row.avatar ?? null };
+  }
+
+  private async hasProfile(userId: string): Promise<boolean> {
+    const rows = await this.db.query('SELECT 1 FROM profile_version WHERE user_id = $1 LIMIT 1', [userId]);
+    return rows.length > 0;
+  }
+
+  async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown }): Promise<AuthUser> {
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const displayName = typeof body.displayName === 'string' && body.displayName.trim() ? body.displayName.trim().slice(0, 60) : email.split('@')[0];
+    if (!EMAIL_RE.test(email) || email.length > 120) throw new BadRequestException('Email không hợp lệ.');
+    // bcrypt only uses the first 72 bytes of the password, so longer ones are rejected to avoid silently truncated passwords.
+    if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) throw new BadRequestException('Mật khẩu cần từ 8 đến 72 ký tự.');
+    if (body.consent !== true) throw new BadRequestException('Bạn cần đồng ý với điều khoản dữ liệu để tạo tài khoản.');
+    // A mentor account can only read students who accept its request (MentorService), so self-registration as mentor is safe.
+    const role: Role = body.role === 'mentor' ? 'mentor' : 'student';
+    const passwordHash = await hash(password, BCRYPT_COST);
+    const id = `u-${randomUUID().slice(0, 8)}`;
+    const rows = await this.db.query<UserRow>(
+      `INSERT INTO app_user (id, email, password_hash, display_name, consent_at, role) VALUES ($1, $2, $3, $4, now(), $5)
+       ON CONFLICT (email) DO NOTHING RETURNING *`,
+      [id, email, passwordHash, displayName, role],
+    );
+    if (!rows.length) throw new ConflictException('Email này đã được đăng ký.');
+    return this.toUser(rows[0], false);
+  }
+
+  async login(body: { email?: unknown; password?: unknown }): Promise<AuthUser> {
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const [row] = await this.db.query<UserRow>('SELECT * FROM app_user WHERE email = $1', [email]);
+    const ok = await compare(password, row?.password_hash ?? DUMMY_HASH).catch(() => false);
+    if (!row || !ok) throw new UnauthorizedException('Email hoặc mật khẩu không đúng.');
+    return this.toUser(row, await this.hasProfile(row.id));
+  }
+
+  async me(userId: string): Promise<AuthUser | null> {
+    const [row] = await this.db.query<UserRow>('SELECT * FROM app_user WHERE id = $1', [userId]);
+    return row ? this.toUser(row, await this.hasProfile(userId)) : null;
+  }
+
+  async setAvatar(userId: string, value: unknown): Promise<AuthUser | null> {
+    const avatar = parseAvatar(value);
+    const [row] = await this.db.query<UserRow>('UPDATE app_user SET avatar = $2 WHERE id = $1 RETURNING *', [userId, avatar]);
+    return row ? this.toUser(row, await this.hasProfile(userId)) : null;
+  }
+}

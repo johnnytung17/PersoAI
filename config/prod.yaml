@@ -1,26 +1,27 @@
-# Cấu hình app đang chạy (ai-service đọc file này khi khởi động).
-# Phải trùng hành vi với biến thể A/B experiments/configs/hybrid_rerank.yaml — run_ab.py kiểm tra điều này.
+# Config of the running app (ai-service reads this file at startup).
+# Must behave the same as A/B variant experiments/configs/hybrid_rerank.yaml — run_ab.py checks this.
 name: hybrid_rerank
-corpus: data/corpus/csdl.jsonl
+corpus: data/corpus/chunks-v1.jsonl
 
 retrieval:
-  mode: hybrid        # BM25 + dense BGE-M3, gộp bằng Reciprocal Rank Fusion
-  top_n: 20           # số ứng viên vòng 1
+  mode: hybrid        # BM25 + dense BGE-M3, fused with Reciprocal Rank Fusion
+  top_n: 20           # number of first-stage candidates
   rrf_k: 60
 
 dense:
   model: BAAI/bge-m3
-  device: auto        # cuda nếu có GPU, ngược lại cpu
+  device: auto        # cuda if a GPU is available, otherwise cpu
   fp16: true
-  max_length: 512
+  max_length: 640
   batch_size: 8
-  cache_dir: data/models   # nơi tải mô hình (đã bỏ qua trong .gitignore)
+  cache_dir: data/models   # where models are downloaded (ignored in .gitignore)
 
 rerank:
   enabled: true
-  method: heuristic   # tạm thời; thay bằng BGE-reranker-v2-m3 sau
+  method: bge         # BGE-reranker-v2-m3 (cross-encoder), fp16 on GPU
 
 answer:
-  top_k: 5            # số đoạn đưa vào ngữ cảnh trả lời
-  min_coverage: 0.5   # dưới ngưỡng thì từ chối (RAG-04)
+  top_k: 5            # number of chunks passed into the answer context
+  min_coverage: 0.5   # below this threshold, refuse to answer (RAG-04)
+  min_rerank_score: 0.01  # xác suất tối thiểu của BGE-reranker để coi là có bằng chứng; chọn trên 20 câu dev: ngoài tài liệu ≤ 0.0012, có đáp án ≥ 0.062
   max_sources: 2

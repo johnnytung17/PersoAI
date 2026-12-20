@@ -1,8 +1,10 @@
 "use client";
 
-// Trạng thái tài khoản mẫu khi chưa có đăng nhập thật: Tùng (đang học) và Lan (người mới, persona SRS 4.1).
-// Lưu tạm ở localStorage; khi có backend auth thì thay bằng dữ liệu từ PostgreSQL.
+// Real login session (httpOnly cookie issued by NestJS) + setup state of the new user.
+// "tung" = the in-progress account (full data in PostgreSQL); every other account (Lan, a newly registered user) follows the new-user flow (persona SRS 4.1).
+// Progress of the 4 "Get started" steps is still stored in localStorage, separately per user id.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { api, authApi, UNAUTHORIZED_EVENT, type AuthUser, type Role } from "./api";
 
 export type AccountId = "tung" | "lan";
 export type SetupStep = "survey" | "course" | "roadmap" | "plan";
@@ -12,100 +14,164 @@ export const setupSteps: { key: SetupStep; label: string; hint: string; href: st
   { key: "survey", label: "Khảo sát hồ sơ học tập", hint: "Kể về thói quen, giờ bận, điểm mạnh/yếu; xác nhận 12 trường", href: "/khao-sat" },
   { key: "course", label: "Thêm môn học và tài liệu", hint: "Mục tiêu, hạn chót và ít nhất một tài liệu đã lập chỉ mục", href: "/mon-hoc" },
   { key: "roadmap", label: "Chọn hướng học và xác nhận lộ trình", hint: "Chọn 1 trong 2–3 hướng, lộ trình qua kiểm tra R1–R6", href: "/lo-trinh" },
-  { key: "plan", label: "Xác nhận kế hoạch tuần", hint: "Nhiệm vụ theo ngày cho tuần kế tiếp, qua kiểm tra V1–V10", href: "/ke-hoach" },
+  { key: "plan", label: "Xác nhận kế hoạch tuần", hint: "Nhiệm vụ theo ngày cho tuần kế tiếp, được kiểm tra tự động trước khi xác nhận", href: "/ke-hoach" },
 ];
 
-export const accounts: Record<AccountId, { name: string; className: string; initials: string; email: string }> = {
-  tung: { name: "Tùng", className: "IT250", initials: "T", email: "tung@persoai.demo" },
-  lan: { name: "Lan", className: "Năm 2", initials: "L", email: "lan@persoai.demo" },
+/** Sample accounts in seed.sql (password demo1234), used for the prefill buttons on the login page. */
+export const demoAccounts: Record<AccountId, { label: string; email: string }> = {
+  tung: { label: "Đang học · Tùng", email: "tung@persoai.demo" },
+  lan: { label: "Người mới · Lan", email: "lan@persoai.demo" },
 };
+export const DEMO_PASSWORD = "demo1234";
 
-const DONE: Setup = { survey: true, course: true, roadmap: true, plan: true };
+export type Profile = { name: string; className: string; initials: string; email: string; avatar: string | null };
+
 const EMPTY: Setup = { survey: false, course: false, roadmap: false, plan: false };
-const KEY = "persoai.demo";
+const setupKey = (id: string) => `persoai.setup.${id}`;
 
-type State = { account: AccountId; setup: Setup };
-type Ctx = State & {
+/** loading: asking /auth/me · in: valid session · out: not logged in or expired (AUTH-02). */
+export type SessionState = "loading" | "in" | "out";
+
+const GUEST: Profile = { name: "", className: "", initials: "?", email: "", avatar: null };
+
+type Ctx = {
+  session: SessionState;
+  /** Kept for compatibility with older screens: wait until the session is known before rendering content. */
   ready: boolean;
-  user: (typeof accounts)[AccountId];
-  /** Lan đã xong thiết lập nhưng chưa học buổi nào. */
+  account: AccountId;
+  /** student (default) or mentor; a mentor only sees /mentor and the account pages. */
+  role: Role;
+  setup: Setup;
+  user: Profile;
+  /** The user has finished setup but has not studied any session yet. */
   firstWeek: boolean;
   setupDone: boolean;
   nextStep: (typeof setupSteps)[number] | null;
-  login: (account: AccountId, fresh?: boolean) => State;
-  logout: () => void;
+  /** Receives the user from the backend after a successful login/registration; returns the setup state to choose the destination page. */
+  signedIn: (u: AuthUser) => { setup: Setup };
+  logout: () => Promise<void>;
+  /** Saves the avatar (null = first letter of the name); returns the error message, or null when saved. */
+  changeAvatar: (avatar: string | null) => Promise<string | null>;
   complete: (step: SetupStep) => void;
 };
 
 const DemoCtx = createContext<Ctx | null>(null);
 
-function read(): State | null {
+// Fallback only: the real state comes from GET /api/setup (computed from the database) as soon as the user is known.
+function readSetup(id: string): Setup {
   try {
-    const raw = window.localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as State) : null;
+    const raw = window.localStorage.getItem(setupKey(id));
+    return raw ? { ...EMPTY, ...(JSON.parse(raw) as Partial<Setup>) } : EMPTY;
   } catch {
-    return null;
+    return EMPTY;
   }
 }
 
-function write(s: State | null) {
+function writeSetup(id: string, s: Setup) {
   try {
-    if (s) window.localStorage.setItem(KEY, JSON.stringify(s));
-    else window.localStorage.removeItem(KEY);
+    window.localStorage.setItem(setupKey(id), JSON.stringify(s));
   } catch {
-    /* trình duyệt chặn lưu trữ: vẫn chạy với trạng thái trong bộ nhớ */
+    /* browser blocks storage: still runs with in-memory state */
   }
+}
+
+function toProfile(u: AuthUser): Profile {
+  return { name: u.displayName, className: u.className ?? "", initials: (u.displayName.trim()[0] ?? "?").toUpperCase(), email: u.email, avatar: u.avatar ?? null };
 }
 
 export function DemoProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<State>({ account: "tung", setup: DONE });
-  const [ready, setReady] = useState(false);
+  const [session, setSession] = useState<SessionState>("loading");
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [setup, setSetup] = useState<Setup>(EMPTY);
+  // Screens wait for the server's answer so a step never flashes as done/undone from stale browser data.
+  const [setupLoaded, setSetupLoaded] = useState(false);
 
-  useEffect(() => {
-    const saved = read();
-    if (saved) setState(saved);
-    setReady(true);
-  }, []);
-
-  const login = useCallback((account: AccountId, fresh = false) => {
-    const prev = read();
-    const next: State = {
-      account,
-      setup: account === "tung" ? DONE : !fresh && prev?.account === "lan" ? prev.setup : EMPTY,
-    };
-    setState(next);
-    write(next);
-    return next;
-  }, []);
-
-  const logout = useCallback(() => {
-    write(null);
-    setState({ account: "tung", setup: DONE });
-  }, []);
-
-  const complete = useCallback((step: SetupStep) => {
-    setState((s) => {
-      if (s.setup[step]) return s;
-      const next = { ...s, setup: { ...s.setup, [step]: true } };
-      write(next);
-      return next;
+  const signedIn = useCallback((u: AuthUser) => {
+    const s: Setup = { ...readSetup(u.id), survey: u.hasProfile };
+    setAuthUser(u);
+    setSetup(s);
+    setSetupLoaded(false);
+    setSession("in");
+    void api<Setup>("/setup").then((server) => {
+      if (server) setSetup(server);
+      setSetupLoaded(true);
     });
+    return { setup: s };
   }, []);
+
+  const signedOut = useCallback(() => {
+    setAuthUser(null);
+    setSetup(EMPTY);
+    setSetupLoaded(true);
+    setSession("out");
+  }, []);
+
+  // Restore the session when the page is opened/reloaded: if the cookie is still valid go straight in, otherwise go to /dang-nhap.
+  useEffect(() => {
+    let alive = true;
+    authApi.me().then((r) => {
+      if (!alive) return;
+      if (r.user) signedIn(r.user);
+      else signedOut();
+    });
+    return () => {
+      alive = false;
+    };
+  }, [signedIn, signedOut]);
+
+  // Any API returning 401 (session expired after 8 hours of inactivity, NFR-08) sends the user to login.
+  useEffect(() => {
+    window.addEventListener(UNAUTHORIZED_EVENT, signedOut);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, signedOut);
+  }, [signedOut]);
+
+  const logout = useCallback(async () => {
+    // Clear the state first so the UI goes to /dang-nhap right away, then ask the backend to clear the cookie.
+    signedOut();
+    await authApi.logout();
+  }, [signedOut]);
+
+  const changeAvatar = useCallback(async (avatar: string | null) => {
+    const r = await authApi.setAvatar(avatar);
+    const saved = r.user;
+    if (!saved) return r.error ?? "Không lưu được ảnh đại diện.";
+    // Only the avatar changes; ignore the answer if another account signed in meanwhile.
+    setAuthUser((u) => (u?.id === saved.id ? { ...u, avatar: saved.avatar } : u));
+    return null;
+  }, []);
+
+  const complete = useCallback(
+    (step: SetupStep) => {
+      if (!authUser) return;
+      setSetup((s) => {
+        if (s[step]) return s;
+        const next: Setup = { ...s, [step]: true };
+        writeSetup(authUser.id, next);
+        return next;
+      });
+    },
+    [authUser],
+  );
 
   const value = useMemo<Ctx>(() => {
-    const nextStep = setupSteps.find((s) => !state.setup[s.key]) ?? null;
+    const nextStep = setupSteps.find((s) => !setup[s.key]) ?? null;
+    const account: AccountId = authUser?.id === "u-tung" ? "tung" : "lan";
     return {
-      ...state,
-      ready,
-      user: accounts[state.account],
+      session,
+      ready: session !== "loading" && (session === "out" || setupLoaded),
+      account,
+      role: authUser?.role ?? "student",
+      setup,
+      user: authUser ? toProfile(authUser) : GUEST,
       setupDone: nextStep === null,
-      firstWeek: state.account === "lan" && nextStep === null,
+      firstWeek: account === "lan" && nextStep === null,
       nextStep,
-      login,
+      signedIn,
       logout,
+      changeAvatar,
       complete,
     };
-  }, [state, ready, login, logout, complete]);
+  }, [session, authUser, setup, setupLoaded, signedIn, logout, changeAvatar, complete]);
 
   return <DemoCtx.Provider value={value}>{children}</DemoCtx.Provider>;
 }

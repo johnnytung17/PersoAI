@@ -1,0 +1,150 @@
+import { BadGatewayException, BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { addDays, appNow, ddmm, isIsoDate, today, weekStartOf, WEEKDAY } from '../common/dates';
+import { DataService } from '../data/data.service';
+import { DbService } from '../db/db.service';
+import { LlmClient } from '../llm/llm-client.service';
+import { draftWeek } from './plan-draft';
+import { PlanValidatorService } from './plan-validator.service';
+import { InsightsService } from '../insights/insights.service';
+import { ScheduleService } from '../schedule/schedule.service';
+import { freeRanges, placeTasks, subtract, toMin, toTime, totalMinutes } from '../schedule/slots';
+
+
+
+@Injectable()
+export class PlanGeneratorService {
+  private readonly logger = new Logger('PlanGenerator');
+
+  constructor(
+    private readonly db: DbService,
+    private readonly data: DataService,
+    private readonly llm: LlmClient,
+    private readonly validator: PlanValidatorService,
+    private readonly schedule: ScheduleService,
+    private readonly insights: InsightsService,
+  ) {}
+
+  /** Creates the first (or a new) draft of this week's plan from the active roadmap. Nothing is applied until the student confirms. */
+  async generate(userId: string, courseId?: string, week?: string, useValidator?: boolean) {
+    const course = await this.data.resolveCourse(userId, courseId);
+    const now = today();
+    const thisWeek = weekStartOf(now);
+    // `week` (a Monday, YYYY-MM-DD) asks for a later week of the roadmap; without it the current week is planned.
+    if (week && (!isIsoDate(week) || weekStartOf(week) !== week || week < thisWeek)) throw new BadRequestException('Tuần không hợp lệ: cần là ngày Thứ Hai của tuần hiện tại hoặc tuần sau.');
+    let weekStart = week ?? thisWeek;
+
+    const [goal] = await this.db.query<{ id: number; output: string; deadline: string }>(
+      `SELECT id, output, deadline FROM goal WHERE user_id = $1 AND course_id = $2 AND status = 'active' ORDER BY deadline, id LIMIT 1`,
+      [userId, course],
+    );
+    if (!goal) throw new BadRequestException('Hãy thêm mục tiêu cho môn này trước.');
+    const [roadmap] = await this.db.query<{ id: number; version: number }>(`SELECT id, version FROM roadmap WHERE goal_id = $1 AND status = 'active'`, [goal.id]);
+    if (!roadmap) throw new BadRequestException('Hãy chọn hướng học và xác nhận lộ trình trước.');
+    const findMilestone = (ws: string) =>
+      this.db.query<{ week_index: number; target_minutes: number; output: string; verify_method: string | null; topic: string | null }>(
+        `SELECT week_index, target_minutes, output, verify_method, topic FROM milestone WHERE roadmap_id = $1 AND week_start = $2`,
+        [roadmap.id, ws],
+      );
+    let [ms] = await findMilestone(weekStart);
+    // A roadmap made on a weekend starts next Monday (roadmapStartOf), so with no week asked for, plan that first week.
+    if (!ms && !week) {
+      const next = addDays(thisWeek, 7);
+      [ms] = await findMilestone(next);
+      if (ms) weekStart = next;
+    }
+    if (!ms) throw new BadRequestException('Lộ trình không có cột mốc cho tuần này.');
+    const profile = await this.data.profileContext(userId);
+    if (!profile) throw new BadRequestException('Hãy làm khảo sát hồ sơ học tập trước.');
+    const docs = await this.db.query<{ id: number; name: string }>(`SELECT id, name FROM document WHERE (owner_id = $1 OR owner_id IS NULL) AND course_id = $2 AND status = 'indexed' ORDER BY id`, [userId, course]);
+
+    const budget = await this.schedule.budget(userId);
+    // The week with busy hours, drawn free hours and the tasks of the student's other courses.
+    const baseDays = await this.schedule.week(userId, weekStart, { goalId: goal.id });
+    // Days the plan may use: from today to Sunday, before the goal deadline, not a rest day, with some free time.
+    // The model gets every hour outside the free time as busy, so it needs no extra rule for the hours the student drew.
+    const dayInfos = baseDays.map((d, i) => {
+      const free = freeRanges(d);
+      return {
+        date: d.iso!,
+        weekday: WEEKDAY[i + 1],
+        usable: d.iso! >= now && d.iso! <= goal.deadline && totalMinutes(free) >= 15,
+        busy: subtract([[0, 24 * 60 - 1]], free).map(([s, e]) => ({ start: toTime(s), end: toTime(e) })),
+      };
+    });
+    const usable = new Set(dayInfos.filter((d) => d.usable).map((d) => d.date));
+    if (!usable.size) throw new BadRequestException('Tuần này không còn ngày nào để xếp nhiệm vụ (hết tuần, qua hạn chót, toàn ngày nghỉ hoặc không có giờ rảnh). Bạn có thể sửa ở trang Giờ rảnh.');
+
+    const context = await this.data.validationContext(userId, { id: 0, goal_id: goal.id, week_start: weekStart });
+    // V3 counts the minutes of the student's other courses this week, so the model gets only what is left of the budget.
+    const left = Math.max(0, budget - (context.otherMinutes ?? 0));
+    if (left < 15) throw new BadRequestException(`Quỹ giờ tuần này đã dùng hết cho môn khác (${context.otherMinutes}/${budget} phút). Hãy tăng quỹ giờ trong hồ sơ hoặc bớt nhiệm vụ môn khác.`);
+    // With several courses being studied, each gets its share of the budget (priority, deadline), so the first one planned does not take it all.
+    const shares = await this.schedule.shares(userId, budget);
+    const share = shares.size > 1 ? Math.max(30, shares.get(course) ?? left) : left;
+    const target = Math.min(ms.target_minutes, left, share);
+    const measured = await this.measuredWeaknesses(userId, course);
+
+    // PLN-04: the first draft plus at most 2 repairs, then code reduces the scope (plan-draft.ts, shared with the RQ3 harness).
+    // With the validator switched off (RQ3 baseline) the first draft is kept as it is; its checks are still logged.
+    const validate = useValidator ?? process.env.PLAN_VALIDATOR !== 'off';
+    const draft = await draftWeek(this.validator, {
+      baseDays,
+      usable,
+      budget,
+      deadline: goal.deadline,
+      docs: docs.map((d) => d.name),
+      opts: { ...context, strictFields: true, strictFree: true },
+      validate,
+      // Code has the last word on the hours: every task is moved into free time (the RQ3 harness does not pass this step).
+      place: validate ? (tasks) => placeTasks(baseDays, usable, tasks, { date: now, minute: toMin(appNow().slice(11, 16)) }) : undefined,
+      payload: {
+        course: course,
+        goal: { output: goal.output, deadline: goal.deadline },
+        milestone: { week: ms.week_index, topic: ms.topic, output: ms.output, check: ms.verify_method },
+        targetMinutes: target,
+        budgetMinutes: left,
+        sessionLengthMin: profile.values.session_length_min,
+        preferredTimes: profile.values.preferred_times,
+        weaknesses: [profile.values.weaknesses, measured].filter(Boolean).join('; ') || null,
+        learningStyle: profile.values.learning_style,
+        documents: docs.map((d) => d.name),
+        days: dayInfos.filter((d) => d.usable).map((d) => ({ date: d.date, weekday: d.weekday, busy: d.busy })),
+      },
+      callLlm: async (system, user) => (await this.llm.json(userId, 'plan_week', system, user, 3500)).data,
+    });
+    const { tasks, attempts, problems, fallbackNote } = draft;
+    if (!tasks.length) throw new BadGatewayException('AI chưa xếp được nhiệm vụ hợp lệ. Bạn thử lại nhé.');
+
+    await this.db.tx(async (q) => {
+      await q(`UPDATE plan SET status = 'discarded' WHERE goal_id = $1 AND week_start = $2 AND status = 'draft'`, [goal.id, weekStart]);
+      const [{ max }] = await q<{ max: number | null }>(`SELECT MAX(version) AS max FROM plan WHERE goal_id = $1 AND week_start = $2`, [goal.id, weekStart]);
+      const [plan] = await q<{ id: number }>(
+        `INSERT INTO plan (goal_id, version, profile_version_id, status, week_start, budget_minutes, note) VALUES ($1, $2, $3, 'draft', $4, $5, $6) RETURNING id`,
+        [goal.id, (max ?? 0) + 1, profile.id, weekStart, budget, `AI soạn từ cột mốc tuần ${ms.week_index} của lộ trình (${ddmm(weekStart)})${validate ? '' : ' · validator tắt (thí nghiệm RQ3)'}${fallbackNote}`],
+      );
+      for (const t of tasks) {
+        const [row] = await q<{ id: number }>(
+          `INSERT INTO task (plan_id, date, start_time, minutes, title, output, done_criterion, material) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+          [plan.id, t.date, t.time, Math.max(0, t.minutes), t.title || 'Nhiệm vụ', t.output, t.criteria, t.material || null],
+        );
+        const doc = docs.find((d) => d.name === t.material);
+        if (doc) await q(`INSERT INTO task_document (task_id, document_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [row.id, doc.id]);
+      }
+      for (const a of attempts) {
+        await q(
+          `INSERT INTO plan_validation_run (user_id, plan_id, draft_kind, attempt, results, passed) VALUES ($1, $2, 'plan', $3, $4, $5)`,
+          [userId, plan.id, a.attempt, JSON.stringify(a.checks), a.checks.every((c) => !c.blocking || c.ok)],
+        );
+      }
+    });
+    this.logger.log(`plan draft: ${tasks.length} nhiệm vụ, ${attempts.length} lần kiểm tra, còn vi phạm chặn=${problems.length}`);
+    // With a `week` asked for, the multi-week calendar is returned; otherwise the current plan (which, on a weekend, is next week's).
+    return week && week !== thisWeek ? this.data.planWeeks(userId, course) : this.data.currentPlan(userId, course);
+  }
+
+  /** Topics the student answers badly (last 28 days), so the plan gives them time. Text for the prompt; null when there is none. */
+  private async measuredWeaknesses(userId: string, course: string): Promise<string | null> {
+    const weak = (await this.insights.topics(userId, course)).filter((t) => t.level === 'weak').slice(0, 5);
+    return weak.length ? `Kết quả làm bài cho thấy cần ôn: ${weak.map((t) => `${t.topic} (đúng ${t.quiz.correct}/${t.quiz.total} câu)`).join(', ')}` : null;
+  }
+}

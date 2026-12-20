@@ -1,0 +1,394 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { today, appNow } from '../common/dates';
+import { DbService } from '../db/db.service';
+import { nextCard } from './review';
+
+type ItemRow = {
+  id: number;
+  topic: string | null;
+  stem: string;
+  options: string[];
+  key: number;
+  hint: string | null;
+  why_correct: string | null;
+  why_wrong: string[] | null;
+  origin: string;
+  source: QuizSource | null;
+  skill: string | null;
+  wrong_count?: number | null;
+};
+
+/** Where a generated question comes from; `quote` is copied word for word from the document. */
+export type QuizSource = { documentId: number | null; doc: string; pages: string; page: number | null; quote: string };
+
+/** What the browser gets before answering: no answer key and no explanations (they would give the key away). */
+export type QuizItemOut = {
+  id: string;
+  topic: string;
+  stem: string;
+  options: string[];
+  hint: string;
+  source: string;
+  generated: boolean;
+  wrongCount?: number;
+};
+
+/** Feedback for one locked-in answer (SES-05, SES-10): returned only by check(). */
+export type QuizCheckOut = { itemId: string; choice: number; correct: boolean; key: number; whyCorrect: string; whyWrong: string | null; locked: boolean; source: QuizSource | null };
+
+type Tx = <R extends object>(sql: string, params?: unknown[]) => Promise<R[]>;
+type Answer = { itemId: number; choice: number; hintUsed: boolean; seconds: number | null };
+
+const ITEM_SELECT = `SELECT q.id, t.name AS topic, q.stem, q.options, q.key, q.hint, q.why_correct, q.why_wrong, q.origin, q.source, q.skill`;
+const VN = `AT TIME ZONE 'Asia/Ho_Chi_Minh'`;
+
+function out(r: ItemRow): QuizItemOut {
+  return {
+    id: String(r.id),
+    topic: r.topic ?? 'Khái niệm',
+    stem: r.stem,
+    options: r.options,
+    hint: r.hint ?? '',
+    // The document and page only: the quoted passage would give the answer away, so check() returns it.
+    source: r.source ? [r.source.doc, r.source.page ? `trang ${r.source.page}` : r.source.pages.replace(/^tr\./, 'trang ')].filter(Boolean).join(' · ') : 'Tài liệu môn',
+    generated: r.origin !== 'reviewed',
+    ...(r.wrong_count ? { wrongCount: r.wrong_count } : {}),
+  };
+}
+
+/**
+ * End-of-session quiz and the redo queue (SES-05..SES-10).
+ * Rule: wrong answers of a quiz go to the redo queue; on a LATER DAY the student must redo them before new content
+ * (the screen shows the Redo step first, and the server refuses to log a new session until it is done).
+ * A redo answered right is cleared; wrong again counts up, and the 3rd wrong stops the blocking ("escalated").
+ */
+@Injectable()
+export class QuizService {
+  constructor(private readonly db: DbService) {}
+
+  /** Course of a task the student owns (404 for anyone else's task). */
+  private async courseOfTask(userId: string, taskId: number): Promise<{ course: string; minutes: number; material: string | null }> {
+    const [t] = await this.db.query<{ course_id: string; minutes: number; material: string | null }>(
+      `SELECT g.course_id, t.minutes, t.material FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
+      [taskId, userId],
+    );
+    if (!t) throw new NotFoundException('Không tìm thấy nhiệm vụ.');
+    return { course: t.course_id, minutes: t.minutes, material: t.material };
+  }
+
+  /** SES-02: < 60 min → 3, 60–120 → 5, > 120 → up to 10 (limited by the bank). */
+  private countFor(minutes: number): number {
+    return minutes < 60 ? 3 : minutes <= 120 ? 5 : 10;
+  }
+
+  async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; count: number }> {
+    if (!Number.isInteger(taskId)) throw new BadRequestException('Thiếu nhiệm vụ.');
+    const t = await this.courseOfTask(userId, taskId);
+    return { course: t.course, material: t.material, count: this.countFor(t.minutes) };
+  }
+
+  async itemsById(userId: string, ids: number[]): Promise<QuizItemOut[]> {
+    const rows = await this.db.query<ItemRow>(
+      `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id WHERE q.id = ANY($1) AND q.user_id = $2 ORDER BY q.id`,
+      [ids, userId],
+    );
+    return rows.map(out);
+  }
+
+  /**
+   * Redo items that block a new session today: pending, created on an earlier day, and not already redone today.
+   * (An item answered wrong again today stays pending for tomorrow but does not block the rest of today.)
+   */
+  async blocking(userId: string, courseId: string): Promise<{ retestId: number; itemId: number; wrongCount: number }[]> {
+    const day = today();
+    const rows = await this.db.query<{ id: number; quiz_item_id: number; wrong_count: number }>(
+      `SELECT ri.id, ri.quiz_item_id, ri.wrong_count FROM retest_item ri
+        WHERE ri.user_id = $1 AND ri.course_id = $2 AND ri.kind = 'quiz' AND ri.status = 'pending' AND ri.blocks
+          AND (ri.created_at ${VN})::date < $3::date
+          AND (ri.skipped_on IS NULL OR ri.skipped_on < $3::date)
+          AND NOT EXISTS (
+            SELECT 1 FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id
+             WHERE s.user_id = ri.user_id AND s.kind IN ('retest', 'practice') AND a.item_id = ri.quiz_item_id AND (s.started_at ${VN})::date >= $3::date)
+        ORDER BY ri.created_at, ri.id`,
+      [userId, courseId, day],
+    );
+    return rows.map((r) => ({ retestId: r.id, itemId: r.quiz_item_id, wrongCount: r.wrong_count }));
+  }
+
+  /** Throws 409 when the student still has wrong answers from an earlier day to redo. */
+  async assertNoBlocking(userId: string, courseId: string): Promise<void> {
+    const b = await this.blocking(userId, courseId);
+    if (b.length) throw new ConflictException(`Bạn còn ${b.length} câu sai từ buổi trước cần làm lại trước khi học nội dung mới.`);
+  }
+
+  /**
+   * SES-07 soft block: skip today's redo, but only with a reason (≥ 5 characters). The items stay in the queue and
+   * block again from tomorrow; the reason is kept on each item for the weekly report.
+   */
+  async skipRetest(userId: string, body: { taskId?: unknown; reason?: unknown }) {
+    const taskId = Number(body.taskId);
+    if (!Number.isInteger(taskId)) throw new BadRequestException('Thiếu nhiệm vụ.');
+    const reason = typeof body.reason === 'string' ? body.reason.trim().replace(/\s+/g, ' ').slice(0, 300) : '';
+    if (reason.length < 5) throw new BadRequestException('Hãy ghi lý do bỏ qua (ít nhất 5 ký tự).');
+    const { course } = await this.courseOfTask(userId, taskId);
+    const b = await this.blocking(userId, course);
+    if (!b.length) return { skipped: 0 };
+    await this.db.query(`UPDATE retest_item SET skip_reason = $2, skipped_on = $3 WHERE id = ANY($1) AND user_id = $4`, [b.map((x) => x.retestId), reason, today(), userId]);
+    return { skipped: b.length };
+  }
+
+  async retestItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[] }> {
+    const { course } = await this.courseOfTask(userId, taskId);
+    const b = await this.blocking(userId, course);
+    if (!b.length) return { items: [] };
+    const rows = await this.db.query<ItemRow>(
+      `${ITEM_SELECT}, ri.wrong_count FROM retest_item ri JOIN quiz_item q ON q.id = ri.quiz_item_id LEFT JOIN topic t ON t.id = q.topic_id
+        WHERE ri.id = ANY($1) ORDER BY ri.created_at, ri.id`,
+      [b.map((x) => x.retestId)],
+    );
+    return { items: rows.map(out) };
+  }
+
+  /**
+   * Questions due for review today (spaced review, see review.ts), of one course or of all of them. One already answered
+   * today is left out: it comes back on its next day.
+   */
+  async redoItems(userId: string, courseId: string | null): Promise<QuizItemOut[]> {
+    const rows = await this.db.query<ItemRow>(
+      `${ITEM_SELECT}, LEAST(rc.lapses, 3) AS wrong_count FROM review_card rc JOIN quiz_item q ON q.id = rc.item_id LEFT JOIN topic t ON t.id = q.topic_id
+        WHERE rc.user_id = $1 AND ($2::text IS NULL OR rc.course_id = $2) AND NOT rc.done AND rc.due_on <= $3 AND q.status = 'active'
+          AND NOT EXISTS (SELECT 1 FROM quiz_check c WHERE c.user_id = rc.user_id AND c.item_id = q.id AND c.day = $3::date)
+        ORDER BY rc.due_on, rc.lapses DESC, rc.item_id LIMIT 10`,
+      [userId, courseId, today()],
+    );
+    return rows.map(out);
+  }
+
+  /** New questions wait until today's reviews are done (at most 10 a day, so the student is never stuck on a long list). */
+  async assertReviewsDone(userId: string, courseId: string): Promise<void> {
+    const due = await this.redoItems(userId, courseId);
+    if (!due.length) return;
+    const [r] = await this.db.query<{ n: string }>('SELECT COUNT(*) AS n FROM review_card WHERE user_id = $1 AND course_id = $2 AND last_on = $3', [userId, courseId, today()]);
+    if (Number(r.n) < 10) throw new ConflictException(`Bạn còn ${due.length} câu từng sai đến hạn làm lại hôm nay. Hãy làm lại trước khi tạo câu hỏi mới.`);
+  }
+
+  /** Moves the review card of one answered question (see review.ts). */
+  private async review(q: Tx, userId: string, course: string, itemId: number, correct: boolean): Promise<void> {
+    const day = today();
+    const [c] = await q<{ step: number; due_on: string; lapses: number; done: boolean }>('SELECT step, due_on, lapses, done FROM review_card WHERE user_id = $1 AND item_id = $2', [userId, itemId]);
+    const next = nextCard(c ? { step: c.step, due: c.due_on, lapses: c.lapses, done: c.done } : null, correct, day);
+    if (!next) return;
+    await q(
+      `INSERT INTO review_card (user_id, item_id, course_id, step, due_on, lapses, done, last_on) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (user_id, item_id) DO UPDATE SET step = $4, due_on = $5, lapses = $6, done = $7, last_on = $8`,
+      [userId, itemId, course, next.step, next.due, next.lapses, next.done, day],
+    );
+  }
+
+  /**
+   * The end-of-session questions of the task's own course, stable for a given task. Empty when the course has none yet:
+   * the screen then offers to write some from the student's documents (POST /study/quiz with taskId). Questions of
+   * another course are never shown instead.
+   */
+  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean }> {
+    const { course, minutes } = await this.courseOfTask(userId, taskId);
+    const rows = await this.db.query<ItemRow>(
+      `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
+        WHERE q.status = 'active' AND q.course_id = $3 AND (q.user_id IS NULL OR q.user_id = $1)
+          AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
+        ORDER BY md5(q.id::text || $2::text) LIMIT ${this.countFor(minutes)}`,
+      [userId, String(taskId), course],
+    );
+    const docs = rows.length
+      ? []
+      : await this.db.query(`SELECT 1 FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) LIMIT 1`, [userId, course]);
+    return { items: rows.map(out), canGenerate: docs.length > 0 };
+  }
+
+  /**
+   * Lock in the answer to one question and return its feedback. The first choice of the day is kept: asking again
+   * returns that same choice, so the key cannot be fished out before answering for real.
+   */
+  async check(userId: string, body: { itemId?: unknown; choice?: unknown }): Promise<QuizCheckOut> {
+    const itemId = Number(body.itemId);
+    const choice = Number(body.choice);
+    if (!Number.isInteger(itemId) || !Number.isInteger(choice) || choice < 0 || choice > 3) throw new BadRequestException('Câu trả lời không hợp lệ.');
+    const [item] = await this.db.query<{ key: number; why_correct: string | null; why_wrong: string[] | null; source: QuizSource | null }>(
+      `SELECT key, why_correct, why_wrong, source FROM quiz_item WHERE id = $1 AND status = 'active' AND (user_id IS NULL OR user_id = $2)`,
+      [itemId, userId],
+    );
+    if (!item) throw new NotFoundException('Không tìm thấy câu hỏi.');
+    const day = today();
+    await this.db.query(`INSERT INTO quiz_check (user_id, item_id, day, choice) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [userId, itemId, day, choice]);
+    const [locked] = await this.db.query<{ choice: number }>(`SELECT choice FROM quiz_check WHERE user_id = $1 AND item_id = $2 AND day = $3`, [userId, itemId, day]);
+    const c = locked.choice;
+    // why_wrong is stored in the order of the wrong options, skipping the correct one.
+    const wrongIdx = c === item.key ? -1 : c < item.key ? c : c - 1;
+    return {
+      itemId: String(itemId),
+      choice: c,
+      correct: c === item.key,
+      key: item.key,
+      whyCorrect: item.why_correct ?? '',
+      whyWrong: wrongIdx >= 0 ? (item.why_wrong ?? [])[wrongIdx] ?? null : null,
+      locked: c !== choice,
+      source: item.source,
+    };
+  }
+
+  /**
+   * Save a finished quiz. Correctness is recomputed here from the stored key, never taken from the browser.
+   * kind 'end_of_session': wrong answers join the redo queue. kind 'retest': right → cleared, wrong → +1 (3rd wrong → escalated).
+   */
+  async finish(userId: string, body: { taskId?: unknown; kind?: unknown; answers?: unknown }) {
+    const taskId = Number(body.taskId);
+    const kind = body.kind === 'retest' ? 'retest' : body.kind === 'end_of_session' ? 'end_of_session' : null;
+    if (!Number.isInteger(taskId) || !kind) throw new BadRequestException('Thiếu nhiệm vụ hoặc loại bài.');
+    const answers = this.parseAnswers(body.answers);
+
+    const { course } = await this.courseOfTask(userId, taskId);
+    // A new quiz is part of a new session, so it waits for the redo of earlier wrong answers.
+    if (kind === 'end_of_session') await this.assertNoBlocking(userId, course);
+
+    const keyOf = await this.gradeKeys(userId, answers);
+
+    if (kind === 'retest') {
+      const allowed = new Set((await this.blocking(userId, course)).map((b) => b.itemId));
+      if (answers.some((a) => !allowed.has(a.itemId))) throw new BadRequestException('Có câu không nằm trong hàng đợi làm lại.');
+    }
+
+    const results = await this.db.tx(async (q) => {
+      const [session] = await q<{ id: number }>(
+        `INSERT INTO quiz_session (user_id, task_id, kind, planned_items, started_at, finished_at) VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
+        [userId, taskId, kind, answers.length, appNow()],
+      );
+      const res: { itemId: string; correct: boolean }[] = [];
+      for (const a of answers) {
+        const correct = keyOf.get(a.itemId) === a.choice;
+        const [att] = await q<{ id: number }>(
+          `INSERT INTO quiz_attempt (session_id, item_id, choice, correct, hint_used, seconds, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+          [session.id, a.itemId, a.choice, correct, a.hintUsed, a.seconds, appNow()],
+        );
+        res.push({ itemId: String(a.itemId), correct });
+        await this.review(q, userId, course, a.itemId, correct);
+        if (kind === 'end_of_session' && !correct) {
+          const [open] = await q(`SELECT 1 FROM retest_item WHERE user_id = $1 AND quiz_item_id = $2 AND status = 'pending'`, [userId, a.itemId]);
+          if (!open) {
+            await q(
+              `INSERT INTO retest_item (user_id, course_id, kind, quiz_item_id, first_quiz_attempt_id, wrong_count, status, created_at) VALUES ($1, $2, 'quiz', $3, $4, 1, 'pending', $5)`,
+              [userId, course, a.itemId, att.id, appNow()],
+            );
+          }
+        } else if (kind === 'retest') {
+          if (correct) {
+            await q(`UPDATE retest_item SET status = 'cleared' WHERE user_id = $1 AND quiz_item_id = $2 AND status = 'pending'`, [userId, a.itemId]);
+          } else {
+            await q(
+              `UPDATE retest_item SET wrong_count = LEAST(wrong_count + 1, 3), status = CASE WHEN wrong_count + 1 >= 3 THEN 'escalated' ELSE status END
+                WHERE user_id = $1 AND quiz_item_id = $2 AND status = 'pending'`,
+              [userId, a.itemId],
+            );
+          }
+        }
+      }
+      return res;
+    });
+    const [left] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM retest_item WHERE user_id = $1 AND course_id = $2 AND kind = 'quiz' AND status = 'pending'`, [userId, course]);
+    return { results, correct: results.filter((r) => r.correct).length, wrong: results.filter((r) => !r.correct).length, pendingRedo: Number(left.n) };
+  }
+
+  private parseAnswers(raw: unknown): Answer[] {
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 10) throw new BadRequestException('Cần từ 1 đến 10 câu trả lời.');
+    const answers = (raw as { itemId?: unknown; choice?: unknown; hintUsed?: unknown; seconds?: unknown }[]).map((a) => ({
+      itemId: Number(a?.itemId),
+      choice: Number(a?.choice),
+      hintUsed: a?.hintUsed === true,
+      seconds: Number.isFinite(Number(a?.seconds)) ? Math.max(0, Math.min(3600, Math.round(Number(a.seconds)))) : null,
+    }));
+    if (answers.some((a) => !Number.isInteger(a.itemId) || !Number.isInteger(a.choice) || a.choice < 0 || a.choice > 3)) throw new BadRequestException('Câu trả lời không hợp lệ.');
+    if (new Set(answers.map((a) => a.itemId)).size !== answers.length) throw new BadRequestException('Một câu không được trả lời hai lần.');
+    return answers;
+  }
+
+  /** Answer keys of the questions (400 if one is missing). An answer locked in through check() today replaces what the browser sends now. */
+  private async gradeKeys(userId: string, answers: Answer[], course?: string): Promise<Map<number, number>> {
+    const keys = await this.db.query<{ id: number; key: number }>(
+      `SELECT id, key FROM quiz_item WHERE id = ANY($1) AND status = 'active' AND (user_id IS NULL OR user_id = $2) AND ($3::text IS NULL OR course_id = $3)`,
+      [answers.map((a) => a.itemId), userId, course ?? null],
+    );
+    if (keys.length !== answers.length) throw new BadRequestException('Có câu hỏi không tồn tại.');
+    const lockedRows = await this.db.query<{ item_id: number; choice: number }>(
+      `SELECT item_id, choice FROM quiz_check WHERE user_id = $1 AND day = $2 AND item_id = ANY($3)`,
+      [userId, today(), answers.map((a) => a.itemId)],
+    );
+    const lockedOf = new Map(lockedRows.map((r) => [r.item_id, r.choice]));
+    for (const a of answers) if (lockedOf.has(a.itemId)) a.choice = lockedOf.get(a.itemId)!;
+    return new Map(keys.map((k) => [k.id, k.key]));
+  }
+
+  /**
+   * Save a quiz taken on the Practice page (new questions or redo, possibly mixed). A wrong answer joins the redo list without
+   * blocking the next study session. A question already on the list counts as redone only on a later day than the mistake:
+   * right → cleared, wrong → +1 (3rd wrong → escalated).
+   */
+  async finishPractice(userId: string, courseId: string | null, raw: unknown) {
+    const answers = this.parseAnswers(raw);
+    const keyOf = await this.gradeKeys(userId, answers, courseId ?? undefined);
+    const courses = await this.db.query<{ id: number; course_id: string }>('SELECT id, course_id FROM quiz_item WHERE id = ANY($1)', [answers.map((a) => a.itemId)]);
+    const courseOf = new Map(courses.map((c) => [c.id, c.course_id]));
+    const day = today();
+    const results = await this.db.tx(async (q) => {
+      // One finish at a time per student: a double click must not record the same answers twice.
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`practice:${userId}`]);
+      const again = await q(
+        `SELECT 1 FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id
+          WHERE s.user_id = $1 AND s.kind = 'practice' AND a.item_id = ANY($2) AND (a.created_at ${VN})::date = $3::date LIMIT 1`,
+        [userId, answers.map((a) => a.itemId), day],
+      );
+      if (again.length) throw new ConflictException('Bài này đã được lưu hôm nay.');
+      const [session] = await q<{ id: number }>(
+        `INSERT INTO quiz_session (user_id, task_id, kind, planned_items, started_at, finished_at) VALUES ($1, NULL, 'practice', $2, $3, $3) RETURNING id`,
+        [userId, answers.length, appNow()],
+      );
+      const res: { itemId: string; correct: boolean }[] = [];
+      for (const a of answers) {
+        const correct = keyOf.get(a.itemId) === a.choice;
+        const [att] = await q<{ id: number }>(
+          `INSERT INTO quiz_attempt (session_id, item_id, choice, correct, hint_used, seconds, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+          [session.id, a.itemId, a.choice, correct, a.hintUsed, a.seconds, appNow()],
+        );
+        res.push({ itemId: String(a.itemId), correct });
+        const course = courseOf.get(a.itemId)!;
+        await this.review(q, userId, course, a.itemId, correct);
+        const [open] = await q<{ id: number; earlier: boolean }>(
+          `SELECT id, (created_at ${VN})::date < $3::date AS earlier FROM retest_item
+            WHERE user_id = $1 AND quiz_item_id = $2 AND status IN ('pending', 'escalated') ORDER BY id DESC LIMIT 1`,
+          [userId, a.itemId, day],
+        );
+        if (!open && !correct) {
+          await q(
+            `INSERT INTO retest_item (user_id, course_id, kind, quiz_item_id, first_quiz_attempt_id, wrong_count, status, created_at, blocks) VALUES ($1, $2, 'quiz', $3, $4, 1, 'pending', $5, FALSE)`,
+            [userId, course, a.itemId, att.id, appNow()],
+          );
+        } else if (open?.earlier && correct) {
+          await q(`UPDATE retest_item SET status = 'cleared' WHERE id = $1`, [open.id]);
+        } else if (open?.earlier) {
+          await q(`UPDATE retest_item SET wrong_count = LEAST(wrong_count + 1, 3), status = CASE WHEN wrong_count + 1 >= 3 THEN 'escalated' ELSE status END WHERE id = $1`, [open.id]);
+        }
+      }
+      return res;
+    });
+    return { results, correct: results.filter((r) => r.correct).length, wrong: results.filter((r) => !r.correct).length };
+  }
+
+  /** A faulty generated question of this student: never asked again, off the redo list, and left out of the figures. */
+  async flag(userId: string, rawId: unknown): Promise<{ flagged: true }> {
+    const id = Number(rawId);
+    if (!Number.isInteger(id)) throw new BadRequestException('Thiếu câu hỏi.');
+    const rows = await this.db.query(`UPDATE quiz_item SET status = 'flagged' WHERE id = $1 AND user_id = $2 AND origin = 'generated' RETURNING id`, [id, userId]);
+    if (!rows.length) throw new NotFoundException('Không tìm thấy câu hỏi.');
+    await this.db.query(`DELETE FROM retest_item WHERE user_id = $1 AND quiz_item_id = $2 AND status <> 'cleared'`, [userId, id]);
+    await this.db.query(`DELETE FROM review_card WHERE user_id = $1 AND item_id = $2`, [userId, id]);
+    return { flagged: true };
+  }
+}

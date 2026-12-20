@@ -1,7 +1,7 @@
-"""Nhánh dense: BGE-M3 (vector CLS đã chuẩn hoá) + chỉ mục inner product.
+"""Dense branch: BGE-M3 (normalized CLS vector) + inner-product index.
 
-VectorIndex hiện tìm chính xác bằng numpy, cho cùng kết quả với FAISS IndexFlatIP (SDD chọn FAISS);
-khi faiss-cpu có bản cho Python 3.15 thì chỉ cần thay lớp này.
+VectorIndex currently searches exactly with numpy, giving the same results as FAISS IndexFlatIP (the SDD chose FAISS);
+once faiss-cpu has a build for Python 3.15, only this class needs replacing.
 """
 
 from __future__ import annotations
@@ -13,17 +13,17 @@ from typing import List, Optional, Sequence
 
 import numpy as np
 
-# transformers 5.x nạp trọng số bằng thread pool; trên Python 3.15 + torch 2.14 việc này gây segfault.
-# Nạp tuần tự (chậm hơn ~1 s với BGE-M3) để chạy ổn định.
+# transformers 5.x loads weights with a thread pool; on Python 3.15 + torch 2.14 this causes a segfault.
+# Load sequentially (~1 s slower with BGE-M3) for stable operation.
 os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
-# Windows không bật symlink: bộ đệm HF vẫn chạy (chép file thay vì liên kết), tắt cảnh báo lặp lại.
+# Windows does not enable symlinks: the HF cache still works (copies files instead of linking), suppress the repeated warning.
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 log = logging.getLogger("rag.dense")
 
 
 class DenseEncoder:
-    """Mã hoá câu bằng BGE-M3 qua transformers: dense = vector token [CLS], chuẩn hoá L2."""
+    """Encode sentences with BGE-M3 via transformers: dense = [CLS] token vector, L2-normalized."""
 
     def __init__(self, model: str, device: str = "auto", fp16: bool = True, max_length: int = 512, batch_size: int = 8, cache_dir: Optional[Path] = None):
         import torch
@@ -50,18 +50,18 @@ class DenseEncoder:
 
 
 class VectorIndex:
-    """Chỉ mục inner product trên vector đã chuẩn hoá (tương đương cosine)."""
+    """Inner-product index on normalized vectors (equivalent to cosine)."""
 
     def __init__(self, vectors: np.ndarray):
         self.vectors = vectors.astype(np.float32)
 
     def scores(self, query: np.ndarray, ids: Sequence[int]) -> np.ndarray:
-        # Chỉ chấm các đoạn đã qua lọc người dùng + môn (lọc trước khi xếp hạng, RAG-01).
+        # Only score chunks that passed the user + course filter (filter before ranking, RAG-01).
         return self.vectors[list(ids)] @ query.astype(np.float32)
 
 
 def load_or_encode(encoder: DenseEncoder, texts: Sequence[str], cache_file: Path) -> np.ndarray:
-    """Đệm embedding theo mã băm kho + tên mô hình để chạy lại không phải mã hoá lại (NFR-10)."""
+    """Embedding cache keyed by the store hash + model name so reruns do not re-encode (NFR-10)."""
     if cache_file.exists():
         vecs = np.load(cache_file)
         if vecs.shape[0] == len(texts):

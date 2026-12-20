@@ -1,20 +1,20 @@
-"""Thí nghiệm A/B truy hồi của PersoAI — chạy ngoài app, chỉ để so sánh và trình bày (RQ1, một phần RQ2).
+"""A/B retrieval experiment of PersoAI — runs outside the app, only for comparison and presentation (RQ1, part of RQ2).
 
-Thiết kế (Đề cương v4, SDD v0.4 Mục 10):
-  - Cặp chính: A = hybrid (BM25 + BGE-M3, RRF, lấy 5 đầu), B = hybrid_rerank (re-rank cùng 20 ứng viên).
-    B phải trùng hành vi với config/prod.yaml (kiểm tra trước khi chạy).
-  - Tham chiếu phụ: dense (chỉ BGE-M3) — chỉ in chỉ số, không so sánh thống kê, không dùng trả lời RQ1.
+Design (Proposal v4, SDD v0.4 Section 10):
+  - Main pair: A = hybrid (BM25 + BGE-M3, RRF, top 5), B = hybrid_rerank (re-rank the same 20 candidates).
+    B must behave the same as config/prod.yaml (checked before running).
+  - Secondary reference: dense (BGE-M3 only) — metrics are only printed, no statistical comparison, not used to answer RQ1.
 
-Dùng đúng lõi ai-service/rag/ mà app dùng. Mỗi biến thể là một file experiments/configs/*.yaml.
-Đo trên golden/questions.jsonl:
-  - Xếp hạng (câu có bằng chứng): MRR@10, nDCG@5, Recall@5, Recall@20 với qrels 0/1/2.
-  - Từ chối: tỉ lệ từ chối đúng ở câu không có bằng chứng, từ chối nhầm ở câu có bằng chứng.
-  - Độ trễ truy hồi: bỏ 3 lần khởi động, đo 3 lần mỗi câu, báo p50/p95.
-  - Bootstrap ghép cặp 95% (10.000 lần) cho chênh lệch B − A của MRR@10, nDCG@5, Recall@5.
-  - Kiểm tra: Recall@20 của A và B phải bằng nhau từng câu (cùng 20 ứng viên).
-Kết quả ghi vào results/<run_id>/ (metrics.json, per_question.csv, summary.md).
+Uses exactly the ai-service/rag/ core that the app uses. Each variant is one experiments/configs/*.yaml file.
+Measured on golden/questions.jsonl:
+  - Ranking (questions with evidence): MRR@10, nDCG@5, Recall@5, Recall@20 with qrels 0/1/2.
+  - Refusal: rate of correct refusals on questions without evidence, wrong refusals on questions with evidence.
+  - Retrieval latency: drop 3 warm-up runs, measure 3 times per question, report p50/p95.
+  - Paired bootstrap 95% (10,000 resamples) for the B − A difference in MRR@10, nDCG@5, Recall@5.
+  - Check: Recall@20 of A and B must be equal per question (same 20 candidates).
+Results are written to results/<run_id>/ (metrics.json, per_question.csv, summary.md).
 
-Chạy (từ thư mục gốc PersoAI):  ai-service\\.venv\\Scripts\\python experiments\\run_ab.py
+Run (from the PersoAI root):  ai-service\\.venv\\Scripts\\python experiments\\run_ab.py
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ REFERENCE = ["dense"]
 MAIN_METRICS = ("mrr@10", "ndcg@5", "recall@5")
 
 
-# ---------------------------------------------------------------- chỉ số
+# ---------------------------------------------------------------- metrics
 def dcg(gains: List[int]) -> float:
     return sum((2**g - 1) / math.log2(k + 2) for k, g in enumerate(gains))
 
@@ -67,7 +67,7 @@ def percentile(xs: List[float], p: float) -> float:
 
 
 def paired_bootstrap(a: List[float], b: List[float], n: int = 10_000, seed: int = 13) -> Dict[str, float]:
-    """Chênh lệch trung bình b − a và khoảng tin cậy 95% bằng lấy mẫu lại ghép cặp theo câu hỏi."""
+    """Mean difference b − a and 95% confidence interval via paired resampling by question."""
     rng = random.Random(seed)
     m = len(a)
     diffs = [y - x for x, y in zip(a, b)]
@@ -75,7 +75,7 @@ def paired_bootstrap(a: List[float], b: List[float], n: int = 10_000, seed: int 
     return {"delta": sum(diffs) / m if m else 0.0, "ci95_low": boots[int(0.025 * n)], "ci95_high": boots[int(0.975 * n) - 1]}
 
 
-# ---------------------------------------------------------------- chạy
+# ---------------------------------------------------------------- run
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--golden", default=str(EXP / "golden" / "questions.jsonl"))
@@ -97,13 +97,13 @@ def main() -> None:
     first = next(iter(cfgs.values()))
     chunks = load_corpus(first.path(first.corpus))
 
-    # Dùng chung một bộ mã hoá BGE-M3 cho mọi biến thể dense/hybrid (cùng mô hình, chỉ nạp một lần).
+    # Share one BGE-M3 encoder across all dense/hybrid variants (same model, loaded once).
     encoder = make_encoder(first) if any(c.retrieval.mode in ("dense", "hybrid") for c in cfgs.values()) else None
     pipes = {name: RagPipeline(cfg, chunks, encoder) for name, cfg in cfgs.items()}
 
     rows, per_variant = [], {}
     for name, pipe in pipes.items():
-        for q in questions[:3]:  # khởi động, không tính
+        for q in questions[:3]:  # warm-up, not counted
             pipe.retrieve(q["question"], q["owner"], q["course"])
         scores: Dict[str, List[float]] = {k: [] for k in ("mrr@10", "ndcg@5", "recall@5", "recall@20")}
         lat, correct_refusal, false_refusal = [], [], []
@@ -138,17 +138,17 @@ def main() -> None:
             "_per_q": scores,
         }
 
-    # Cặp chính B − A; dense chỉ là tham chiếu, không so sánh thống kê.
+    # Main pair B − A; dense is only a reference, no statistical comparison.
     a, b = per_variant[COND_A], per_variant[COND_B]
     main_cmp = {k: paired_bootstrap(a["_per_q"][k], b["_per_q"][k]) for k in MAIN_METRICS}
     main_cmp["latency_p50_ms"] = {"delta": b["latency_p50_ms"] - a["latency_p50_ms"]}
     main_cmp["latency_p95_ms"] = {"delta": b["latency_p95_ms"] - a["latency_p95_ms"]}
-    # Re-rank chỉ sắp lại cùng 20 ứng viên, nên Recall@20 phải trùng từng câu; lệch là lỗi cấu hình.
+    # Re-ranking only reorders the same 20 candidates, so Recall@20 must match per question; a mismatch means a config error.
     recall20_same = all(abs(x - y) < 1e-9 for x, y in zip(a["_per_q"]["recall@20"], b["_per_q"]["recall@20"]))
     for v in per_variant.values():
         v.pop("_per_q")
 
-    # ---------------------------------------------------------------- ghi kết quả
+    # ---------------------------------------------------------------- write results
     run_id = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + pipes[next(iter(pipes))].corpus_hash
     out = EXP / "results" / run_id
     out.mkdir(parents=True, exist_ok=True)

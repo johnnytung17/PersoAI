@@ -1,7 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
-// Trạng thái trống kèm bước tiếp theo (chặn mềm cho người dùng mới).
+// Empty state with the next step (soft gate for new users).
 export function EmptyState({
   icon,
   title,

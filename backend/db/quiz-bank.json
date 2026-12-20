@@ -1,0 +1,270 @@
+{
+  "about": "Ngân hàng câu quiz môn CSDL (M7). Claude soạn 18/12/2026 từ slide trong data/corpus/chunks-v1.jsonl; mỗi câu ghi đoạn slide làm nguồn. Người duyệt đổi review.status thành 'approved' (hoặc 'rejected'), điền reviewer và date, sửa nội dung nếu cần, rồi chạy: node backend/scripts/load-quiz-bank.mjs. Chỉ câu 'approved' có reviewer mới được nạp, với origin = 'reviewed'.",
+  "course": "csdl",
+  "items": [
+    {
+      "ref": "Q01",
+      "topic_id": 1,
+      "topic": "Khóa",
+      "stem": "Theo slide, khóa chính (primary key) của một quan hệ nên được chọn thế nào?",
+      "options": [
+        "Chọn một trong các khóa ứng viên, ưu tiên thuộc tính hầu như không bao giờ đổi giá trị",
+        "Chọn bất kỳ thuộc tính nào đang có giá trị khác nhau trong dữ liệu hiện tại",
+        "Chọn thuộc tính dùng riêng cho việc tra cứu dữ liệu (secondary key)",
+        "Chọn thuộc tính được phép để trống khi dòng chưa đủ thông tin"
+      ],
+      "key": 0,
+      "hint": "Khóa chính được lấy ra từ tập khóa ứng viên, và nên ổn định theo thời gian.",
+      "why_correct": "Khóa chính là một khóa ứng viên được chọn để định danh duy nhất mỗi bộ; slide nhấn mạnh nên chọn thuộc tính hiếm khi thay đổi (ví dụ mã sinh viên, không phải địa chỉ hay số điện thoại).",
+      "why_wrong": [
+        "Giá trị khác nhau ở dữ liệu hiện tại chưa bảo đảm sẽ luôn duy nhất về sau.",
+        "Secondary key chỉ phục vụ tra cứu, không dùng để định danh bộ.",
+        "Khóa chính không được NULL (ràng buộc toàn vẹn thực thể)."
+      ],
+      "source": { "doc": "Chapter2_session2.pdf", "page": "tr.14–15", "chunk": "u-tung.csdl.chapter2-session2-a92a8b.003" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q02",
+      "topic_id": 1,
+      "topic": "Khóa",
+      "stem": "Bảng Staff có khóa ngoại branchNo tham chiếu Branch(branchNo). Thao tác nào bị ràng buộc toàn vẹn tham chiếu chặn lại?",
+      "options": [
+        "Thêm một nhân viên có branchNo = NULL",
+        "Thêm một nhân viên có branchNo = 'B025' khi bảng Branch chưa có chi nhánh B025",
+        "Thêm một chi nhánh mới chưa có nhân viên nào",
+        "Tăng lương cho một nhân viên đang có"
+      ],
+      "key": 1,
+      "hint": "Giá trị khóa ngoại khác NULL phải trỏ tới một khóa chính đang tồn tại.",
+      "why_correct": "Mọi giá trị khóa ngoại khác NULL phải khớp một khóa chính có thật ở quan hệ được tham chiếu; chưa có B025 trong Branch thì không thể tạo nhân viên thuộc B025.",
+      "why_wrong": [
+        "Slide nêu rõ khóa ngoại được phép NULL, nên vẫn tạo được nhân viên chưa thuộc chi nhánh nào.",
+        "Thêm dòng ở bảng được tham chiếu (Branch) không vi phạm gì.",
+        "Sửa cột không phải khóa ngoại không liên quan tới toàn vẹn tham chiếu."
+      ],
+      "source": { "doc": "Chapter2_session2.pdf", "page": "tr.22–24", "chunk": "u-tung.csdl.chapter2-session2-a92a8b.004" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q03",
+      "topic_id": 1,
+      "topic": "Khóa",
+      "stem": "Phát biểu nào đúng về ràng buộc khi tạo bảng bằng SQL?",
+      "options": [
+        "Một bảng có thể khai báo nhiều ràng buộc PRIMARY KEY",
+        "UNIQUE và PRIMARY KEY đều chỉ được có một cái trong mỗi bảng",
+        "Một bảng có thể có nhiều ràng buộc UNIQUE nhưng chỉ một ràng buộc PRIMARY KEY",
+        "Ràng buộc CHECK dùng để gán giá trị mặc định khi thêm dòng mới"
+      ],
+      "key": 2,
+      "hint": "Khóa chính có thể gồm nhiều cột, nhưng vẫn chỉ là một ràng buộc.",
+      "why_correct": "Slide ghi: có thể có nhiều ràng buộc UNIQUE trong một bảng, nhưng chỉ một ràng buộc PRIMARY KEY (khóa chính có thể là một cột hoặc tổ hợp cột).",
+      "why_wrong": [
+        "Mỗi bảng chỉ có một PRIMARY KEY; khóa nhiều cột vẫn là một ràng buộc.",
+        "UNIQUE thì được khai báo nhiều lần trong một bảng.",
+        "Gán giá trị mặc định là việc của DEFAULT; CHECK dùng để kiểm giá trị nhập vào."
+      ],
+      "source": { "doc": "Chapter4_session1.pdf", "page": "tr.23–24", "chunk": "u-tung.csdl.chapter4-session1-395070.004" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q04",
+      "topic_id": 2,
+      "topic": "SQL cơ bản",
+      "stem": "Trong toán tử LIKE, ký tự đại diện dấu gạch dưới (_) có nghĩa gì?",
+      "options": [
+        "Khớp với một chuỗi con bất kỳ, kể cả chuỗi rỗng",
+        "Khớp với đúng một ký tự",
+        "Khớp với giá trị NULL",
+        "Chỉ khớp với chính ký tự gạch dưới"
+      ],
+      "key": 1,
+      "hint": "LIKE có hai ký tự đại diện: % và _. Chúng khác nhau ở số ký tự được khớp.",
+      "why_correct": "Theo slide, % khớp chuỗi con bất kỳ còn _ khớp đúng một ký tự.",
+      "why_wrong": [
+        "Đó là ý nghĩa của %, không phải _.",
+        "Muốn kiểm NULL phải dùng IS NULL, LIKE không khớp NULL.",
+        "Trong mẫu LIKE, _ là ký tự đại diện chứ không phải ký tự thường."
+      ],
+      "source": { "doc": "Chapter4_session2.pdf", "page": "tr.16–17", "chunk": "u-tung.csdl.chapter4-session2-949ca6.003" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q05",
+      "topic_id": 2,
+      "topic": "SQL cơ bản",
+      "stem": "Muốn lấy các sản phẩm chưa có nhà cung cấp (cột V_Code không có giá trị), điều kiện WHERE nào đúng?",
+      "options": [
+        "WHERE V_Code = NULL",
+        "WHERE V_Code = ''",
+        "WHERE V_Code IN (NULL)",
+        "WHERE V_Code IS NULL"
+      ],
+      "key": 3,
+      "hint": "NULL là sự vắng mặt của giá trị, không so sánh được bằng dấu =.",
+      "why_correct": "NULL biểu thị việc không có giá trị; slide dùng toán tử đặc biệt IS NULL: SELECT P_Code, P_Descript, V_Code FROM Product WHERE V_Code IS NULL.",
+      "why_wrong": [
+        "So sánh = với NULL không bao giờ cho kết quả đúng, nên không trả về dòng nào.",
+        "Chuỗi rỗng là một giá trị, khác với NULL.",
+        "IN so sánh bằng =, nên cũng không khớp được NULL."
+      ],
+      "source": { "doc": "Chapter4_session2.pdf", "page": "tr.15–16", "chunk": "u-tung.csdl.chapter4-session2-949ca6.003" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q06",
+      "topic_id": 2,
+      "topic": "SQL cơ bản",
+      "stem": "Theo slide, điểm khác nhau giữa DELETE và TRUNCATE là gì?",
+      "options": [
+        "DELETE dùng được mệnh đề WHERE và có thể rollback; TRUNCATE thì không",
+        "TRUNCATE là lệnh DML và dùng được mệnh đề WHERE",
+        "DELETE luôn chạy nhanh hơn TRUNCATE",
+        "DELETE không có WHERE sẽ báo lỗi thay vì xoá dữ liệu"
+      ],
+      "key": 0,
+      "hint": "Một lệnh thuộc DML, lệnh kia thuộc DDL.",
+      "why_correct": "Slide so sánh: TRUNCATE là DDL, DELETE là DML; DELETE dùng được WHERE và rollback được, TRUNCATE không dùng WHERE, không rollback được nhưng nhanh hơn.",
+      "why_wrong": [
+        "TRUNCATE là DDL và không dùng được WHERE.",
+        "Slide ghi TRUNCATE nhanh hơn DELETE.",
+        "Bỏ WHERE thì DELETE xoá toàn bộ các dòng của bảng, không báo lỗi."
+      ],
+      "source": { "doc": "Chapter4_session1.pdf", "page": "tr.60–61", "chunk": "u-tung.csdl.chapter4-session1-395070.014" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q07",
+      "topic_id": 3,
+      "topic": "JOIN",
+      "stem": "Cần liệt kê mọi nhà cung cấp trong bảng Vendor, kể cả nhà cung cấp chưa có sản phẩm nào. Mệnh đề FROM nào đúng?",
+      "options": [
+        "FROM Vendor V INNER JOIN Product P ON V.V_Code = P.V_Code",
+        "FROM Vendor V CROSS JOIN Product P",
+        "FROM Vendor V LEFT JOIN Product P ON V.V_Code = P.V_Code",
+        "FROM Product P LEFT JOIN Vendor V ON V.V_Code = P.V_Code"
+      ],
+      "key": 2,
+      "hint": "Bảng cần giữ đủ mọi dòng phải nằm ở phía được ưu tiên của phép nối ngoài.",
+      "why_correct": "LEFT JOIN giữ mọi dòng của bảng bên trái (Vendor); nhà cung cấp chưa có sản phẩm vẫn xuất hiện với các cột của Product là NULL. Slide có ví dụ đúng câu này.",
+      "why_wrong": [
+        "INNER JOIN chỉ giữ các cặp khớp nhau, nên mất nhà cung cấp chưa có sản phẩm.",
+        "CROSS JOIN ghép mọi dòng với mọi dòng (tích Descartes), không theo điều kiện khớp.",
+        "Đặt Product bên trái thì giữ mọi sản phẩm chứ không giữ mọi nhà cung cấp."
+      ],
+      "source": { "doc": "Chapter4_session3.pdf", "page": "tr.43–44", "chunk": "u-tung.csdl.chapter4-session3-20294c.008" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q08",
+      "topic_id": 3,
+      "topic": "JOIN",
+      "stem": "Bảng Vendor có 11 dòng, bảng Product có 16 dòng. VENDOR V CROSS JOIN PRODUCT P trả về bao nhiêu dòng?",
+      "options": [
+        "27",
+        "16",
+        "11",
+        "176"
+      ],
+      "key": 3,
+      "hint": "CROSS JOIN là tích Descartes của hai bảng.",
+      "why_correct": "CROSS JOIN ghép mỗi dòng của bảng này với mọi dòng của bảng kia: 11 × 16 = 176 dòng, đúng như ví dụ trong slide.",
+      "why_wrong": [
+        "27 là tổng số dòng, không phải tích.",
+        "16 là số dòng của riêng Product.",
+        "11 là số dòng của riêng Vendor."
+      ],
+      "source": { "doc": "Chapter4_session3.pdf", "page": "tr.51–53", "chunk": "u-tung.csdl.chapter4-session3-20294c.009" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q09",
+      "topic_id": 4,
+      "topic": "GROUP BY",
+      "stem": "Câu SELECT V_Code, P_Code FROM Product GROUP BY V_Code báo lỗi. Muốn đếm số sản phẩm của mỗi nhà cung cấp, cần viết lại thế nào?",
+      "options": [
+        "SELECT V_Code, COUNT(P_Code) FROM Product GROUP BY V_Code",
+        "SELECT V_Code, P_Code FROM Product ORDER BY V_Code",
+        "SELECT V_Code, P_Code FROM Product GROUP BY V_Code HAVING P_Code > 0",
+        "SELECT DISTINCT V_Code, P_Code FROM Product"
+      ],
+      "key": 0,
+      "hint": "Mỗi nhóm chỉ ra một dòng, nên cột không nằm trong GROUP BY phải được gộp lại.",
+      "why_correct": "Cột trong SELECT không thuộc GROUP BY phải nằm trong một hàm gộp; slide sửa câu lỗi thành SELECT V_Code, COUNT(P_Code) ... GROUP BY V_Code.",
+      "why_wrong": [
+        "ORDER BY chỉ sắp xếp; mỗi sản phẩm vẫn là một dòng, không đếm theo nhà cung cấp.",
+        "HAVING lọc nhóm, không sửa được việc P_Code nằm ngoài GROUP BY và hàm gộp.",
+        "DISTINCT chỉ bỏ dòng trùng, không cho số lượng sản phẩm của mỗi nhà cung cấp."
+      ],
+      "source": { "doc": "Chapter4_session2.pdf", "page": "tr.35–37", "chunk": "u-tung.csdl.chapter4-session2-949ca6.006" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q10",
+      "topic_id": 4,
+      "topic": "GROUP BY",
+      "stem": "Cột V_Code của bảng Product có vài dòng NULL. COUNT(*) và COUNT(V_Code) khác nhau thế nào?",
+      "options": [
+        "COUNT(*) bỏ qua các dòng có NULL",
+        "COUNT(V_Code) đếm cả các dòng có V_Code là NULL",
+        "COUNT(*) đếm mọi dòng kể cả dòng có NULL; COUNT(V_Code) chỉ đếm dòng có V_Code khác NULL",
+        "Hai cách luôn cho cùng một kết quả"
+      ],
+      "key": 2,
+      "hint": "Dấu * nghĩa là đếm dòng, còn COUNT(cột) là đếm giá trị của cột đó.",
+      "why_correct": "Slide ghi COUNT(*) trả về tổng số dòng, kể cả dòng chứa NULL; COUNT(V_Code) đếm giá trị của cột nên bỏ qua NULL.",
+      "why_wrong": [
+        "Ngược lại: COUNT(*) đếm cả dòng có NULL.",
+        "COUNT(cột) bỏ qua giá trị NULL.",
+        "Khi cột có NULL thì hai kết quả khác nhau."
+      ],
+      "source": { "doc": "Chapter4_session2.pdf", "page": "tr.30–31", "chunk": "u-tung.csdl.chapter4-session2-949ca6.005" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "Slide chỉ nói rõ COUNT(*) gồm cả NULL; ý COUNT(cột) bỏ NULL là suy ra từ ví dụ — người duyệt xem có chấp nhận không." }
+    },
+    {
+      "ref": "Q11",
+      "topic_id": 5,
+      "topic": "Chuẩn hoá",
+      "stem": "Quan hệ R(A, B, C, D) có khóa AB và F = {AB → C, A → D}. R vi phạm dạng chuẩn nào, vì sao?",
+      "options": [
+        "1NF, vì R có thuộc tính đa trị",
+        "2NF, vì D phụ thuộc bộ phận vào A, một phần của khóa",
+        "3NF, vì có phụ thuộc bắc cầu AB → C → D",
+        "Không vi phạm, R đã ở BCNF"
+      ],
+      "key": 1,
+      "hint": "Xem có thuộc tính không khóa nào chỉ phụ thuộc vào một phần của khóa không.",
+      "why_correct": "A → D là phụ thuộc bộ phận (D phụ thuộc vào một phần của khóa AB), nên R không ở 2NF; slide tách thành R1(A, B, C) và R2(A, D).",
+      "why_wrong": [
+        "Đề bài không có thuộc tính đa trị nào.",
+        "F không có C → D, nên không có phụ thuộc bắc cầu như vậy.",
+        "Chưa đạt 2NF thì không thể ở BCNF."
+      ],
+      "source": { "doc": "Chapter3_session2.pdf", "page": "tr.15", "chunk": "u-tung.csdl.chapter3-session2-9ecd3d.003" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    },
+    {
+      "ref": "Q12",
+      "topic_id": 5,
+      "topic": "Chuẩn hoá",
+      "stem": "Theo slide, khi nào 3NF và BCNF là tương đương?",
+      "options": [
+        "Khi bảng không có khóa ngoại",
+        "Khi mọi thuộc tính đều là thuộc tính khóa",
+        "Khi bảng có ít nhất hai khóa ứng viên",
+        "Khi bảng chỉ có một khóa ứng viên"
+      ],
+      "key": 3,
+      "hint": "BCNF chỉ có thể bị vi phạm trong một tình huống đặc biệt về khóa ứng viên.",
+      "why_correct": "Slide ghi BCNF chỉ có thể bị vi phạm khi bảng có nhiều hơn một khóa ứng viên; khi chỉ có một khóa ứng viên thì 3NF và BCNF tương đương.",
+      "why_wrong": [
+        "Khóa ngoại không quyết định quan hệ giữa 3NF và BCNF.",
+        "Slide không nêu điều kiện này.",
+        "Có từ hai khóa ứng viên trở lên chính là trường hợp BCNF có thể bị vi phạm dù đã đạt 3NF."
+      ],
+      "source": { "doc": "Chapter3_session2.pdf", "page": "tr.24", "chunk": "u-tung.csdl.chapter3-session2-9ecd3d.004" },
+      "review": { "status": "pending", "reviewer": null, "date": null, "note": "" }
+    }
+  ]
+}

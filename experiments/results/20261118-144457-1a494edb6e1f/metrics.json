@@ -1,0 +1,81 @@
+{
+  "meta": {
+    "run_id": "20261118-144457-1a494edb6e1f",
+    "golden": "experiments\\golden\\questions-dev.jsonl",
+    "golden_split": [
+      "dev"
+    ],
+    "n_questions": 20,
+    "n_answerable": 16,
+    "corpus_hash": "1a494edb6e1f",
+    "dense_model": "BAAI/bge-m3",
+    "device": "cuda",
+    "note": ""
+  },
+  "main": {
+    "A": "hybrid",
+    "B": "hybrid_rerank",
+    "B_minus_A": {
+      "mrr@10": {
+        "delta": -0.03125,
+        "ci95_low": -0.09375,
+        "ci95_high": 0.0
+      },
+      "ndcg@5": {
+        "delta": -0.018686074244915918,
+        "ci95_low": -0.08744090863860246,
+        "ci95_high": 0.040843888032516484
+      },
+      "recall@5": {
+        "delta": -0.002827380952380939,
+        "ci95_low": -0.07098214285714285,
+        "ci95_high": 0.06473214285714288
+      },
+      "latency_p50_ms": {
+        "delta": 547.6839500006463
+      },
+      "latency_p95_ms": {
+        "delta": 549.4026099981056
+      }
+    },
+    "recall@20_identical": true
+  },
+  "reference": [
+    "dense"
+  ],
+  "variants": {
+    "hybrid": {
+      "config_fingerprint": "8345c6e38431",
+      "mrr@10": 1.0,
+      "ndcg@5": 0.8758992926851321,
+      "recall@5": 0.723735119047619,
+      "recall@20": 1.0,
+      "refusal_correct_rate": 1.0,
+      "false_refusal_rate": 0.6875,
+      "latency_p50_ms": 13.85275000029651,
+      "latency_p95_ms": 18.706805003239413
+    },
+    "hybrid_rerank": {
+      "config_fingerprint": "a2ab3816f169",
+      "mrr@10": 0.96875,
+      "ndcg@5": 0.8572132184402161,
+      "recall@5": 0.7209077380952381,
+      "recall@20": 1.0,
+      "refusal_correct_rate": 1.0,
+      "false_refusal_rate": 0.0,
+      "latency_p50_ms": 561.5367000009428,
+      "latency_p95_ms": 568.109415001345
+    },
+    "dense": {
+      "config_fingerprint": "fe2c9122da58",
+      "mrr@10": 1.0,
+      "ndcg@5": 0.829717929081666,
+      "recall@5": 0.5981398809523809,
+      "recall@20": 0.8954613095238095,
+      "refusal_correct_rate": 1.0,
+      "false_refusal_rate": 0.6875,
+      "latency_p50_ms": 13.760249999904772,
+      "latency_p95_ms": 18.865999998888583
+    }
+  }
+}

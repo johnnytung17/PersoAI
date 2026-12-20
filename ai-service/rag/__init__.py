@@ -1,4 +1,4 @@
-"""Lõi truy hồi + re-rank của PersoAI, dùng chung cho ai-service (/qa) và experiments/run_ab.py."""
+"""Retrieval + re-rank core of PersoAI, shared by ai-service (/qa) and experiments/run_ab.py."""
 
 from .config import PROD_CONFIG, ROOT, RagConfig, load_config
 from .corpus import Chunk, load_corpus

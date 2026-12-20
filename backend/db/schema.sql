@@ -1,5 +1,5 @@
--- PersoAI — lược đồ PostgreSQL: 30 bảng của SDD v0.4 §6 và Class diagram v0.4 (13 bảng lõi ở trên, 17 bảng bổ sung ở cuối file).
--- Chạy lặp lại an toàn: chỉ tạo bảng còn thiếu.
+-- PersoAI — PostgreSQL schema: 30 tables of SDD v0.4 §6 and Class diagram v0.4 (13 core tables at the top, 17 additional tables at the end of the file).
+-- Safe to run repeatedly: only creates missing tables.
 
 CREATE TABLE IF NOT EXISTS app_user (
   id            TEXT PRIMARY KEY,
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS profile_version (
 CREATE TABLE IF NOT EXISTS busy_slot (
   id       SERIAL PRIMARY KEY,
   user_id  TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  weekday  INT  NOT NULL CHECK (weekday BETWEEN 1 AND 7),   -- 1 = Thứ Hai … 7 = Chủ nhật
+  weekday  INT  NOT NULL CHECK (weekday BETWEEN 1 AND 7),   -- 1 = Monday … 7 = Sunday
   label    TEXT NOT NULL,
   all_day  BOOLEAN NOT NULL DEFAULT FALSE,
   start_at TIME,
@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS course (
   name   TEXT NOT NULL,
   topics TEXT[] NOT NULL DEFAULT '{}'
 );
+-- owner_id NULL = built-in course (seeded, has a corpus); a value = a course the student added for themselves (visible only to them).
+ALTER TABLE course ADD COLUMN IF NOT EXISTS owner_id TEXT REFERENCES app_user(id) ON DELETE CASCADE;
 
 CREATE TABLE IF NOT EXISTS goal (
   id        SERIAL PRIMARY KEY,
@@ -97,7 +99,7 @@ CREATE TABLE IF NOT EXISTS task (
   done_criterion TEXT NOT NULL,
   material       TEXT,
   status         TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'in_progress', 'done', 'skipped'))
-  -- "quá hạn" không lưu: tính lúc đọc theo ngày Asia/Ho_Chi_Minh
+  -- "overdue" is not stored: computed at read time based on the Asia/Ho_Chi_Minh date
 );
 
 CREATE TABLE IF NOT EXISTS study_log (
@@ -151,7 +153,7 @@ CREATE TABLE IF NOT EXISTS suggestion (
    Chạy lặp lại an toàn: chỉ tạo bảng/cột còn thiếu.
    ==================================================================== */
 
--- Chủ đề của môn (Topic): owner_id NULL = chủ đề có sẵn (seeded), có giá trị = người dùng đã xác nhận (confirmed)
+-- Course topics (Topic): owner_id NULL = built-in topic (seeded), a value = confirmed by the user
 CREATE TABLE IF NOT EXISTS topic (
   id               SERIAL PRIMARY KEY,
   course_id        TEXT NOT NULL REFERENCES course(id) ON DELETE CASCADE,
@@ -161,21 +163,21 @@ CREATE TABLE IF NOT EXISTS topic (
   source           TEXT NOT NULL DEFAULT 'seeded' CHECK (source IN ('seeded', 'confirmed'))
 );
 
--- Cột bổ sung cho bảng đã có
-ALTER TABLE goal       ADD COLUMN IF NOT EXISTS horizon  TEXT CHECK (horizon IN ('short', 'semester'));   -- short 1–4 tuần, semester 5–20 tuần
+-- Extra columns for existing tables
+ALTER TABLE goal       ADD COLUMN IF NOT EXISTS horizon  TEXT CHECK (horizon IN ('short', 'semester'));   -- short = 1–4 weeks, semester = 5–20 weeks
 ALTER TABLE goal       ADD COLUMN IF NOT EXISTS share_pct INT CHECK (share_pct BETWEEN 0 AND 100);
 ALTER TABLE document   ADD COLUMN IF NOT EXISTS usage    TEXT NOT NULL DEFAULT 'used' CHECK (usage IN ('used', 'to_use'));
 ALTER TABLE task       ADD COLUMN IF NOT EXISTS topic_id INT REFERENCES topic(id);
 ALTER TABLE study_log  ADD COLUMN IF NOT EXISTS output_submitted BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE report     ADD COLUMN IF NOT EXISTS version  INT NOT NULL DEFAULT 1;
 
--- Lộ trình và cột mốc
+-- Roadmap and milestones
 CREATE TABLE IF NOT EXISTS direction_session (
   id           SERIAL PRIMARY KEY,
   goal_id      INT  NOT NULL REFERENCES goal(id) ON DELETE CASCADE,
-  questions    JSONB NOT NULL DEFAULT '[]',     -- ≤ 3 câu làm rõ
-  options      JSONB NOT NULL DEFAULT '[]',     -- 2–3 hướng, đã gắn cờ khả thi
-  chosen_index INT,                             -- NULL → không có lộ trình
+  questions    JSONB NOT NULL DEFAULT '[]',     -- ≤ 3 clarifying questions
+  options      JSONB NOT NULL DEFAULT '[]',     -- 2–3 directions, flagged for feasibility
+  chosen_index INT,                             -- NULL → no roadmap
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -191,7 +193,7 @@ CREATE TABLE IF NOT EXISTS roadmap (
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (goal_id, version)
 );
--- Một lộ trình active mỗi mục tiêu
+-- One active roadmap per goal
 CREATE UNIQUE INDEX IF NOT EXISTS roadmap_one_active ON roadmap (goal_id) WHERE status = 'active';
 
 CREATE TABLE IF NOT EXISTS milestone (
@@ -202,12 +204,23 @@ CREATE TABLE IF NOT EXISTS milestone (
   topic_ids      INT[] NOT NULL DEFAULT '{}',
   target_minutes INT  NOT NULL CHECK (target_minutes > 0),
   output         TEXT NOT NULL,
-  verify_method  TEXT,                          -- R1: cách kiểm tra
+  verify_method  TEXT,                          -- R1: verification method
   status         TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'done', 'behind')),
   UNIQUE (roadmap_id, week_index)
 );
 
--- Mỗi lần kiểm tra lộ trình/kế hoạch một dòng (đo RQ3)
+-- Milestone topic as text: courses the student adds have no rows in the topic table, so topic_ids alone cannot name the week's topic.
+ALTER TABLE milestone ADD COLUMN IF NOT EXISTS topic TEXT;
+-- Which of the proposed directions (0-based index into direction_session.options) a roadmap was drafted from.
+ALTER TABLE roadmap ADD COLUMN IF NOT EXISTS direction_index INT;
+-- Deleting a user cascades to both profile_version and goal → roadmap/plan; without a delete rule the profile branch
+-- can run first and the delete fails. The profile link is history only, so it is cleared instead.
+ALTER TABLE roadmap DROP CONSTRAINT IF EXISTS roadmap_profile_version_id_fkey;
+ALTER TABLE roadmap ADD CONSTRAINT roadmap_profile_version_id_fkey FOREIGN KEY (profile_version_id) REFERENCES profile_version(id) ON DELETE SET NULL;
+ALTER TABLE plan DROP CONSTRAINT IF EXISTS plan_profile_version_id_fkey;
+ALTER TABLE plan ADD CONSTRAINT plan_profile_version_id_fkey FOREIGN KEY (profile_version_id) REFERENCES profile_version(id) ON DELETE SET NULL;
+
+-- One row per roadmap/plan check (measures RQ3)
 CREATE TABLE IF NOT EXISTS plan_validation_run (
   id         SERIAL PRIMARY KEY,
   user_id    TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
@@ -220,14 +233,14 @@ CREATE TABLE IF NOT EXISTS plan_validation_run (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Đề xuất gắn với kế hoạch hoặc lộ trình; đề xuất có thể hết hạn
+-- Suggestions linked to a plan or roadmap; suggestions can expire
 ALTER TABLE suggestion ADD COLUMN IF NOT EXISTS target TEXT NOT NULL DEFAULT 'plan' CHECK (target IN ('plan', 'roadmap'));
-ALTER TABLE suggestion ADD COLUMN IF NOT EXISTS base_version_id INT;     -- id của plan/roadmap gốc (theo target)
+ALTER TABLE suggestion ADD COLUMN IF NOT EXISTS base_version_id INT;     -- id of the original plan/roadmap (by target)
 ALTER TABLE suggestion ADD COLUMN IF NOT EXISTS decision_reason TEXT;
 ALTER TABLE suggestion DROP CONSTRAINT IF EXISTS suggestion_status_check;
 ALTER TABLE suggestion ADD CONSTRAINT suggestion_status_check CHECK (status IN ('pending', 'accepted', 'rejected', 'expired'));
 
--- Tài liệu gắn với nhiệm vụ
+-- Documents linked to tasks
 CREATE TABLE IF NOT EXISTS task_document (
   task_id     INT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
   document_id INT NOT NULL REFERENCES document(id) ON DELETE CASCADE,
@@ -235,7 +248,7 @@ CREATE TABLE IF NOT EXISTS task_document (
   PRIMARY KEY (task_id, document_id)
 );
 
--- Chat học tập
+-- Study chat
 CREATE TABLE IF NOT EXISTS chat_thread (
   id           SERIAL PRIMARY KEY,
   user_id      TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
@@ -264,7 +277,7 @@ CREATE TABLE IF NOT EXISTS web_search_log (
   id             SERIAL PRIMARY KEY,
   user_id        TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
   interaction_id INT  REFERENCES interaction(id) ON DELETE SET NULL,
-  query_text     TEXT NOT NULL,                 -- chỉ nội dung câu hỏi
+  query_text     TEXT NOT NULL,                 -- question text only
   provider       TEXT,
   result_urls    TEXT[] NOT NULL DEFAULT '{}',
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -282,20 +295,20 @@ CREATE TABLE IF NOT EXISTS llm_call_log (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Bài luyện trắc nghiệm
+-- Multiple-choice practice
 CREATE TABLE IF NOT EXISTS quiz_item (
   id          SERIAL PRIMARY KEY,
-  user_id     TEXT REFERENCES app_user(id) ON DELETE CASCADE,   -- NULL = câu đã duyệt dùng chung
+  user_id     TEXT REFERENCES app_user(id) ON DELETE CASCADE,   -- NULL = approved question shared by all users
   course_id   TEXT REFERENCES course(id),
   chunk_id    INT  REFERENCES chunk(id) ON DELETE SET NULL,
   topic_id    INT  REFERENCES topic(id),
   origin      TEXT NOT NULL DEFAULT 'generated' CHECK (origin IN ('generated', 'reviewed')),
   stem        TEXT NOT NULL,
-  options     JSONB NOT NULL,                   -- đúng 4 phương án
+  options     JSONB NOT NULL,                   -- exactly 4 options
   key         INT  NOT NULL CHECK (key BETWEEN 0 AND 3),
   hint        TEXT,
   why_correct TEXT,
-  why_wrong   JSONB,                            -- 3 giải thích cho phương án sai
+  why_wrong   JSONB,                            -- 3 explanations for the wrong options
   status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'flagged', 'retired')),
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -321,21 +334,33 @@ CREATE TABLE IF NOT EXISTS quiz_attempt (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Thực hành SQL / bài nộp văn bản (v0.3)
+-- First answer the student locked in for a question on a given day (Vietnam time). The answer key and explanations
+-- reach the browser only through /quiz/check, after this row exists, and /quiz/finish grades this choice, so asking
+-- for feedback and then sending a different answer does not change the result.
+CREATE TABLE IF NOT EXISTS quiz_check (
+  user_id    TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  item_id    INT  NOT NULL REFERENCES quiz_item(id) ON DELETE CASCADE,
+  day        DATE NOT NULL,
+  choice     INT  NOT NULL CHECK (choice BETWEEN 0 AND 3),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, item_id, day)
+);
+
+-- SQL practice / text submissions (v0.3)
 CREATE TABLE IF NOT EXISTS exercise (
   id            SERIAL PRIMARY KEY,
   course_id     TEXT NOT NULL REFERENCES course(id),
   topic_id      INT  REFERENCES topic(id),
-  parent_id     INT  REFERENCES exercise(id),   -- biến thể sinh từ bài chuẩn
-  owner_id      TEXT REFERENCES app_user(id) ON DELETE CASCADE,   -- NULL = bài chuẩn dùng chung
+  parent_id     INT  REFERENCES exercise(id),   -- variant generated from a standard exercise
+  owner_id      TEXT REFERENCES app_user(id) ON DELETE CASCADE,   -- NULL = shared standard exercise
   kind          TEXT NOT NULL CHECK (kind IN ('sql_select', 'sql_dml', 'submission')),
   level         TEXT,
   prompt        TEXT NOT NULL,
   reference_sql TEXT,
-  check_sql     TEXT,                           -- bài DML: SELECT bảng đích
+  check_sql     TEXT,                           -- DML exercise: SELECT on the target table
   order_matters BOOLEAN NOT NULL DEFAULT FALSE,
-  hint_concept  TEXT,                           -- gợi ý bậc 2
-  criteria      JSONB,                          -- bài nộp: 2–4 tiêu chí
+  hint_concept  TEXT,                           -- level-2 hint
+  criteria      JSONB,                          -- submission: 2–4 criteria
   origin        TEXT NOT NULL DEFAULT 'authored' CHECK (origin IN ('authored', 'generated')),
   status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'rejected', 'retired')),
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -362,7 +387,7 @@ CREATE TABLE IF NOT EXISTS exercise_attempt (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Hàng đợi làm lại (quiz hoặc bài thực hành)
+-- Redo queue (quiz or practice exercise)
 CREATE TABLE IF NOT EXISTS retest_item (
   id                        SERIAL PRIMARY KEY,
   user_id                   TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
@@ -370,7 +395,7 @@ CREATE TABLE IF NOT EXISTS retest_item (
   kind                      TEXT NOT NULL CHECK (kind IN ('quiz', 'exercise')),
   quiz_item_id              INT  REFERENCES quiz_item(id) ON DELETE CASCADE,
   exercise_id               INT  REFERENCES exercise(id) ON DELETE CASCADE,
-  first_quiz_attempt_id     INT  REFERENCES quiz_attempt(id) ON DELETE SET NULL,       -- lượt sai đầu tiên
+  first_quiz_attempt_id     INT  REFERENCES quiz_attempt(id) ON DELETE SET NULL,       -- first wrong attempt
   first_exercise_attempt_id INT  REFERENCES exercise_attempt(id) ON DELETE SET NULL,
   wrong_count               INT  NOT NULL DEFAULT 0 CHECK (wrong_count BETWEEN 0 AND 3),
   status                    TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'cleared', 'escalated')),
@@ -380,3 +405,199 @@ CREATE TABLE IF NOT EXISTS retest_item (
 );
 
 CREATE INDEX IF NOT EXISTS retest_pending ON retest_item (user_id, course_id, created_at) WHERE status = 'pending';
+
+-- Standard SQL exercises are loaded from tests/fixtures/sql-exercises.json by their stable code (L5).
+ALTER TABLE exercise ADD COLUMN IF NOT EXISTS code TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS exercise_code_uq ON exercise (code);
+
+/* ====================================================================
+   Advisor requests (09/12/2026): mentor accounts, reminders, make-up tasks.
+   Safe to run repeatedly.
+   ==================================================================== */
+
+-- Role of an account: a mentor only reads the progress of students who accepted the link.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'mentor'));
+-- Email reminders are opt-in (in-app notifications are always on).
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS email_reminders BOOLEAN NOT NULL DEFAULT FALSE;
+-- Avatar chosen by the user: NULL = first letter of the name, or color:… / icon:…:… / data:image/… (backend/src/auth/avatar.ts).
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS avatar TEXT;
+
+-- Mentor ↔ student link. The mentor asks by email, the student accepts; either side can end it.
+CREATE TABLE IF NOT EXISTS mentor_link (
+  id         SERIAL PRIMARY KEY,
+  mentor_id  TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  student_id TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  status     TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'revoked')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at TIMESTAMPTZ,
+  UNIQUE (mentor_id, student_id),
+  CHECK (mentor_id <> student_id)
+);
+
+-- In-app notifications. dedupe_key stops the same reminder from being created twice (e.g. "overdue:2026-12-09").
+CREATE TABLE IF NOT EXISTS notification (
+  id         SERIAL PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL CHECK (kind IN ('today', 'overdue', 'inactive', 'mentor_nudge', 'mentor_request', 'makeup')),
+  title      TEXT NOT NULL,
+  body       TEXT NOT NULL,
+  task_id    INT  REFERENCES task(id) ON DELETE SET NULL,
+  sender_id  TEXT REFERENCES app_user(id) ON DELETE SET NULL,
+  dedupe_key TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  read_at    TIMESTAMPTZ,
+  UNIQUE (user_id, dedupe_key)
+);
+CREATE INDEX IF NOT EXISTS notification_unread ON notification (user_id, created_at DESC) WHERE read_at IS NULL;
+
+-- Outgoing emails. Without SMTP settings the backend only writes here and logs (simulated mail for the demo).
+CREATE TABLE IF NOT EXISTS email_outbox (
+  id              SERIAL PRIMARY KEY,
+  user_id         TEXT REFERENCES app_user(id) ON DELETE CASCADE,
+  notification_id INT  REFERENCES notification(id) ON DELETE SET NULL,
+  to_email        TEXT NOT NULL,
+  subject         TEXT NOT NULL,
+  body            TEXT NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'simulated' CHECK (status IN ('simulated', 'sent', 'failed')),
+  error           TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Missed task: why it was missed, and the make-up task created for it.
+ALTER TABLE task ADD COLUMN IF NOT EXISTS miss_reason TEXT CHECK (miss_reason IN ('no_access', 'busy', 'sick', 'forgot', 'other'));
+ALTER TABLE task ADD COLUMN IF NOT EXISTS miss_note   TEXT;
+ALTER TABLE task ADD COLUMN IF NOT EXISTS makeup_of   INT REFERENCES task(id) ON DELETE SET NULL;
+
+-- Weekly report versions (RPT-04): generating again adds a new version (column `version` above); an earlier snapshot is never overwritten.
+ALTER TABLE report DROP CONSTRAINT IF EXISTS report_user_id_course_id_period_start_key;
+CREATE UNIQUE INDEX IF NOT EXISTS report_version_uq ON report (user_id, course_id, period_start, version);
+ALTER TABLE report ADD COLUMN IF NOT EXISTS model TEXT;   -- LLM that wrote the narrative; NULL = no LLM call (no data, or template)
+
+-- Soft block (SES-07): the student may skip today's redo with a reason; the item stays pending and blocks again tomorrow.
+ALTER TABLE retest_item ADD COLUMN IF NOT EXISTS skipped_on DATE;
+
+-- owner_id NULL = a built-in document shared by every account of its course, synced from ai-service's base corpus (src/data/shared-docs.service.ts).
+ALTER TABLE document ALTER COLUMN owner_id DROP NOT NULL;
+
+-- A student joined a built-in course (named it in the survey or added it by name, see src/data/course-match.ts).
+-- A built-in course is shown only to students who joined it or have a goal or a document in it.
+CREATE TABLE IF NOT EXISTS course_enrollment (
+  user_id    TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  course_id  TEXT NOT NULL REFERENCES course(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, course_id)
+);
+
+/* ====================================================================
+   Practice from the student's documents (20/12/2026). Safe to run repeatedly.
+   ==================================================================== */
+
+-- Topics found by the LLM in a student's document (source 'generated', owner_id = the student), and where each topic is taught.
+ALTER TABLE topic DROP CONSTRAINT IF EXISTS topic_source_check;
+ALTER TABLE topic ADD CONSTRAINT topic_source_check CHECK (source IN ('seeded', 'confirmed', 'generated'));
+CREATE TABLE IF NOT EXISTS topic_source (
+  user_id     TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  topic_id    INT  NOT NULL REFERENCES topic(id) ON DELETE CASCADE,
+  document_id INT  NOT NULL REFERENCES document(id) ON DELETE CASCADE,
+  chunk_ids   TEXT[] NOT NULL,                  -- chunk ids of ai-service's index
+  PRIMARY KEY (user_id, topic_id, document_id)
+);
+
+-- Where a generated question comes from: {documentId, doc, pages, page, quote}; quote is copied word for word from the document.
+ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS source JSONB;
+-- Deleting an account removes its topics and its questions in one statement, whichever goes first.
+ALTER TABLE quiz_item DROP CONSTRAINT IF EXISTS quiz_item_topic_id_fkey;
+ALTER TABLE quiz_item ADD CONSTRAINT quiz_item_topic_id_fkey FOREIGN KEY (topic_id) REFERENCES topic(id) ON DELETE SET NULL;
+
+-- 'practice' = a quiz taken on the Practice page, not tied to a task.
+ALTER TABLE quiz_session ALTER COLUMN task_id DROP NOT NULL;
+ALTER TABLE quiz_session DROP CONSTRAINT IF EXISTS quiz_session_kind_check;
+ALTER TABLE quiz_session ADD CONSTRAINT quiz_session_kind_check CHECK (kind IN ('end_of_session', 'retest', 'practice') AND (kind = 'practice' OR task_id IS NOT NULL));
+
+-- FALSE = a wrong answer from free practice: listed for redo, but it does not block the next study session.
+ALTER TABLE retest_item ADD COLUMN IF NOT EXISTS blocks BOOLEAN NOT NULL DEFAULT TRUE;
+
+/* ====================================================================
+   Personal schedule, spaced review and skills (20/12/2026). Safe to run repeatedly.
+   ==================================================================== */
+
+-- Hours of the week the student can study, drawn on the Schedule page. No row = not set (07:00–22:30 minus busy hours is used).
+CREATE TABLE IF NOT EXISTS free_slot (
+  id       SERIAL PRIMARY KEY,
+  user_id  TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  weekday  INT  NOT NULL CHECK (weekday BETWEEN 1 AND 7),   -- 1 = Monday … 7 = Sunday
+  start_at TIME NOT NULL,
+  end_at   TIME NOT NULL,
+  CHECK (end_at > start_at)
+);
+CREATE INDEX IF NOT EXISTS free_slot_user ON free_slot (user_id);
+
+-- Spaced review of a question once answered wrong: due 1 day after the mistake, then 3, 7, 16 days after each right answer.
+CREATE TABLE IF NOT EXISTS review_card (
+  user_id   TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  item_id   INT  NOT NULL REFERENCES quiz_item(id) ON DELETE CASCADE,
+  course_id TEXT NOT NULL REFERENCES course(id) ON DELETE CASCADE,
+  step      INT  NOT NULL DEFAULT 0 CHECK (step BETWEEN 0 AND 4),
+  due_on    DATE NOT NULL,
+  lapses    INT  NOT NULL DEFAULT 1,
+  last_on   DATE,
+  done      BOOLEAN NOT NULL DEFAULT FALSE,
+  PRIMARY KEY (user_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS review_due ON review_card (user_id, due_on) WHERE NOT done;
+-- Wrong answers still open from before this table existed.
+INSERT INTO review_card (user_id, item_id, course_id, due_on, lapses)
+SELECT DISTINCT ON (user_id, quiz_item_id) user_id, quiz_item_id, course_id, (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 1, GREATEST(wrong_count, 1)
+  FROM retest_item WHERE kind = 'quiz' AND status IN ('pending', 'escalated') ORDER BY user_id, quiz_item_id, id DESC
+ON CONFLICT DO NOTHING;
+
+-- Thinking skill a question asks for (Bloom, 4 levels); NULL = not labelled (questions written before 20/12).
+ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS skill TEXT CHECK (skill IN ('remember', 'understand', 'apply', 'analyze'));
+
+-- Reminder for wrong answers due for review.
+ALTER TABLE notification DROP CONSTRAINT IF EXISTS notification_kind_check;
+ALTER TABLE notification ADD CONSTRAINT notification_kind_check CHECK (kind IN ('today', 'review', 'overdue', 'inactive', 'mentor_nudge', 'mentor_request', 'makeup', 'mentor_message'));
+
+-- Chat between a mentor and a student, one thread per mentor_link (docs/design-mentor-chat.md).
+-- Plain text only. The mentor reads while the link is 'accepted'; after 'revoked' only the student keeps the history.
+CREATE TABLE IF NOT EXISTS mentor_message (
+  id         BIGSERIAL PRIMARY KEY,
+  link_id    INT  NOT NULL REFERENCES mentor_link(id) ON DELETE CASCADE,
+  sender_id  TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  body       TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 1000),
+  task_id    INT  REFERENCES task(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  read_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS mentor_message_thread ON mentor_message (link_id, id DESC);
+CREATE INDEX IF NOT EXISTS mentor_message_unread ON mentor_message (link_id) WHERE read_at IS NULL;
+-- One optional image per message (JPEG/PNG/WebP, at most 2 MB, content checked by magic bytes in chat/chat-image.ts).
+-- The list endpoint never reads these columns; the image is served by its own route that re-checks access.
+-- A message needs text or an image.
+ALTER TABLE mentor_message ADD COLUMN IF NOT EXISTS image      BYTEA;
+ALTER TABLE mentor_message ADD COLUMN IF NOT EXISTS image_type TEXT CHECK (image_type IN ('jpeg', 'png', 'webp'));
+ALTER TABLE mentor_message DROP CONSTRAINT IF EXISTS mentor_message_body_check;
+ALTER TABLE mentor_message DROP CONSTRAINT IF EXISTS mentor_message_content_check;
+ALTER TABLE mentor_message ADD CONSTRAINT mentor_message_content_check
+  CHECK (char_length(body) <= 1000 AND (char_length(body) >= 1 OR image IS NOT NULL) AND ((image IS NULL) = (image_type IS NULL)));
+
+-- A task copied into a new plan version points at the task it came from, so its progress follows when the version is confirmed.
+ALTER TABLE task ADD COLUMN IF NOT EXISTS copied_from INT REFERENCES task(id) ON DELETE SET NULL;
+
+-- Spaced review of SQL exercises: same rules as review_card (quiz/review.ts).
+CREATE TABLE IF NOT EXISTS exercise_review (
+  user_id     TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  exercise_id INT  NOT NULL REFERENCES exercise(id) ON DELETE CASCADE,
+  step        INT  NOT NULL DEFAULT 0 CHECK (step BETWEEN 0 AND 4),
+  due_on      DATE NOT NULL,
+  lapses      INT  NOT NULL DEFAULT 1,
+  last_on     DATE,
+  done        BOOLEAN NOT NULL DEFAULT FALSE,
+  PRIMARY KEY (user_id, exercise_id)
+);
+CREATE INDEX IF NOT EXISTS exercise_review_due ON exercise_review (user_id, due_on) WHERE NOT done;
+-- Exercises already waiting for a redo before this table existed.
+INSERT INTO exercise_review (user_id, exercise_id, due_on)
+SELECT DISTINCT ON (user_id, exercise_id) user_id, exercise_id, (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 1
+  FROM retest_item WHERE kind = 'exercise' AND status = 'pending' ORDER BY user_id, exercise_id, id DESC
+ON CONFLICT DO NOTHING;

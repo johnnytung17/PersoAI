@@ -1,4 +1,4 @@
-# Thí nghiệm A/B — tách khỏi app để app không nặng thêm.
-# run_ab.py dùng lõi ai-service/rag/ nên cần các gói của ai-service; gói chỉ dùng cho A/B
-# (ví dụ vẽ biểu đồ, xuất bảng chấm mù) thêm vào dưới dòng này, không thêm vào ai-service/requirements.txt.
+# A/B experiments — kept apart from the app so the app does not get heavier.
+# run_ab.py uses the ai-service/rag/ core so it needs ai-service's packages; packages used only for A/B
+# (e.g. plotting, blind-grading table export) go below this line, not into ai-service/requirements.txt.
 -r ../ai-service/requirements.txt

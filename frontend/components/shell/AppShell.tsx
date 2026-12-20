@@ -1,14 +1,22 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { BookOpen, ChevronDown, Database, LogOut, Menu, X } from "lucide-react";
+import { BookOpen, Camera, ChevronDown, LogOut, Menu, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChatWidget } from "@/components/chat/ChatWidget";
-import { api } from "@/lib/api";
+import { AvatarDialog } from "@/components/profile/AvatarDialog";
+import { Avatar } from "@/components/ui/Avatar";
+import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
-import { accountItems, course, navItems, todayIso, todayLabel } from "@/lib/mock";
+import { accountItems, navItems } from "@/lib/mock";
+import { NotificationBell } from "./NotificationBell";
+
+// A mentor only reads the students who accepted (advisor request #1): one page plus privacy.
+const mentorNav = [{ href: "/mentor", label: "Học viên của tôi", short: "Học viên" }];
+const mentorAccount = [{ href: "/quyen-rieng-tu", label: "Quyền riêng tư", short: "Riêng tư" }];
+const MENTOR_ROUTES = ["/mentor", "/quyen-rieng-tu"];
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -24,12 +32,15 @@ function Logo() {
   );
 }
 
-// Menu avatar: hồ sơ, khảo sát lại, quyền riêng tư, đăng xuất.
+// Avatar menu: change avatar, profile, redo survey, privacy, log out.
 function AccountMenu() {
   const [open, setOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const ref = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
-  const { user, logout } = useDemo();
+  const { user, logout, role } = useDemo();
+  const items = role === "mentor" ? mentorAccount : accountItems;
 
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
@@ -51,15 +62,14 @@ function AccountMenu() {
   return (
     <div ref={ref} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className="focus-ring flex items-center gap-1.5 rounded-full p-0.5 pr-1.5 hover:bg-slate-50"
       >
-        <span className="grid h-8 w-8 place-items-center rounded-full bg-indigo-600 text-sm font-semibold text-white" aria-hidden>
-          {user.initials}
-        </span>
+        <Avatar value={user.avatar} initials={user.initials} className="h-8 w-8 text-sm" />
         <span className="sr-only">Tài khoản {user.name}</span>
         <ChevronDown className="h-4 w-4 text-ink-500" aria-hidden />
       </button>
@@ -67,11 +77,27 @@ function AccountMenu() {
         <div role="menu" className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-lift">
           <div className="border-b border-line px-4 py-3">
             <p className="text-sm font-semibold text-ink-900">
-              {user.name} · {user.className}
+              {user.name}
+              {user.className && ` · ${user.className}`}
             </p>
-            <p className="text-xs text-ink-500">Sinh viên</p>
+            {/* Role only: an account may belong to a working person or a lecturer, so never assume "Sinh viên". */}
+            <p className="text-xs text-ink-500">{role === "mentor" ? "Mentor" : "Học viên"}</p>
           </div>
-          {accountItems.map((item) => (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              // Focus the trigger first: the menu item disappears, and the dialog gives focus back to the last focused element.
+              triggerRef.current?.focus();
+              setOpen(false);
+              setAvatarOpen(true);
+            }}
+            className="focus-ring flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-ink-700 hover:bg-indigo-50 hover:text-indigo-700"
+          >
+            <Camera className="h-4 w-4" aria-hidden />
+            Đổi ảnh đại diện
+          </button>
+          {items.map((item) => (
             <Link key={item.href} role="menuitem" href={item.href} className="focus-ring block px-4 py-2.5 text-sm text-ink-700 hover:bg-indigo-50 hover:text-indigo-700">
               {item.label}
             </Link>
@@ -82,48 +108,45 @@ function AccountMenu() {
           </Link>
         </div>
       )}
+      <AvatarDialog open={avatarOpen} onClose={() => setAvatarOpen(false)} />
     </div>
   );
 }
 
-function CourseAndStatus({ dbOnline }: { dbOnline: boolean | null }) {
-  const [courseValue, setCourseValue] = useState("csdl");
-  const { setup } = useDemo();
+function CourseAndStatus() {
+  // The student's own courses; picking one is remembered and the Roadmap / Plan / Courses pages follow it.
+  // Nothing to choose between with 0 or 1 course: no select (0 courses shows a link to add one; loading shows nothing).
+  const { courses, courseId, setCourseId } = useCourseChoice();
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <label htmlFor="course-select" className="sr-only">
-        Chọn môn học
-      </label>
-      {!setup.course ? (
+      {courses && courses.length === 0 && (
         <Link href="/mon-hoc" className="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-dashed border-line-strong px-3 py-1.5 text-sm font-semibold text-indigo-600 hover:border-indigo-600">
           <BookOpen className="h-4 w-4" aria-hidden />
           Chưa có môn · Thêm môn học
         </Link>
-      ) : (
+      )}
+      {courses && courses.length >= 2 && (
+      <>
+      <label htmlFor="course-select" className="sr-only">
+        Chọn môn học
+      </label>
       <div className="relative">
         <BookOpen className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-600" aria-hidden />
         <select
           id="course-select"
-          value={courseValue}
-          onChange={(e) => setCourseValue(e.target.value)}
-          className="focus-ring cursor-pointer appearance-none rounded-lg border border-line-strong bg-white py-1.5 pl-8 pr-8 text-sm font-semibold text-ink-900 hover:border-ink-500"
+          value={courseId}
+          onChange={(e) => setCourseId(e.target.value)}
+          className="focus-ring max-w-[260px] cursor-pointer appearance-none truncate rounded-lg border border-line-strong bg-white py-1.5 pl-8 pr-8 text-sm font-semibold text-ink-900 hover:border-ink-500"
         >
-          <option value="csdl">{course.label}</option>
+          {courses.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
         </select>
         <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-500" aria-hidden />
       </div>
-      )}
-      <time dateTime={todayIso} className="text-sm text-ink-500">
-        {todayLabel}
-      </time>
-      {dbOnline !== null && (
-        <span
-          className={`pill ${dbOnline ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-ink-500"}`}
-          title={dbOnline ? "Dữ liệu đọc/ghi từ PostgreSQL qua NestJS" : "Chưa kết nối PostgreSQL, đang hiển thị dữ liệu mẫu"}
-        >
-          <Database className="h-3.5 w-3.5" aria-hidden />
-          {dbOnline ? "PostgreSQL" : "Dữ liệu mẫu"}
-        </span>
+      </>
       )}
     </div>
   );
@@ -131,12 +154,11 @@ function CourseAndStatus({ dbOnline }: { dbOnline: boolean | null }) {
 
 function Header({ pathname }: { pathname: string }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [dbOnline, setDbOnline] = useState<boolean | null>(null);
-  const { logout } = useDemo();
+  const { logout, role } = useDemo();
+  const isMentor = role === "mentor";
+  const nav = isMentor ? mentorNav : navItems;
+  const account = isMentor ? mentorAccount : accountItems;
 
-  useEffect(() => {
-    api<{ database: string }>("/health").then((h) => setDbOnline(h ? h.database.includes("connected") : false));
-  }, []);
   useEffect(() => setMobileOpen(false), [pathname]);
 
   return (
@@ -154,7 +176,7 @@ function Header({ pathname }: { pathname: string }) {
         <Logo />
         <nav aria-label="Điều hướng chính" className="hidden h-full lg:block">
           <ul className="flex h-full items-stretch gap-1">
-            {navItems.map((item) => {
+            {nav.map((item) => {
               const active = isActive(pathname, item.href);
               return (
                 <li key={item.href} className="relative flex">
@@ -181,16 +203,19 @@ function Header({ pathname }: { pathname: string }) {
           </ul>
         </nav>
         <div className="ml-auto flex items-center gap-4">
-          <div className="hidden 2xl:block">
-            <CourseAndStatus dbOnline={dbOnline} />
-          </div>
+          {!isMentor && (
+            <div className="hidden 2xl:block">
+              <CourseAndStatus />
+            </div>
+          )}
+          {!isMentor && <NotificationBell />}
           <AccountMenu />
         </div>
       </div>
 
-      <div className="hidden border-t border-line bg-white lg:block 2xl:hidden">
+      <div className={`hidden border-t border-line bg-white ${isMentor ? "" : "lg:block"} 2xl:hidden`}>
         <div className="mx-auto max-w-page px-4 py-2 sm:px-6 lg:px-8">
-          <CourseAndStatus dbOnline={dbOnline} />
+          <CourseAndStatus />
         </div>
       </div>
 
@@ -204,9 +229,9 @@ function Header({ pathname }: { pathname: string }) {
             className="overflow-hidden border-t border-line bg-white lg:hidden"
           >
             <div className="space-y-4 px-4 py-4 sm:px-6">
-              <CourseAndStatus dbOnline={dbOnline} />
+              {!isMentor && <CourseAndStatus />}
               <ul className="space-y-1">
-                {[...navItems, ...accountItems].map((item) => {
+                {[...nav, ...account].map((item) => {
                   const active = isActive(pathname, item.href);
                   return (
                     <li key={item.href}>
@@ -241,7 +266,25 @@ const AUTH_ROUTES = ["/dang-nhap", "/dang-ky"];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
-  if (AUTH_ROUTES.some((r) => pathname.startsWith(r))) return <>{children}</>;
+  const router = useRouter();
+  const { session, role } = useDemo();
+  const isAuthRoute = AUTH_ROUTES.some((r) => pathname.startsWith(r));
+  const mentorAway = role === "mentor" && !MENTOR_ROUTES.some((r) => pathname.startsWith(r));
+
+  // AUTH-02: every page except login/registration needs a valid session, otherwise redirect to the login page.
+  useEffect(() => {
+    if (!isAuthRoute && session === "out") router.replace("/dang-nhap");
+    else if (!isAuthRoute && session === "in" && mentorAway) router.replace("/mentor");
+  }, [isAuthRoute, session, mentorAway, router]);
+
+  if (isAuthRoute) return <>{children}</>;
+  if (session !== "in" || mentorAway) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-white" role="status" aria-live="polite">
+        <p className="text-sm text-ink-500">{session === "loading" ? "Đang kiểm tra phiên đăng nhập…" : mentorAway ? "Đang chuyển tới danh sách học viên…" : "Đang chuyển về trang đăng nhập…"}</p>
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen bg-white">
       <a
@@ -262,7 +305,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {children}
       </motion.main>
-      <ChatWidget pathname={pathname} />
+      {role !== "mentor" && <ChatWidget pathname={pathname} />}
     </div>
   );
 }

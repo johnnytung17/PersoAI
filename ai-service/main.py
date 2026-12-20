@@ -1,33 +1,112 @@
-"""PersoAI — dịch vụ AI (FastAPI): /qa gọi lõi rag/ bằng cấu hình prod.
+"""PersoAI — AI service (FastAPI): /qa calls the rag/ core with the prod config.
 
-App chỉ chạy một bản: config/prod.yaml (hybrid + re-rank). So sánh A/B chạy riêng bằng experiments/run_ab.py
-trên cùng lõi rag/. Đặt PERSOAI_CONFIG để trỏ sang file cấu hình khác khi cần.
+The app runs a single variant: config/prod.yaml (hybrid + re-rank). A/B comparison runs separately via experiments/run_ab.py
+on the same rag/ core. Set PERSOAI_CONFIG to point to a different config file when needed.
 
-Chạy: python -m uvicorn main:app --port 5000
+Run: python -m uvicorn main:app --port 5000
 """
 
 from __future__ import annotations
 
+import base64
+import asyncio
+import binascii
 import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from rag import PROD_CONFIG, RagPipeline, load_config
+from llm import TASK_MODELS, BudgetExceeded, BudgetTracker, LLMJSONError, LLMRefusal, provider_for
+import time
+
+from rag import PROD_CONFIG, ROOT, RagPipeline, load_config, qa_llm
+from rag.pipeline import Retrieval
+from rag.rerank import rerank
+from rag.text import content_tokens
+from base_corpus import base_documents
+from rag.pages import PageStore
+from study import quiz as quiz_gen
+from study import smalltalk
+from study.course import clean_course_name, provider_for_course
+from study.focus import FocusFinder, PageTexts, add_focus, find_page
+from study.jsoncall import complete_json
+from study.followup import MAX_TURNS, merge_usage, standalone_question
+from rag.ingest import MAX_FILE_BYTES, ChunkStore, IngestError, IngestService, NoTextError, UnsupportedFormat, load_bge_counter, tokenizer_counter
 
 logging.basicConfig(level=logging.INFO)
+
+
+def load_env_file(path: Path) -> None:
+    """Read ai-service/.env (KEY=VALUE) into os.environ; variables already set and empty values are left unchanged."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        value = value.strip().strip("'\"")
+        if value:
+            os.environ.setdefault(key.strip(), value)
+
+
+load_env_file(Path(__file__).resolve().parent / ".env")
 CONFIG_PATH = Path(os.environ.get("PERSOAI_CONFIG", PROD_CONFIG))
-state: Dict[str, RagPipeline] = {}
+UPLOADS_PATH = Path(os.environ.get("PERSOAI_UPLOADS", ROOT / "data" / "corpus" / "uploads.jsonl"))
+PAGES = PageStore(Path(os.environ.get("PERSOAI_UPLOAD_FILES", ROOT / "data" / "uploads" / "files")), ROOT / "data" / "raw")
+PAGE_TEXTS = PageTexts()
+state: Dict[str, Any] = {}
+
+
+class AppRagPipeline(RagPipeline):
+    """The app's pipeline: the base corpus (cfg.corpus, the slides in data/raw/) is shared by every student of its course.
+
+    The chunks of the base corpus were built with owner u-tung (the experiments ask as that owner). In the app every
+    account sees them in the built-in course, next to its own uploads; uploads stay visible only to their owner (RAG-01).
+    The experiments (experiments/run_ab.py) use RagPipeline directly, so this policy does not change RQ1, and rag/*.py
+    (locked by sha256 in experiments/locked-config.json) is left untouched. Same steps as RagPipeline.retrieve,
+    only the candidate filter differs.
+    """
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self.shared_ids = {c.id for c in self.chunks}  # loaded from cfg.corpus before any upload is merged in
+
+    def retrieve(self, question: str, owner: str, course: str) -> Retrieval:
+        t0 = time.perf_counter()
+        q = content_tokens(question)
+        ids = [i for i, c in enumerate(self.chunks) if c.course == course and (c.owner == owner or c.id in self.shared_ids)]
+        candidates = self._first_stage(question, q, ids) if ids else []
+        t1 = time.perf_counter()
+        if self.cfg.rerank.enabled and candidates:
+            scores = rerank(self.cfg.rerank.method, q, [self.chunks[i] for i, _ in candidates], [s for _, s in candidates], question=question, bge=self.bge)
+            ranked = sorted(zip((i for i, _ in candidates), scores), key=lambda x: (-x[1], self.chunks[x[0]].id))
+        else:
+            ranked = list(candidates)
+        t2 = time.perf_counter()
+        return Retrieval(q, candidates, ranked, ranked[: self.cfg.answer.top_k], {"first_stage": (t1 - t0) * 1000, "rerank": (t2 - t1) * 1000})
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Nạp mô hình và mã hoá kho một lần khi khởi động; lỗi thì dừng hẳn thay vì chạy âm thầm cấu hình khác.
-    state["rag"] = RagPipeline(load_config(CONFIG_PATH))
+    # Load the model and encode the corpus once at startup; on error, stop outright instead of silently running a different config.
+    rag = AppRagPipeline(load_config(CONFIG_PATH))
+    state["rag"] = rag
+    counter = tokenizer_counter(rag.encoder.tokenizer) if rag.encoder else load_bge_counter()
+    state["ingest"] = IngestService(rag, ChunkStore(UPLOADS_PATH), counter)  # merge the base corpus + uploaded documents
+    state["focus"] = FocusFinder(rag.encoder.encode) if rag.encoder else None
+    # Claude (L1). Without ANTHROPIC_API_KEY the app still runs and /qa falls back to extractive answers.
+    state["llm_cache"] = {}
+    if os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("PERSOAI_LLM", "on") != "off":
+        tracker = BudgetTracker()  # one tracker for every task so the cost cap is shared
+        state["llm"] = {t: provider_for(t, tracker) for t in TASK_MODELS}
+    else:
+        state["llm"] = None
+        logging.getLogger("main").warning("ANTHROPIC_API_KEY is not set: /qa uses extractive answers, /llm/json is disabled")
     yield
     state.clear()
 
@@ -35,11 +114,24 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="PersoAI ai-service", version="3.0.0", lifespan=lifespan)
 
 
+class ChatTurn(BaseModel):
+    question: str = Field(..., max_length=500)
+    answer: str = Field(..., max_length=4000)
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=500)
     owner: str = "u-tung"
     course: str = "csdl"
+    course_name: str = Field("", max_length=120)  # shown to the LLM for courses other than the built-in one
     task_id: Optional[str] = None
+    task_context: str = Field("không có", max_length=300)
+    learning_style: Literal["read", "examples", "practice", "mixed"] = "mixed"
+    explain_language: Literal["vi", "en", "mixed"] = "vi"
+    # CHAT-09: follow-up on the same Top-5 as the answer to `question`. Needs the LLM (no extractive version).
+    mode: Literal["answer", "expand", "example"] = "answer"
+    # Last turns of the same conversation, oldest first; used only to resolve a follow-up question (mode "answer").
+    history: List[ChatTurn] = Field(default_factory=list, max_length=MAX_TURNS)
 
 
 @app.get("/health")
@@ -51,13 +143,267 @@ def health() -> Dict:
         "config": rag.cfg.name,
         "chunks": len(rag.chunks),
         "dense": rag.encoder.device if rag.encoder else None,
+        "llm": bool(state.get("llm")),
     }
 
 
-# async def: chạy trên luồng chính của uvicorn. Gọi BGE-M3 từ luồng phụ (threadpool của FastAPI khi dùng def)
-# làm torch 2.14 trên Python 3.15 bị segfault; mỗi câu chỉ chiếm luồng ~20–90 ms nên chấp nhận được.
+# async def: runs on the main uvicorn thread. Calling BGE-M3 from a worker thread (FastAPI's threadpool when using def)
+# makes torch 2.14 on Python 3.15 segfault; each question only occupies the thread for ~20–90 ms, which is acceptable.
 @app.post("/qa")
 async def qa(req: AskRequest) -> Dict:
-    out = state["rag"].answer(req.question, req.owner, req.course)
+    rag = state["rag"]
+    llm = state.get("llm")
+    if req.mode != "answer" and not llm:
+        raise HTTPException(status_code=503, detail="Giải thích thêm cần trợ lý AI, hiện chưa bật.")
+    original, rewrite = req.question, None
+    if llm and req.mode == "answer" and req.history:  # before retrieval, which only sees the question text
+        question, rewrite = await asyncio.to_thread(standalone_question, llm["qa"], original, [t.model_dump() for t in req.history])
+        req = req.model_copy(update={"question": question})
+    if not llm:
+        out = rag.answer(req.question, req.owner, req.course)
+    else:
+        prep = qa_llm.prepare(rag, req.question, req.owner, req.course)  # torch: main thread
+        provider = provider_for_course(llm["qa"], req.course, req.course_name)
+        # One cache per prompt wording: the course name is not part of the adapter's cache key.
+        caches = state["llm_cache"]
+        if sum(len(c) for c in caches.values()) > 500:  # bound the in-memory cache
+            caches.clear()
+        cache = caches.setdefault("" if provider is llm["qa"] else clean_course_name(req.course_name), {})
+        # The blocking Claude call (seconds) runs in a worker thread so the event loop keeps serving; it uses no torch.
+        if req.mode != "answer":
+            out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, req.question, req.mode, provider, cache, explain_language=req.explain_language)
+        else:
+            out = await asyncio.to_thread(answer_or_explain, rag, prep, req, provider, cache)
+    if out["sources"] and state.get("focus"):  # torch + PyMuPDF: main thread
+        try:
+            add_focus(out, req.question, state["focus"], lambda doc: _page_texts(req.owner, req.course, doc))
+        except Exception:  # only a reading aid: the answer and its sources stay valid without it
+            logging.getLogger("main").exception("add_focus")
+    if rewrite:
+        merge_usage(out.get("llm"), rewrite)
+    if req.mode == "answer" and out["refusal"]:  # a refusal is cold for "Chào bạn": answer conversation as conversation
+        out = await asyncio.to_thread(_chat_instead_of_refusal, out, original, req, llm)
+    if req.question != original:
+        out["standaloneQuestion"] = req.question
     out["taskId"] = req.task_id
     return out
+
+
+def _chat_instead_of_refusal(out: Dict, original: str, req: AskRequest, llm) -> Dict:
+    """Small talk (greeting, thanks, questions about the assistant) gets a friendly reply, not 'insufficient evidence'.
+
+    Course questions without evidence keep the refusal. Not part of the RQ2 measurements (qa_llm.respond is untouched).
+    """
+    name = clean_course_name(req.course_name)
+    reply = smalltalk.canned_reply(original, name)
+    if reply:
+        return smalltalk.as_chat_answer(out, reply)
+    if not llm:
+        return out
+    reply, kind, usage = smalltalk.chat_reply(provider_for_course(llm["qa"], req.course, req.course_name), original, [t.model_dump() for t in req.history], name)
+    return smalltalk.as_chat_answer(out, reply, usage, general=kind == "general") if reply else out
+
+
+def answer_or_explain(rag, prep, req: AskRequest, provider, cache) -> Dict:
+    """The short structured answer (same as RQ2). If the post-check rejected it twice, try once more as a short free text.
+
+    Two attempts and still refused mostly means the 3-point format did not fit the evidence (5/32 answerable questions in RQ2).
+    The free-text version has the same grounding rule (only [S] tags of the retrieved evidence) and may itself refuse.
+    This step is not part of the RQ2 measurements, which call qa_llm.respond directly.
+    """
+    out = qa_llm.respond(rag, prep, req.question, provider, cache, task_context=req.task_context, learning_style=req.learning_style, explain_language=req.explain_language)
+    first = out.get("llm") or {}
+    if not out["refusal"] or (first.get("attempts") or 0) < 2:
+        return out
+    try:
+        longer = qa_llm.respond_followup(rag, prep, req.question, "expand", provider, cache, explain_language=req.explain_language)
+    except Exception as e:
+        logging.getLogger("main").warning("free-text answer failed: %s", type(e).__name__)
+        return out
+    second = longer.get("llm") or {}
+    usage = {**first, **{k: (first.get(k) or 0) + (second.get(k) or 0) for k in ("tokensIn", "tokensOut", "costUsd", "attempts")}}
+    if longer["refusal"]:
+        return {**out, "llm": usage}
+    longer.pop("mode", None)
+    return {**longer, "extended": True, "llm": usage}
+
+
+# Generic JSON call to Claude for the other features (quiz, feedback). Like /ingest, only NestJS may call it (never the browser).
+class LlmJsonRequest(BaseModel):
+    task: Literal["qa", "quiz", "feedback"]
+    system: str = Field(..., min_length=1, max_length=4000)
+    user: str = Field(..., min_length=1, max_length=20000)
+    max_tokens: int = Field(1500, ge=1, le=4000)
+
+
+@app.post("/llm/json")
+async def llm_json(req: LlmJsonRequest) -> Dict:
+    llm = state.get("llm")
+    if not llm:
+        raise HTTPException(503, {"code": "llm_disabled", "message": "Chưa cấu hình ANTHROPIC_API_KEY."})
+    try:
+        data, usage = await asyncio.to_thread(complete_json, llm[req.task], req.system, req.user, req.max_tokens)
+    except BudgetExceeded:
+        raise HTTPException(429, {"code": "budget_exceeded", "message": "Tạm hết hạn mức LLM."})
+    except LLMRefusal:
+        raise HTTPException(422, {"code": "model_refusal", "message": "Mô hình từ chối trả lời."})
+    except LLMJSONError:
+        raise HTTPException(502, {"code": "invalid_json", "message": "Mô hình không trả về JSON hợp lệ."})
+    except Exception as e:
+        raise HTTPException(502, {"code": "llm_error", "message": f"Lỗi gọi LLM: {type(e).__name__}"})
+    return {"data": data, **usage.public()}
+
+
+# Document ingestion (K6). `owner` is taken by NestJS from the login session and passed along; ai-service must not be exposed to the browser.
+# Files are sent as base64 in JSON (no python-multipart needed). The endpoints are async def because rebuilding the index involves
+# vector encoding with torch, which must run on the main thread (see the note at /qa).
+class IngestRequest(BaseModel):
+    owner: str = Field(..., min_length=1, max_length=64)
+    course: str = Field("csdl", min_length=1, max_length=32)
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_b64: str = Field(..., max_length=MAX_FILE_BYTES * 4 // 3 + 16)
+    kind: Literal["course", "own_work"] = "course"
+
+
+@app.post("/ingest")
+async def ingest(req: IngestRequest) -> Dict:
+    try:
+        data = base64.b64decode(req.content_b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(422, {"code": "invalid_base64", "message": "content_b64 không phải base64 hợp lệ"})
+    try:
+        result = state["ingest"].ingest(req.owner, req.course, req.filename, data, req.kind)
+        PAGES.save(req.owner, req.course, result["doc"], data)  # keep the original PDF so its pages can be shown as slides
+        return result
+    except UnsupportedFormat as e:
+        raise HTTPException(415, {"code": "unsupported_format", "message": str(e)})
+    except NoTextError as e:
+        raise HTTPException(422, {"code": "no_text", "message": str(e)})
+    except IngestError as e:
+        raise HTTPException(422, {"code": "invalid_document", "message": str(e)})
+
+
+@app.delete("/ingest")
+async def ingest_delete(owner: str, doc: str, course: str = "csdl") -> Dict:
+    PAGES.remove(owner, course, doc)
+    return state["ingest"].delete(owner, course, doc)
+
+
+@app.get("/ingest")
+async def ingest_list(owner: str, course: str = "csdl") -> Dict:
+    return {"documents": state["ingest"].documents(owner, course)}
+
+
+# Built-in documents: what the base corpus holds, so the backend can sync the `document` rows shared by every account.
+@app.get("/corpus/base")
+async def corpus_base() -> Dict:
+    return base_documents(state["ingest"].base, PAGES.raw_dir, PAGES.count)
+
+
+# Study Corner: page images of a document the student owns or of the shared base corpus (NestJS passes `owner` from the session).
+def _find_pdf(owner: str, course: str, doc: str) -> Optional[Path]:
+    base = any(c.course == course and c.doc == doc for c in state["ingest"].base)
+    return PAGES.find(owner, course, doc, in_base_corpus=base)
+
+
+def _page_texts(owner: str, course: str, doc: str) -> List[str]:
+    try:
+        return PAGE_TEXTS.get(_find_pdf(owner, course, doc))
+    except Exception:  # damaged or missing file: fall back to the chunk text
+        return []
+
+
+def _pdf_path(owner: str, course: str, doc: str):
+    path = _find_pdf(owner, course, doc)
+    if path is None:
+        raise HTTPException(404, {"code": "no_pages", "message": "Chưa có bản gốc PDF của tài liệu này để hiển thị slide"})
+    return path
+
+
+@app.get("/doc/info")
+async def doc_info(owner: str, doc: str, course: str = "csdl") -> Dict:
+    return {"doc": doc, "pages": PAGES.count(_pdf_path(owner, course, doc))}
+
+
+@app.get("/doc/page")
+async def doc_page(owner: str, doc: str, page: int, course: str = "csdl", width: int = 1100) -> Response:
+    try:
+        png = PAGES.render(_pdf_path(owner, course, doc), page, width)
+    except IndexError:
+        raise HTTPException(404, {"code": "no_such_page", "message": f"Tài liệu không có trang {page}"})
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+
+# Quiz from documents (20/12). Same rule as /ingest: `owner` comes from NestJS, and only chunks this owner may read are used.
+class OutlineRequest(BaseModel):
+    owner: str = Field(..., min_length=1, max_length=64)
+    course: str = Field(..., min_length=1, max_length=32)
+    course_name: str = Field("", max_length=120)
+    doc: str = Field(..., min_length=1, max_length=255)
+    known_topics: List[str] = Field(default_factory=list, max_length=100)
+
+
+class QuizTarget(BaseModel):
+    topic: str = Field(..., min_length=1, max_length=120)
+    chunks: List[str] = Field(..., min_length=1, max_length=2000)
+
+
+class QuizRequest(BaseModel):
+    owner: str = Field(..., min_length=1, max_length=64)
+    course: str = Field(..., min_length=1, max_length=32)
+    course_name: str = Field("", max_length=120)
+    targets: List[QuizTarget] = Field(..., min_length=1, max_length=40)
+    n: int = Field(5, ge=1, le=quiz_gen.MAX_QUESTIONS)
+    avoid: List[str] = Field(default_factory=list, max_length=100)
+    skill: Optional[Literal["remember", "understand", "apply", "analyze"]] = None
+
+
+def _readable_chunks(owner: str, course: str) -> List[Any]:
+    rag = state["rag"]
+    return [c for c in rag.chunks if c.course == course and (c.owner == owner or c.id in rag.shared_ids)]
+
+
+async def _study_call(fn, *args):
+    """Run a blocking quiz call in a worker thread and turn its errors into the same codes as /llm/json."""
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except quiz_gen.QuizError as e:
+        raise HTTPException(422, {"code": "no_result", "message": str(e)})
+    except BudgetExceeded:
+        raise HTTPException(429, {"code": "budget_exceeded", "message": "Tạm hết hạn mức LLM."})
+    except LLMRefusal:
+        raise HTTPException(422, {"code": "model_refusal", "message": "Mô hình từ chối xử lý tài liệu này."})
+    except Exception as e:
+        logging.getLogger("main").warning("study: %s: %s", type(e).__name__, e)
+        raise HTTPException(502, {"code": "llm_error", "message": f"Lỗi gọi LLM: {type(e).__name__}"})
+
+
+def _quiz_llm():
+    llm = state.get("llm")
+    if not llm:
+        raise HTTPException(503, {"code": "llm_disabled", "message": "Chưa cấu hình ANTHROPIC_API_KEY."})
+    return llm["quiz"]
+
+
+@app.post("/study/outline")
+async def study_outline(req: OutlineRequest) -> Dict:
+    provider = _quiz_llm()
+    chunks = [c for c in _readable_chunks(req.owner, req.course) if c.doc == req.doc]
+    if not chunks:
+        raise HTTPException(404, {"code": "no_chunks", "message": "Tài liệu chưa có nội dung đã lập chỉ mục."})
+    topics, usage = await _study_call(quiz_gen.outline, provider, req.course_name, req.doc, chunks, req.known_topics)
+    return {"topics": topics, "llm": usage.public()}
+
+
+@app.post("/study/quiz")
+async def study_quiz(req: QuizRequest) -> Dict:
+    provider = _quiz_llm()
+    by_id = {c.id: c for c in _readable_chunks(req.owner, req.course)}
+    targets = [quiz_gen.Target(t.topic, [by_id[i] for i in t.chunks if i in by_id]) for t in req.targets]
+    if not any(t.chunks for t in targets):
+        raise HTTPException(404, {"code": "no_chunks", "message": "Không tìm thấy nội dung tài liệu cho chủ đề đã chọn."})
+    items, dropped, usage = await _study_call(quiz_gen.generate, provider, req.course_name, targets, req.n, req.avoid, None, req.skill)
+    for it in items:  # PyMuPDF: main thread
+        src = it["source"]
+        src["page"] = find_page(src["quote"], src["pages"], _page_texts(req.owner, req.course, src["doc"]))
+    return {"items": items, "dropped": dropped, "llm": usage.public()}

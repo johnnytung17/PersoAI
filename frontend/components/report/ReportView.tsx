@@ -25,6 +25,7 @@ import { api, apiOrError } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useDemo } from "@/lib/demo";
+import { InsightsPanel, type Insights } from "@/components/insights/InsightsPanel";
 
 const toneMap: Record<Metric["tone"], { icon: LucideIcon; chip: string; bar: string }> = {
   indigo: { icon: ListChecks, chip: "bg-indigo-50 text-indigo-600", bar: "bg-indigo-600" },
@@ -33,12 +34,51 @@ const toneMap: Record<Metric["tone"], { icon: LucideIcon; chip: string; bar: str
   amber: { icon: NotebookTabs, chip: "bg-amber-50 text-amber-700", bar: "bg-amber-500" },
 };
 
-// Luyện tập theo chủ đề (RPT-01, HND-08): “đúng X/Y”, “đạt X/Y”, không kết luận thành thạo.
+// Sample practice by topic, only shown when the backend is not reachable (RPT-01, HND-08): “correct X/Y”, “passed X/Y”, no mastery conclusion.
 const practiceByTopic = [
   { topic: "Khóa chính", quiz: "2/3", exercise: "—", retest: "1 chờ" },
   { topic: "Lọc WHERE", quiz: "2/3", exercise: "4/4", retest: "1 chờ" },
   { topic: "JOIN", quiz: "2/3", exercise: "5/5 · 7 lần nộp", retest: "—" },
 ];
+
+function TopicTable({ rows, retest }: { rows: TopicRow[]; retest?: { pending: number; cleared: number; escalated: number } }) {
+  return (
+    <section aria-labelledby="week-topic-heading" className="card overflow-hidden">
+      <h2 id="week-topic-heading" className="px-5 pt-5 text-base font-semibold text-ink-900 sm:px-6">
+        Bài luyện và thực hành trong tuần
+      </h2>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[420px] text-left text-sm">
+          <thead className="bg-muted text-ink-500">
+            <tr>
+              {["Chủ đề", "Bài luyện", "Thực hành SQL"].map((h) => (
+                <th key={h} scope="col" className="px-5 py-2.5 font-semibold sm:px-6">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.topic} className="border-t border-line">
+                <th scope="row" className="px-5 py-3 font-semibold text-ink-900 sm:px-6">
+                  {r.topic}
+                </th>
+                <td className="px-5 py-3 text-ink-700 sm:px-6">{r.quiz === "—" ? "—" : `đúng ${r.quiz}`}</td>
+                <td className="px-5 py-3 text-ink-700 sm:px-6">{r.exercise === "—" ? "—" : `đạt ${r.exercise}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {retest && (
+        <p className="border-t border-line px-5 py-3 text-sm text-ink-500 sm:px-6">
+          Hàng đợi làm lại: {retest.pending} câu chờ · {retest.cleared} đã làm lại đúng · {retest.escalated} chuyển thành gợi ý ôn
+        </p>
+      )}
+    </section>
+  );
+}
 
 function MetricCard({ m, i }: { m: Metric; i: number }) {
   const t = toneMap[m.tone];
@@ -93,7 +133,7 @@ function SuggestionCard({
   total: number;
   onDecide?: (decision: "accepted" | "rejected") => Promise<{ ok: boolean; version?: number | null }>;
 }) {
-  const initial: Decision = s.status === "accepted" ? "accepted" : s.status === "rejected" ? "dismissed" : "pending";
+  const initial: Decision = s.status === "accepted" ? "accepted" : s.status === "rejected" || s.status === "expired" ? "dismissed" : "pending";
   const [state, setState] = useState<Decision>(initial);
   const [newVersion, setNewVersion] = useState<number | null>(null);
 
@@ -211,12 +251,37 @@ type ApiReport = {
   label: string;
   generated: boolean;
   logCount?: number;
-  snapshot?: { total: number; done: number; planned: number; logged: number; overdue: number; missingDays: number; logCount: number };
+  version?: number;
+  snapshot?: {
+    total: number;
+    done: number;
+    planned: number;
+    logged: number;
+    overdue: number;
+    missingDays: number;
+    logCount: number;
+    quiz?: { topic: string; correct: number; total: number }[];
+    exercises?: { topic: string; passed: number; attempted: number }[];
+    retest?: { pending: number; cleared: number; escalated: number };
+  };
   narrative?: string | null;
   suggestions?: Suggestion[];
 };
 
-/** Chuyển ảnh chụp SQL từ NestJS thành dữ liệu hiển thị. */
+type TopicRow = { topic: string; quiz: string; exercise: string; retest: string };
+
+/** Quiz and SQL practice of the week by topic, from the stored snapshot: "đúng X/Y", "đạt X/Y" (RPT-01, HND-08). */
+function topicRows(s: ApiReport["snapshot"]): TopicRow[] {
+  if (!s?.quiz && !s?.exercises) return [];
+  const names = Array.from(new Set([...(s.quiz ?? []).map((q) => q.topic), ...(s.exercises ?? []).map((e) => e.topic)]));
+  return names.map((topic) => {
+    const q = s.quiz?.find((x) => x.topic === topic);
+    const e = s.exercises?.find((x) => x.topic === topic);
+    return { topic, quiz: q ? `${q.correct}/${q.total}` : "—", exercise: e ? `${e.passed}/${e.attempted}` : "—", retest: "" };
+  });
+}
+
+/** Convert the SQL snapshot from NestJS into display data. */
 function toWeekly(r: ApiReport): WeeklyReport {
   const s = r.snapshot;
   const has = !!s && s.logCount > 0;
@@ -233,13 +298,16 @@ function toWeekly(r: ApiReport): WeeklyReport {
     ],
     summary: r.narrative ?? null,
     suggestions: r.suggestions ?? [],
+    topics: topicRows(s),
+    retest: s?.retest,
+    version: r.version,
   };
 }
 
 export function ReportView() {
   const { ready, setup, account } = useDemo();
   if (!ready) return null;
-  // RPT-02: không có kế hoạch → "không có kế hoạch hoạt động"; có kế hoạch nhưng chưa có nhật ký → "chưa đủ dữ liệu".
+  // RPT-02: no plan → "no active plan"; a plan but no logs → "not enough data".
   if (!setup.plan)
     return (
       <EmptyState
@@ -260,8 +328,14 @@ function ReportBody({ initial }: { initial: WeeklyReport[] }) {
   const [weekKey, setWeekKey] = useState(initial[0].key);
   const [generating, setGenerating] = useState(false);
   const [generatedAt, setGeneratedAt] = useState<Record<string, boolean>>({ [initial[0].key]: true });
+  const [insights, setInsights] = useState<Insights | null>(null);
 
-  // Báo cáo đọc từ PostgreSQL: số liệu tính bằng SQL ở NestJS, không lấy từ LLM.
+  // Strengths and weaknesses over the last 28 days (advisor request #2); independent of the selected week.
+  useEffect(() => {
+    void api<Insights>("/insights").then(setInsights);
+  }, []);
+
+  // Report read from PostgreSQL: figures computed in SQL at NestJS, not taken from the LLM.
   useEffect(() => {
     (async () => {
       const weeks = await api<{ start: string; label: string }[]>("/reports");
@@ -284,13 +358,14 @@ function ReportBody({ initial }: { initial: WeeklyReport[] }) {
   async function generate() {
     setGenerating(true);
     if (live) {
-      const r = await api<ApiReport>(`/reports/${report.key}/generate`, { method: "POST" });
+      const { data: r, error } = await apiOrError<ApiReport>(`/reports/${report.key}/generate`, { method: "POST" });
       setGenerating(false);
-      if (!r) return toast.show("Không tạo được báo cáo.");
+      if (!r) return toast.show(error ?? "Không tạo được báo cáo.");
       const w = toWeekly(r);
       setList((l) => l.map((x) => (x.key === w.key ? w : x)));
       setGeneratedAt((g) => ({ ...g, [w.key]: true }));
-      return toast.show(w.logCount === 0 ? "Tuần này chưa có nhật ký nào, chưa đủ dữ liệu để báo cáo" : `Đã tính lại số liệu từ ${w.logCount} nhật ký học`);
+      // RPT-04: each generation is a new version; earlier snapshots are kept.
+      return toast.show(w.logCount === 0 ? "Tuần này chưa có nhật ký nào, chưa đủ dữ liệu để báo cáo" : `Đã tạo báo cáo phiên bản ${w.version ?? 1} từ ${w.logCount} nhật ký học`);
     }
     window.setTimeout(() => {
       setGenerating(false);
@@ -307,6 +382,11 @@ function ReportBody({ initial }: { initial: WeeklyReport[] }) {
     });
     if (error) {
       toast.show(error);
+      return { ok: false };
+    }
+    if (data?.status === "expired") {
+      // RPT-03: the plan changed after the report, so this suggestion no longer applies.
+      toast.show("Gợi ý đã hết hạn vì kế hoạch đã thay đổi sau khi tạo báo cáo. Hãy tạo lại báo cáo.");
       return { ok: false };
     }
     return { ok: true, version: data?.newPlanVersion ?? null };
@@ -364,7 +444,13 @@ function ReportBody({ initial }: { initial: WeeklyReport[] }) {
             ))}
           </section>
 
-          {!noData && (
+          {!noData && report.topics && report.topics.length > 0 && <TopicTable rows={report.topics} retest={report.retest} />}
+
+          {insights ? (
+            <FadeUp delay={0.1}>
+              <InsightsPanel data={insights} />
+            </FadeUp>
+          ) : !noData && !report.topics && (
             <section aria-labelledby="practice-heading" className="card overflow-hidden">
               <h2 id="practice-heading" className="px-5 pt-5 text-base font-semibold text-ink-900 sm:px-6">
                 Luyện tập và thực hành theo chủ đề

@@ -6,7 +6,7 @@
   color-scheme: light;
 }
 
-/* clip (không phải hidden) để không biến body thành vùng cuộn, giữ được header sticky. */
+/* clip (not hidden) so the body doesn't become a scroll container, keeping the header sticky. */
 html,
 body {
   max-width: 100%;

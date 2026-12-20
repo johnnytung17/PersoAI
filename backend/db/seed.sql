@@ -1,8 +1,16 @@
--- Dữ liệu mẫu PersoAI (khớp wireframe trong tài liệu thiết kế). Chỉ nạp khi CSDL còn trống.
--- Ngày demo: Thứ Năm 05/11/2026 (Asia/Ho_Chi_Minh).
+-- PersoAI sample data (matches the wireframes in the design docs). Only loaded when the database is still empty.
+-- Demo date: Thursday 05/11/2026 (Asia/Ho_Chi_Minh).
 
 INSERT INTO app_user (id, email, password_hash, display_name, class_name, consent_at) VALUES
-  ('u-tung', 'tung@example.test', '$2b$12$demo.hash.not.a.real.password.hash.only.for.seed', 'Tùng', 'IT250', '2026-10-24T08:00:00+07');
+  ('u-tung', 'tung@persoai.demo', '$2b$12$jXKtLlrw7RF//jSC1KcTY.eNoANM/d7zOBGqZcZXNcTefHYscgs1K', 'Tùng', 'IT250', '2026-10-24T08:00:00+07'),
+  ('u-lan', 'lan@persoai.demo', '$2b$12$jXKtLlrw7RF//jSC1KcTY.eNoANM/d7zOBGqZcZXNcTefHYscgs1K', 'Lan', 'Năm 2', '2026-11-02T09:00:00+07');
+-- Tùng (in progress) and Lan (new user, no data yet); the sample password for both is demo1234 (bcrypt, cost 12).
+-- Mentor demo account (same password): follows Tùng (accepted) and has asked to follow Lan (pending).
+INSERT INTO app_user (id, email, password_hash, display_name, class_name, consent_at, role) VALUES
+  ('u-mentor', 'mentor@persoai.demo', '$2b$12$jXKtLlrw7RF//jSC1KcTY.eNoANM/d7zOBGqZcZXNcTefHYscgs1K', 'Cô Hà', 'Mentor', '2026-11-01T08:00:00+07', 'mentor');
+INSERT INTO mentor_link (mentor_id, student_id, status, decided_at) VALUES
+  ('u-mentor', 'u-tung', 'accepted', '2026-11-03T08:00:00+07'),
+  ('u-mentor', 'u-lan', 'pending', NULL);
 
 INSERT INTO course (id, code, name, topics) VALUES
   ('csdl', 'CSDL', 'Cơ sở dữ liệu', ARRAY['Khóa', 'SQL cơ bản', 'JOIN', 'GROUP BY', 'Chuẩn hoá']);
@@ -37,7 +45,7 @@ INSERT INTO chunk (document_id, ordinal, tokens, page, section, text) VALUES
   (1, 9, 58, 'tr.9', 'LEFT JOIN', 'LEFT JOIN trả về mọi dòng của bảng bên trái, kể cả khi không có dòng khớp ở bảng bên phải.'),
   (2, 53, 70, NULL, 'mục 5.3', 'Thứ tự xử lý: FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY.');
 
--- Tuần trước (26/10 – 01/11): kế hoạch đã chạy, dùng cho báo cáo tuần.
+-- Last week (26/10 – 01/11): the plan was executed, used for the weekly report.
 INSERT INTO plan (id, goal_id, version, profile_version_id, parent_id, status, week_start, budget_minutes, note, created_at) VALUES
   (1, 1, 1, 1, NULL, 'superseded', '2026-10-26', 240, 'Kế hoạch tuần đầu', '2026-10-25T20:00:00+07');
 
@@ -70,7 +78,7 @@ INSERT INTO suggestion (id, report_id, title, reason, evidence_ids, diff) VALUES
    'Nhiệm vụ GROUP BY tối Thứ Sáu không làm đúng ngày; nhật ký được ghi bù vào Chủ nhật.',
    ARRAY['task #14', 'log #32'], '{"from":"T6 19:00: GROUP BY 30 phút","to":"CN 09:00: GROUP BY 30 phút"}');
 
--- Tuần này (02/11 – 08/11): v1 đã thay thế, v2 đang áp dụng, v3 bản nháp.
+-- This week (02/11 – 08/11): v1 superseded, v2 in effect, v3 is a draft.
 INSERT INTO plan (id, goal_id, version, profile_version_id, parent_id, status, week_start, budget_minutes, note, created_at) VALUES
   (2, 1, 1, 2, NULL, 'superseded', '2026-11-02', 180, 'Bản đầu tiên do AI soạn, hồ sơ phiên bản 2', '2026-11-01T20:30:00+07'),
   (3, 1, 2, 2, 2,    'active',     '2026-11-02', 180, 'Xác nhận sau khi sửa giờ Thứ Ba',          '2026-11-02T07:00:00+07'),
@@ -93,7 +101,7 @@ INSERT INTO task (id, plan_id, date, start_time, minutes, title, output, done_cr
 INSERT INTO study_log (id, task_id, user_id, date, minutes, status, note) VALUES
   (40, 101, 'u-tung', '2026-11-02', 30, 'done', NULL);
 
--- Đẩy các sequence qua giá trị đã chèn tay.
+-- Advance the sequences past the manually inserted values.
 SELECT setval(pg_get_serial_sequence('profile_version', 'id'), (SELECT MAX(id) FROM profile_version));
 SELECT setval(pg_get_serial_sequence('goal', 'id'), (SELECT MAX(id) FROM goal));
 SELECT setval(pg_get_serial_sequence('document', 'id'), (SELECT MAX(id) FROM document));
@@ -109,7 +117,7 @@ SELECT setval(pg_get_serial_sequence('suggestion', 'id'), (SELECT MAX(id) FROM s
    - câu trắc nghiệm do tác giả soạn từ 3 đoạn mẫu, gắn nhãn generated (chưa duyệt).
    ==================================================================== */
 
--- Chủ đề của môn CSDL (khớp course.topics)
+-- Topics of the Databases course (matches course.topics)
 INSERT INTO topic (id, course_id, owner_id, name, prerequisite_ids, source) VALUES
   (1, 'csdl', NULL, 'Khóa',        '{}',    'seeded'),
   (2, 'csdl', NULL, 'SQL cơ bản',  '{1}',   'seeded'),
@@ -117,9 +125,9 @@ INSERT INTO topic (id, course_id, owner_id, name, prerequisite_ids, source) VALU
   (4, 'csdl', NULL, 'GROUP BY',    '{2}',   'seeded'),
   (5, 'csdl', NULL, 'Chuẩn hoá',   '{1}',   'seeded');
 
--- Cột bổ sung của bảng cũ
-UPDATE goal SET horizon = 'short',    share_pct = 70 WHERE id = 1;   -- hạn 20/11: 2 tuần
-UPDATE goal SET horizon = 'semester', share_pct = 30 WHERE id = 2;   -- hạn 05/12: 5 tuần
+-- Extra columns of the old table
+UPDATE goal SET horizon = 'short',    share_pct = 70 WHERE id = 1;   -- deadline 20/11: 2 weeks
+UPDATE goal SET horizon = 'semester', share_pct = 30 WHERE id = 2;   -- deadline 05/12: 5 weeks
 UPDATE document SET usage = 'to_use' WHERE id = 4;
 UPDATE task SET topic_id = CASE
   WHEN id IN (9, 100, 101, 201) THEN 1
@@ -129,7 +137,7 @@ UPDATE task SET topic_id = CASE
 UPDATE study_log SET output_submitted = TRUE WHERE status = 'done';
 UPDATE suggestion SET target = 'plan', base_version_id = 3 WHERE id IN (1, 2);
 
--- Hướng học → lộ trình → cột mốc (mục tiêu 1: thi giữa kỳ, 3 tuần từ 02/11)
+-- Study direction → roadmap → milestones (goal 1: midterm exam, 3 weeks from 02/11)
 INSERT INTO direction_session (id, goal_id, questions, options, chosen_index, created_at) VALUES
   (1, 1,
    '["Bạn muốn ưu tiên làm thật nhiều bài tập hay hiểu lý thuyết trước?", "Bạn còn nhớ được phần nào của JOIN?"]',
@@ -145,7 +153,7 @@ INSERT INTO milestone (id, roadmap_id, week_index, week_start, topic_ids, target
   (2, 1, 2, '2026-11-09', '{3,4}',     180, 'Phân biệt LEFT/INNER JOIN và WHERE/HAVING',          'Bài luyện cuối buổi đúng từ 80%',  'planned'),
   (3, 1, 3, '2026-11-16', '{5,3,4}',   120, 'Ôn tập và làm đề thi thử',                           'Đề thi thử đạt mục tiêu 8 điểm',   'planned');
 
--- Kết quả bộ kiểm tra cho hai kế hoạch tuần 02/11 (chỉ các quy tắc đã cài: V1, V3, V5, V9)
+-- Validator results for the two plans of the week of 02/11 (only the implemented rules: V1, V3, V5, V9)
 INSERT INTO plan_validation_run (user_id, plan_id, draft_kind, attempt, results, passed, created_at) VALUES
   ('u-tung', 3, 'plan', 0,
    '[{"id":"V1","ok":true,"blocking":true},{"id":"V3","ok":true,"blocking":true},{"id":"V5","ok":true,"blocking":true},{"id":"V9","ok":true,"blocking":false}]',
@@ -154,7 +162,7 @@ INSERT INTO plan_validation_run (user_id, plan_id, draft_kind, attempt, results,
    '[{"id":"V1","ok":true,"blocking":true},{"id":"V3","ok":true,"blocking":true},{"id":"V5","ok":true,"blocking":true},{"id":"V9","ok":false,"blocking":false,"detail":"Nhiệm vụ #206 dưới 15 phút"}]',
    TRUE, '2026-11-05T08:00:00+07');
 
--- Tài liệu gắn với nhiệm vụ
+-- Documents linked to tasks
 INSERT INTO task_document (task_id, document_id, section) VALUES
   (102, 1, NULL),
   (103, 1, 'LEFT JOIN'),
@@ -162,7 +170,7 @@ INSERT INTO task_document (task_id, document_id, section) VALUES
   (104, 2, 'mục 5.3'),
   (105, 3, NULL);
 
--- Chat: một luồng và một lượt hỏi đáp mẫu (đoạn trích từ chunk của Slide_CSDL_Chuong4.pdf)
+-- Chat: one thread and one sample Q&A turn (excerpt from a chunk of Slide_CSDL_Chuong4.pdf)
 INSERT INTO chat_thread (id, user_id, course_id, page_context, created_at) VALUES
   (1, 'u-tung', 'csdl', '{"page":"hom-nay","taskId":103}', '2026-11-05T14:05:00+07');
 
@@ -171,7 +179,7 @@ INSERT INTO interaction (id, user_id, task_id, thread_id, question, answer, cite
    'LEFT JOIN giữ mọi dòng của bảng bên trái, kể cả khi không có dòng khớp ở bảng bên phải [S1].',
    ARRAY['2'], '{"config":"hybrid_rerank"}', NULL, 'rag', 21, TRUE, '2026-11-05T14:06:00+07');
 
--- Câu trắc nghiệm mẫu (dùng chung, user_id NULL); chunk 1 = HAVING, 2 = LEFT JOIN, 3 = thứ tự xử lý
+-- Sample multiple-choice questions (shared, user_id NULL); chunk 1 = HAVING, 2 = LEFT JOIN, 3 = processing order
 INSERT INTO quiz_item (id, user_id, course_id, chunk_id, topic_id, origin, stem, options, key, hint, why_correct, why_wrong, status) VALUES
   (1, NULL, 'csdl', 1, 4, 'generated',
    'Mệnh đề nào dùng để lọc kết quả sau khi đã gom nhóm?',
@@ -198,7 +206,7 @@ INSERT INTO quiz_item (id, user_id, course_id, chunk_id, topic_id, origin, stem,
    'Điều kiện trên hàm gộp của nhóm phải đặt trong HAVING.',
    '["WHERE chạy trước khi gom nhóm nên không dùng được hàm gộp.","ON là điều kiện nối bảng, không lọc nhóm.","ORDER BY chỉ sắp xếp."]', 'active');
 
--- Buổi luyện cuối buổi của nhiệm vụ JOIN tuần trước: sai 2/3 câu → vào hàng đợi làm lại
+-- End-of-session practice for last week's JOIN task: 2/3 wrong → enters the redo queue
 INSERT INTO quiz_session (id, user_id, task_id, kind, planned_items, started_at, finished_at) VALUES
   (1, 'u-tung', 12, 'end_of_session', 3, '2026-10-29T15:00:00+07', '2026-10-29T15:08:00+07');
 
@@ -211,7 +219,7 @@ INSERT INTO retest_item (id, user_id, course_id, kind, quiz_item_id, first_quiz_
   (1, 'u-tung', 'csdl', 'quiz', 1, 2, 1, 'pending', '2026-10-29T15:08:00+07'),
   (2, 'u-tung', 'csdl', 'quiz', 4, 3, 1, 'pending', '2026-10-29T15:08:00+07');
 
--- Bài thực hành: 4 bài chuẩn SQL (sandbox SinhVien/MonHoc/Diem), 1 biến thể "AI tạo", 1 bài nộp văn bản
+-- Practice exercises: 4 standard SQL exercises (sandbox SinhVien/MonHoc/Diem), 1 "AI-generated" variant, 1 text submission
 INSERT INTO exercise (id, course_id, topic_id, parent_id, owner_id, kind, level, prompt, reference_sql, check_sql, order_matters, hint_concept, criteria, origin, status) VALUES
   (1, 'csdl', 3, NULL, NULL, 'sql_select', 'cơ bản',
    'Liệt kê họ tên sinh viên và tên môn đã có điểm.',
@@ -243,7 +251,7 @@ INSERT INTO task_exercise (task_id, exercise_id, position) VALUES
   (103, 1, 1), (103, 2, 2), (103, 3, 3), (103, 4, 4), (103, 5, 5),
   (104, 6, 1);
 
--- Lượt làm của nhiệm vụ hôm nay (JOIN và GROUP BY): bài 1–3 đạt, bài 4 chưa đạt
+-- Attempts for today's tasks (JOIN and GROUP BY): exercises 1–3 passed, exercise 4 not yet
 INSERT INTO exercise_attempt (id, user_id, task_id, exercise_id, action, content, passed, diff, hint_level, ms, created_at) VALUES
   (1, 'u-tung', 103, 1, 'submit', 'SELECT sv.HoTen, mh.TenMH FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV JOIN MonHoc mh ON mh.MaMH = d.MaMH', TRUE, NULL, 0, 38, '2026-11-05T14:10:00+07'),
   (2, 'u-tung', 103, 2, 'submit', 'SELECT sv.MaSV, sv.HoTen, d.Diem FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV WHERE d.MaMH = ''CSDL'' AND sv.Lop = ''IT01''', TRUE, NULL, 0, 41, '2026-11-05T14:14:00+07'),
@@ -251,7 +259,7 @@ INSERT INTO exercise_attempt (id, user_id, task_id, exercise_id, action, content
   (4, 'u-tung', 103, 4, 'run',    'SELECT sv.MaSV, sv.HoTen, d.Diem FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV AND d.MaMH = ''CSDL'' WHERE sv.Lop = ''IT01''', NULL, NULL, 0, 44, '2026-11-05T14:22:00+07'),
   (5, 'u-tung', 103, 4, 'submit', 'SELECT sv.MaSV, sv.HoTen, d.Diem FROM SinhVien sv JOIN Diem d ON d.MaSV = sv.MaSV AND d.MaMH = ''CSDL'' WHERE sv.Lop = ''IT01''', FALSE, '{"missingRows":3,"extraRows":0,"wrongColumns":0}', 0, 46, '2026-11-05T14:23:00+07');
 
--- Đẩy các sequence của bảng mới qua giá trị đã chèn tay.
+-- Advance the sequences of the new tables past the manually inserted values.
 SELECT setval(pg_get_serial_sequence('topic', 'id'), (SELECT MAX(id) FROM topic));
 SELECT setval(pg_get_serial_sequence('direction_session', 'id'), (SELECT MAX(id) FROM direction_session));
 SELECT setval(pg_get_serial_sequence('roadmap', 'id'), (SELECT MAX(id) FROM roadmap));

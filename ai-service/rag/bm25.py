@@ -1,4 +1,4 @@
-"""BM25 thuần Python trên token đã bỏ dấu — nhánh từ khoá của hybrid."""
+"""Pure-Python BM25 on accent-stripped tokens — the keyword branch of hybrid."""
 
 from __future__ import annotations
 

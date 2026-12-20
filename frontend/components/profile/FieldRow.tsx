@@ -4,7 +4,7 @@ import { BadgeCheck, Check, CircleHelp, PenLine, ScanText, X } from "lucide-reac
 import { useState } from "react";
 import type { ProfileField, Provenance } from "@/lib/mock";
 
-// Nguồn gốc từng trường hồ sơ (ONB-05): gõ tay, trích xuất, đã xác nhận.
+// Origin of each profile field (ONB-05): typed, extracted, confirmed.
 export const provStyle: Record<Provenance, { cls: string; icon: React.ReactNode }> = {
   "Đã xác nhận": { cls: "bg-emerald-50 text-emerald-700", icon: <BadgeCheck className="h-3.5 w-3.5" aria-hidden /> },
   "Trích xuất": { cls: "bg-indigo-50 text-indigo-700", icon: <ScanText className="h-3.5 w-3.5" aria-hidden /> },

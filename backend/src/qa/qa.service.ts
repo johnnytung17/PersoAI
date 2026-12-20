@@ -1,11 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { DataService } from '../data/data.service';
-import { QaResponse } from './qa.types';
+import { QaResponse, QaTurn } from './qa.types';
 
-// Bản demo chưa có đăng nhập thật: dùng một người dùng và một môn cố định.
-const DEMO_OWNER = 'u-tung';
-const DEMO_COURSE = 'csdl';
-
+// Owner comes from the login session; the course is checked against that user (DataService.resolveCourse) before reaching ai-service.
 @Injectable()
 export class QaService {
   private readonly logger = new Logger('QaService');
@@ -13,26 +10,37 @@ export class QaService {
 
   private readonly pyUrl = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
 
-  async ask(question: string, taskId: string | null): Promise<QaResponse> {
+  async ask(userId: string, question: string, taskId: string | null, courseId?: string, mode: 'answer' | 'expand' | 'example' = 'answer', history: QaTurn[] = []): Promise<QaResponse> {
+    // A question asked from a task searches that task's course; otherwise the course sent by the page (default csdl).
+    const fromTask = !courseId && taskId && /^\d+$/.test(taskId) ? await this.data.courseOfTask(userId, Number(taskId)).catch(() => null) : null;
+    const course = await this.data.resolveCourse(userId, courseId ?? fromTask ?? undefined); // 404 for a course that is not this user's, not a fake "AI paused" answer
+    const info = await this.data.courseInfo(userId, course).catch(() => ({ name: '', documents: new Map<string, number>() }));
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15000);
+      const timer = setTimeout(() => controller.abort(), 30000);
       const res = await fetch(`${this.pyUrl}/qa`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, owner: DEMO_OWNER, course: DEMO_COURSE, task_id: taskId }),
+        body: JSON.stringify({ question, owner: userId, course, course_name: info.name, task_id: taskId, mode, history }),
         signal: controller.signal,
       });
       clearTimeout(timer);
+      if (res.status === 503 && mode !== 'answer') throw new ServiceUnavailableException('Giải thích thêm cần trợ lý AI, hiện chưa bật.');
       if (!res.ok) throw new Error(`ai-service HTTP ${res.status}`);
       const data = (await res.json()) as Omit<QaResponse, 'fallback'>;
       this.logger.log(`task=${taskId ?? '-'} config=${data.config} sources=${data.sources.length} ${data.latencyMs}ms`);
-      // Lưu lượt hỏi đáp kèm nhiệm vụ, nguồn trích dẫn, cấu hình và độ trễ (RAG-07).
+      // Save the Q&A turn with the task, cited sources, config and latency (RAG-07).
       await this.data
-        .saveInteraction(taskId, question, data.answer, data.sources.map((s) => s.id), { config: data.config, topN: 20, topK: 5 }, data.latencyMs)
+        .saveInteraction(userId, taskId, mode === 'answer' ? question : `[${mode === 'expand' ? 'Giải thích kỹ hơn' : 'Cho ví dụ'}] ${question}`, data.answer, data.sources.map((s) => s.id), { config: data.config, topN: 20, topK: 5 }, data.latencyMs)
         .catch((e: Error) => this.logger.warn(`Không lưu được lượt hỏi đáp: ${e.message}`));
-      return { ...data, fallback: false };
+      if (data.llm?.called) {
+        await this.data
+          .saveLlmCall(userId, 'qa', data.llm.model ?? null, data.llm.tokensIn ?? 0, data.llm.tokensOut ?? 0, data.llm.costUsd ?? 0, !!data.llm.cacheHit)
+          .catch((e: Error) => this.logger.warn(`Không ghi được llm_call_log: ${e.message}`));
+      }
+      return { ...data, sources: data.sources.map((s) => ({ ...s, documentId: info.documents.get(s.doc) ?? null })), fallback: false };
     } catch (err) {
+      if (err instanceof ServiceUnavailableException) throw err;
       this.logger.warn(`Không gọi được ai-service (${(err as Error).message}) → trả lời từ chối.`);
       return {
         answer: 'Dịch vụ AI đang tạm dừng nên chưa thể tìm trong tài liệu. Bạn thử lại sau ít phút.',
