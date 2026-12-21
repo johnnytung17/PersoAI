@@ -6,7 +6,7 @@ export type DraftAttempt = { attempt: number; checks: RuleCheck[]; kind?: string
 export type DraftInput = {
   /** The 7 days of the week with busy slots and rest flags, no tasks. */
   baseDays: PlanDayInput[];
-  /** Dates the plan may use (today → Sunday, before the deadline, not a rest day). */
+  /** Dates the plan may use (today → Sunday, before the deadline day, not a rest day). */
   usable: Set<string>;
   budget: number;
   deadline: string | null;

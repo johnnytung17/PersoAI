@@ -40,7 +40,7 @@ const words = (s: string) =>
  */
 @Injectable()
 export class PlanValidatorService {
-  /** `deadline` ("YYYY-MM-DD", the goal's deadline) switches V6 on: no task may sit on a day after it. */
+  /** `deadline` ("YYYY-MM-DD", the goal's deadline) switches V6 on: no task may sit on the deadline day (the exam) or after it. */
   check(week: PlanDayInput[], budget: number, deadline?: string | null, opts: ValidateOptions = {}): ValidationReport {
     const days = week.map((d) => ({ ...d, tasks: d.tasks.filter((t) => !t.missed) }));
     const tasks = days.flatMap((d) => d.tasks.map((t) => ({ t, d })));
@@ -111,10 +111,10 @@ export class PlanValidatorService {
       add({ id: 'free', rule: 'V5', ok: outside.length === 0, blocking: opts.strictFree === true, label: outside.length === 0 ? 'Nằm trong giờ rảnh' : 'Ngoài giờ rảnh đã chọn', detail: list(outside.map(({ t, d }) => `${t.title} (${d.short} ${t.time})`)) });
     }
 
-    // V6 Deadline: no task after the goal's deadline.
+    // V6 Deadline: no task on or after the goal's deadline (the exam day).
     if (deadline) {
-      const late = tasks.filter(({ d }) => d.iso && d.iso > deadline);
-      add({ id: 'deadline', rule: 'V6', ok: late.length === 0, blocking: true, label: late.length === 0 ? 'Trước hạn chót' : 'Có nhiệm vụ sau hạn chót', detail: list(late.map(({ t, d }) => `${t.title} (${d.full})`)) });
+      const late = tasks.filter(({ d }) => d.iso && d.iso >= deadline);
+      add({ id: 'deadline', rule: 'V6', ok: late.length === 0, blocking: true, label: late.length === 0 ? 'Trước hạn chót' : 'Có nhiệm vụ vào hoặc sau ngày hạn chót', detail: list(late.map(({ t, d }) => `${t.title} (${d.full})`)) });
     } else {
       add({ id: 'deadline', rule: 'V6', ok: true, blocking: false, skipped: true, label: 'Hạn chót: chưa kiểm tra (mục tiêu không có hạn)' });
     }

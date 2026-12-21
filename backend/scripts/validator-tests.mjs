@@ -80,10 +80,11 @@ test('V5: trùng giờ bận, kể cả khung bận qua nửa đêm', () => {
   assert.equal(rule(v.check(week({ 0: [T('A', 30)] }, { 0: [{ label: 'Cả ngày', allDay: true }] }), 180), 'V5').ok, false);
 });
 
-test('V6: nhiệm vụ sau hạn chót → chặn', () => {
+test('V6: nhiệm vụ vào ngày thi hoặc sau hạn chót → chặn; ngày trước ngày thi thì được', () => {
   const days = week({ 4: [T('A', 30)] });
-  assert.equal(rule(v.check(days, 180, iso(3)), 'V6').ok, false);
-  assert.equal(rule(v.check(days, 180, iso(4)), 'V6').ok, true);
+  assert.equal(rule(v.check(days, 180, iso(3)), 'V6').ok, false); // task is after the exam day
+  assert.equal(rule(v.check(days, 180, iso(4)), 'V6').ok, false); // task is on the exam day
+  assert.equal(rule(v.check(days, 180, iso(5)), 'V6').ok, true); // task is the day before the exam
 });
 
 test('V7: tài liệu không thuộc người dùng → chặn', () => {
@@ -137,6 +138,14 @@ test('R4: chủ đề đứng trước chủ đề tiên quyết → chặn; kh�
 
 test('R5: cột mốc cuối sau hạn chót → chặn; R6: dùng > 90% quỹ → cảnh báo', () => {
   assert.equal(roadmapRules([M('A', 100), M('B', 100), M('C', 100)], { ...ctx, deadline: '2026-11-25' }).find((x) => x.id === 'R5').ok, false);
+  // Exam day = Monday of the last week → that week has no study day left → block; one day later → ok.
+  const lastMon = new Date(`${WEEK}T00:00:00Z`);
+  lastMon.setUTCDate(lastMon.getUTCDate() + 14);
+  const d0 = lastMon.toISOString().slice(0, 10);
+  lastMon.setUTCDate(lastMon.getUTCDate() + 1);
+  const d1 = lastMon.toISOString().slice(0, 10);
+  assert.equal(roadmapRules([M('A', 100), M('B', 100), M('C', 100)], { ...ctx, deadline: d0 }).find((x) => x.id === 'R5').ok, false);
+  assert.equal(roadmapRules([M('A', 100), M('B', 100), M('C', 100)], { ...ctx, deadline: d1 }).find((x) => x.id === 'R5').ok, true);
   const r6 = roadmapRules([M('A', 170), M('B', 100), M('C', 100)], ctx).find((x) => x.id === 'R6');
   assert.equal(r6.ok, false);
   assert.equal(r6.warn, true);

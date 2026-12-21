@@ -383,7 +383,7 @@ export class DataService {
       const start = toMin(t.start_time);
       days.find((d) => d.iso === t.date)?.busy.push({ label: t.title, start: toTime(start), end: toTime(Math.min(start + t.minutes, 24 * 60 - 1)) });
     }
-    const usable = new Set(days.filter((d) => d.iso! >= now && d.iso! <= plan.deadline).map((d) => d.iso!));
+    const usable = new Set(days.filter((d) => d.iso! >= now && d.iso! < plan.deadline).map((d) => d.iso!));
     const before = open.map((t) => ({ id: t.id, date: t.date, time: hhmm(t.start_time) ?? null, minutes: t.minutes }));
     const moved = placeTasks(days, usable, before, { date: now, minute: toMin(appNow().slice(11, 16)) }).filter((m) => {
       const b = before.find((x) => x.id === m.id)!;
@@ -552,7 +552,7 @@ export class DataService {
   private goalHorizon(deadline: string): 'short' | 'semester' {
     const now = today();
     if (deadline <= now) throw new BadRequestException('Hạn chót phải sau hôm nay.');
-    const weeks = Math.ceil((daysBetween(now, deadline) + 1) / 7);
+    const weeks = Math.ceil(daysBetween(now, deadline) / 7);
     if (weeks > 20) throw new BadRequestException(`Hạn chót cách ${weeks} tuần; tối đa 20 tuần (1–4 tuần là ngắn hạn, 5–20 tuần là học kỳ).`);
     return weeks <= 4 ? 'short' : 'semester';
   }

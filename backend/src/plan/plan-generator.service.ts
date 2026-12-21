@@ -67,7 +67,7 @@ export class PlanGeneratorService {
       return {
         date: d.iso!,
         weekday: WEEKDAY[i + 1],
-        usable: d.iso! >= now && d.iso! <= goal.deadline && totalMinutes(free) >= 15,
+        usable: d.iso! >= now && d.iso! < goal.deadline && totalMinutes(free) >= 15,
         busy: subtract([[0, 24 * 60 - 1]], free).map(([s, e]) => ({ start: toTime(s), end: toTime(e) })),
       };
     });
