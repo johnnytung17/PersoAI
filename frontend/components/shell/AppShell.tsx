@@ -22,11 +22,14 @@ function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
+import { LogoMark } from "./LogoMark";
+
 function Logo() {
   return (
     <Link href="/" className="focus-ring shrink-0 rounded" aria-label="PersoAI — về trang Hôm nay">
-      <span className="text-[22px] font-bold tracking-tight text-indigo-600">
-        perso<span className="text-ink-900">AI</span>
+      <span className="flex items-center gap-2 text-[22px] font-bold tracking-tight text-indigo-600">
+        <LogoMark className="h-8 w-8" />
+        <span>perso<span className="text-ink-900">AI</span></span>
       </span>
     </Link>
   );

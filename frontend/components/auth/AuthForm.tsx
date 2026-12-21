@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles, User } from "lucide-react";
+import { LogoMark } from "@/components/shell/LogoMark";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -112,8 +113,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   return (
     <div className="grid min-h-screen bg-white lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <section className="hidden flex-col justify-between bg-indigo-50 p-12 lg:flex">
-        <span className="text-[26px] font-bold tracking-tight text-indigo-600">
-          perso<span className="text-ink-900">AI</span>
+        <span className="flex items-center gap-3 text-[26px] font-bold tracking-tight text-indigo-600">
+          <LogoMark className="h-10 w-10" />
+          <span>perso<span className="text-ink-900">AI</span></span>
         </span>
         <div className="max-w-md">
           <h2 className="text-[34px] font-semibold leading-tight text-ink-900">Học bất kỳ môn nào, theo kế hoạch vừa sức với quỹ giờ của bạn.</h2>
@@ -136,8 +138,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-md">
-          <span className="mb-8 block text-[24px] font-bold tracking-tight text-indigo-600 lg:hidden">
-            perso<span className="text-ink-900">AI</span>
+          <span className="mb-8 flex items-center gap-2.5 text-[24px] font-bold tracking-tight text-indigo-600 lg:hidden">
+            <LogoMark className="h-9 w-9" />
+            <span>perso<span className="text-ink-900">AI</span></span>
           </span>
           <h1 className="text-[28px] font-semibold tracking-tight text-ink-900">{isLogin ? "Đăng nhập" : "Tạo tài khoản"}</h1>
           <p className="mt-1 text-sm text-ink-500">
