@@ -11,6 +11,8 @@ INSERT INTO app_user (id, email, password_hash, display_name, class_name, consen
 INSERT INTO mentor_link (mentor_id, student_id, status, decided_at) VALUES
   ('u-mentor', 'u-tung', 'accepted', '2026-11-03T08:00:00+07'),
   ('u-mentor', 'u-lan', 'pending', NULL);
+-- Demo accounts count as signed up on their consent date (the weekly report only lists weeks since signup).
+UPDATE app_user SET created_at = consent_at WHERE id IN ('u-tung', 'u-lan', 'u-mentor');
 
 INSERT INTO course (id, code, name, topics) VALUES
   ('csdl', 'CSDL', 'Cơ sở dữ liệu', ARRAY['Khóa', 'SQL cơ bản', 'JOIN', 'GROUP BY', 'Chuẩn hoá']);
