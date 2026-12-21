@@ -1,10 +1,14 @@
 import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Put } from '@nestjs/common';
 import { CurrentUser } from '../auth/auth.guard';
+import { EmailVerifyService } from './email-verify.service';
 import { MISS_REASONS, RemindersService } from './reminders.service';
 
 @Controller()
 export class RemindersController {
-  constructor(private readonly reminders: RemindersService) {}
+  constructor(
+    private readonly reminders: RemindersService,
+    private readonly emailVerify: EmailVerifyService,
+  ) {}
 
   /** Runs today's reminder rules for the current student, then returns the latest 20 notifications. */
   @Get('notifications')
@@ -27,6 +31,19 @@ export class RemindersController {
   @Put('notifications/settings')
   settings(@CurrentUser() uid: string, @Body() body: { emailReminders?: unknown }) {
     return this.reminders.setEmailReminders(uid, body.emailReminders);
+  }
+
+  /** Emails a 6-digit code to the address of the current account. */
+  @Post('notifications/email/code')
+  @HttpCode(200)
+  emailCode(@CurrentUser() uid: string) {
+    return this.emailVerify.sendCode(uid);
+  }
+
+  @Post('notifications/email/verify')
+  @HttpCode(200)
+  verifyEmail(@CurrentUser() uid: string, @Body() body: { code?: unknown }) {
+    return this.emailVerify.verify(uid, body?.code);
   }
 
   @Get('miss-reasons')

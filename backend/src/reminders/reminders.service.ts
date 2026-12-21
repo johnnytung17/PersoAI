@@ -1,10 +1,12 @@
 import { DUE_EXERCISES } from '../quiz/review';
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { addDays, appNow, ddmm, isoWeekday, today, WEEKDAY, weekStartOf } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { ScheduleService } from '../schedule/schedule.service';
 import { findStart, freeRanges, subtract, toMin, toTime } from '../schedule/slots';
 import { MailerService } from './mailer.service';
+import { dailyHtml, dailyText, quickLinks } from './mail-templates';
+import { QuickLinksService } from './quick-links.service';
 
 /**
  * Reminders and make-up tasks (advisor request #4).
@@ -25,18 +27,24 @@ export const MISS_REASONS: Record<string, string> = {
 
 type Kind = 'today' | 'review' | 'overdue' | 'inactive' | 'mentor_nudge' | 'mentor_request' | 'makeup' | 'mentor_message';
 type NewNotification = { kind: Kind; title: string; body: string; taskId?: number | null; senderId?: string | null; dedupeKey?: string | null };
+/** `mail` = longer text for the daily email, which must be enough to read on a phone without opening the app. */
+type DailyReminder = NewNotification & { mail?: string };
 
 const DEFAULT_INTERVAL_MIN = 60;
+/** First run after start, so a computer switched on during the day still sends that day's email. */
+const FIRST_RUN_MS = 15_000;
 
 @Injectable()
 export class RemindersService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('RemindersService');
   private timer: NodeJS.Timeout | null = null;
+  private firstRun: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly db: DbService,
     private readonly mailer: MailerService,
     private readonly schedule: ScheduleService,
+    private readonly quick: QuickLinksService,
   ) {}
 
   onModuleInit(): void {
@@ -44,10 +52,13 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
     if (!Number.isFinite(minutes) || minutes <= 0) return; // REMINDER_INTERVAL_MIN=0 turns the timer off (tests)
     this.timer = setInterval(() => void this.runAll(), minutes * 60_000);
     this.timer.unref();
+    this.firstRun = setTimeout(() => void this.runAll(), FIRST_RUN_MS);
+    this.firstRun.unref();
   }
 
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.firstRun) clearTimeout(this.firstRun);
   }
 
   /** Runs the reminder rules for every student who has an active plan. */
@@ -73,13 +84,13 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
   /** Creates today's reminders for one student (at most one per rule per day). Returns how many are new. */
   async evaluate(userId: string): Promise<number> {
     const d = today();
-    const tasks = await this.db.query<{ id: number; date: string; title: string; minutes: number; status: string }>(
-      `SELECT t.id, t.date, t.title, t.minutes, t.status FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
+    const tasks = await this.db.query<{ id: number; date: string; title: string; minutes: number; status: string; start_time: string | null }>(
+      `SELECT t.id, t.date, t.title, t.minutes, t.status, t.start_time FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
         WHERE g.user_id = $1 AND p.status = 'active' AND t.date BETWEEN $2 AND $3 ORDER BY t.date, t.start_time NULLS LAST, t.id`,
       [userId, addDays(d, -7), d],
     );
     const open = (s: string) => s === 'planned' || s === 'in_progress';
-    const out: NewNotification[] = [];
+    const out: DailyReminder[] = [];
 
     const due = tasks.filter((t) => t.date === d && open(t.status));
     if (due.length) {
@@ -88,6 +99,7 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
         kind: 'today',
         title: `Hôm nay bạn có ${due.length} việc (${minutes} phút)`,
         body: due.slice(0, 3).map((t) => `• ${t.title}`).join('\n'),
+        mail: due.map((t) => `• ${t.start_time ? `${t.start_time.slice(0, 5)}: ` : ''}${t.title} (${t.minutes} phút)`).join('\n'),
         dedupeKey: `today:${d}`,
       });
     }
@@ -128,31 +140,72 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
     }
 
     let created = 0;
-    for (const n of out) if (await this.notify(userId, n)) created++;
+    for (const n of out) if (await this.notify(userId, n, false)) created++;
+    if (out.length) await this.emailDaily(userId, d, out);
     return created;
   }
 
+  /** The address to email, or null when the student did not opt in or has not proved the address is theirs. */
+  private async mailTarget(userId: string): Promise<{ email: string; display_name: string } | null> {
+    const [u] = await this.db.query<{ email: string; display_name: string }>(
+      `SELECT email, display_name FROM app_user WHERE id = $1 AND email_reminders AND email_verified_at IS NOT NULL`,
+      [userId],
+    );
+    return u ?? null;
+  }
+
+  /** All of today's reminders in one email, once per day and only during the sending hours. */
+  private async emailDaily(userId: string, d: string, items: DailyReminder[]): Promise<void> {
+    if (!this.mailer.inHours) return;
+    const u = await this.mailTarget(userId);
+    if (!u) return;
+    const sections = items.map((n) => ({ title: n.title, lines: (n.mail ?? n.body).split('\n'), today: n.kind === 'today' }));
+    const footer = this.mailFooter();
+    const base = this.mailer.actionUrl;
+    // The buttons' link is made only after this email has won the day's slot in email_outbox, so two parallel runs cannot leave a dead link.
+    const buttons = !!base && sections.some((x) => x.today);
+    this.mailer.sendLater({
+      userId,
+      to: u.email,
+      subject: `[PersoAI] ${items[0].title}`,
+      body: dailyText(u.display_name, sections, footer),
+      dedupeKey: `daily:${d}`,
+      build: buttons
+        ? async () => {
+            const links = quickLinks(base, await this.quick.issue(userId, d));
+            return { text: dailyText(u.display_name, sections, footer, links), html: dailyHtml(u.display_name, sections, footer, links) };
+          }
+        : undefined,
+    });
+  }
+
+  private mailFooter(): string {
+    const url = this.mailer.config.appUrl;
+    return `${url ? `Mở PersoAI: ${url}\n` : ''}Bạn có thể tắt email nhắc nhở ở trang Hồ sơ.`;
+  }
+
+  /** One email for one event (mentor, chat, make-up), when the student opted in. Does not wait for SMTP. */
+  async emailEvent(userId: string, title: string, body: string, notificationId: number): Promise<void> {
+    const u = await this.mailTarget(userId);
+    if (!u) return;
+    this.mailer.sendLater({
+      userId,
+      to: u.email,
+      subject: `[PersoAI] ${title}`,
+      body: `Chào ${u.display_name},\n\n${body}\n\n${this.mailFooter()}`,
+      notificationId,
+    });
+  }
+
   /** Inserts a notification (skipped if the dedupe key exists) and emails it when the student opted in. Returns the new id or null. */
-  async notify(userId: string, n: NewNotification): Promise<number | null> {
+  async notify(userId: string, n: NewNotification, email = true): Promise<number | null> {
     const [row] = await this.db.query<{ id: number }>(
       `INSERT INTO notification (user_id, kind, title, body, task_id, sender_id, dedupe_key) VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (user_id, dedupe_key) DO NOTHING RETURNING id`,
       [userId, n.kind, n.title, n.body, n.taskId ?? null, n.senderId ?? null, n.dedupeKey ?? null],
     );
     if (!row) return null;
-    const [u] = await this.db.query<{ email: string; email_reminders: boolean; display_name: string }>(
-      `SELECT email, email_reminders, display_name FROM app_user WHERE id = $1`,
-      [userId],
-    );
-    if (u?.email_reminders) {
-      await this.mailer.send({
-        userId,
-        to: u.email,
-        subject: `[PersoAI] ${n.title}`,
-        body: `Chào ${u.display_name},\n\n${n.body}\n\nMở PersoAI để xem chi tiết. Bạn có thể tắt email nhắc nhở ở trang Hồ sơ.`,
-        notificationId: row.id,
-      });
-    }
+    if (email) await this.emailEvent(userId, n.title, n.body, row.id);
     return row.id;
   }
 
@@ -165,10 +218,16 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
       [userId],
     );
     const [{ n }] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM notification WHERE user_id = $1 AND read_at IS NULL`, [userId]);
-    const [u] = await this.db.query<{ email_reminders: boolean }>(`SELECT email_reminders FROM app_user WHERE id = $1`, [userId]);
+    const [u] = await this.db.query<{ email: string; email_reminders: boolean; verified: boolean }>(
+      `SELECT email, email_reminders, email_verified_at IS NOT NULL AS verified FROM app_user WHERE id = $1`,
+      [userId],
+    );
     return {
       unread: Number(n),
-      emailReminders: !!u?.email_reminders,
+      emailReminders: !!u?.email_reminders && !!u.verified,
+      email: u?.email ?? null,
+      emailVerified: !!u?.verified,
+      mailReal: this.mailer.real,
       items: rows.map((r) => ({
         id: String(r.id),
         kind: r.kind,
@@ -190,7 +249,8 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
 
   async setEmailReminders(userId: string, on: unknown) {
     if (typeof on !== 'boolean') throw new BadRequestException('Giá trị không hợp lệ.');
-    await this.db.query(`UPDATE app_user SET email_reminders = $2 WHERE id = $1`, [userId, on]);
+    const rows = await this.db.query(`UPDATE app_user SET email_reminders = $2 WHERE id = $1 AND (NOT $2 OR email_verified_at IS NOT NULL) RETURNING id`, [userId, on]);
+    if (!rows.length) throw new ConflictException('Hãy xác minh email trước khi bật nhắc nhở qua email.');
     return { emailReminders: on };
   }
 

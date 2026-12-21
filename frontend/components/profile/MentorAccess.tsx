@@ -8,6 +8,7 @@ import { api, apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
 
 type Link = { id: string; status: "pending" | "accepted"; statusLabel: string; name: string; email: string; createdAt: string };
+type MailState = { emailReminders: boolean; email: string | null; emailVerified: boolean; mailReal: boolean };
 type Thread = { linkId: string; status: string; canSend: boolean; other: { name: string }; unread: number };
 
 /**
@@ -18,14 +19,17 @@ export function MentorAccess() {
   const { ready, role } = useDemo();
   const toast = useToast();
   const [links, setLinks] = useState<Link[] | null>(null);
-  const [email, setEmail] = useState<boolean | null>(null);
+  const [email, setEmail] = useState<MailState | null>(null);
+  const [codeSent, setCodeSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [chatOpen, setChatOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [l, n, t] = await Promise.all([api<Link[]>("/mentor-links"), api<{ emailReminders: boolean }>("/notifications"), api<Thread[]>("/chat/threads")]);
+    const [l, n, t] = await Promise.all([api<Link[]>("/mentor-links"), api<MailState>("/notifications"), api<Thread[]>("/chat/threads")]);
     if (l) setLinks(l);
-    if (n) setEmail(n.emailReminders);
+    if (n) setEmail(n);
     if (t) setThreads(t);
   }, []);
 
@@ -51,11 +55,37 @@ export function MentorAccess() {
   const history = threads.filter((t) => t.status === "revoked");
 
   async function toggleEmail() {
-    const next = !email;
+    if (!email) return;
+    // The address must be proved first: the switch then turns on by itself after the right code.
+    if (!email.emailReminders && !email.emailVerified) return void sendCode();
+    const next = !email.emailReminders;
     const { error } = await apiOrError("/notifications/settings", { method: "PUT", body: { emailReminders: next } });
     if (error) return toast.show(error);
-    setEmail(next);
+    setEmail({ ...email, emailReminders: next });
     toast.show(next ? "Đã bật email nhắc nhở." : "Đã tắt email nhắc nhở.");
+  }
+
+  async function sendCode() {
+    if (busy) return;
+    setBusy(true);
+    const { data, error, status } = await apiOrError<{ email: string; simulated: boolean }>("/notifications/email/code", { method: "POST" });
+    setBusy(false);
+    // 429 = a code was sent a moment ago: keep the field open so it can still be typed.
+    if (data || status === 429) setCodeSent(true);
+    toast.show(error ?? (data?.simulated ? "Chế độ giả lập: mã nằm trong email_outbox, không gửi đi." : `Đã gửi mã tới ${data?.email}.`));
+  }
+
+  async function verifyCode(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    const { error } = await apiOrError("/notifications/email/verify", { method: "POST", body: { code } });
+    setBusy(false);
+    if (error) return toast.show(error);
+    setCodeSent(false);
+    setCode("");
+    setEmail((cur) => cur && { ...cur, emailReminders: true, emailVerified: true });
+    toast.show("Đã xác minh email và bật nhắc nhở.");
   }
 
   return (
@@ -143,14 +173,40 @@ export function MentorAccess() {
         <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-lg bg-slate-50 p-3 text-sm">
           <span>
             <span className="block font-semibold text-ink-900">Gửi email nhắc nhở</span>
-            <span className="block text-xs text-ink-500">Tối đa một email cho mỗi loại nhắc nhở mỗi ngày, cộng lời nhắc của mentor.</span>
+            <span className="block text-xs text-ink-500">Một email tổng hợp mỗi ngày, cộng lời nhắc và tin nhắn của mentor.{email?.email ? ` Gửi tới ${email.email}.` : ""}</span>
           </span>
-          <input type="checkbox" role="switch" checked={!!email} onChange={toggleEmail} className="h-5 w-5 shrink-0 accent-indigo-600" />
+          <input type="checkbox" role="switch" checked={!!email?.emailReminders} disabled={busy} onChange={toggleEmail} className="h-5 w-5 shrink-0 accent-indigo-600" />
         </label>
-        <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-400">
-          <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
-          Bản demo chưa nối máy chủ mail: email được ghi vào hộp thư đi (email_outbox) thay vì gửi thật.
-        </p>
+        {codeSent && !email?.emailVerified && (
+          <form onSubmit={verifyCode} className="mt-3 rounded-lg border border-line p-3">
+            <label htmlFor="email-code" className="block text-sm font-semibold text-ink-900">
+              Nhập mã 6 số đã gửi tới email
+            </label>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <input
+                id="email-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                className="field w-32"
+              />
+              <button type="submit" className="btn-primary text-xs" disabled={busy || code.length !== 6}>
+                Xác minh
+              </button>
+              <button type="button" className="btn-ghost text-xs" disabled={busy} onClick={sendCode}>
+                Gửi lại mã
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-ink-500">Mã có hiệu lực 10 phút. Không thấy email thì kiểm tra mục Thư rác.</p>
+          </form>
+        )}
+        {email && !email.mailReal && (
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-400">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            Chưa cấu hình máy chủ mail: email được ghi vào hộp thư đi (email_outbox) thay vì gửi thật.
+          </p>
+        )}
       </section>
     </div>
   );

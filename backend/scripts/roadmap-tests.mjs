@@ -180,6 +180,24 @@ async function body(a, b, uidA, uidB) {
   const cNoRun = await a.call('POST', `/roadmap/${noRun}/confirm`);
   check('Bản nháp chưa từng được kiểm quy tắc → không xác nhận được (400)', cNoRun.status === 400);
 
+  section('Ngày thi (hạn chót) không được lập việc: tuần cuối dừng ở ngày trước đó');
+  const rangeOf = async () => {
+    const cur = await a.call('GET', '/roadmap/current');
+    return (cur.json?.active?.milestones ?? []).map((m) => m.range);
+  };
+  const full = await rangeOf();
+  check('Hạn chót sau cả hai tuần → tuần nào cũng đủ 7 ngày', full[0] === '02/11 – 08/11' && full[1] === '09/11 – 15/11', JSON.stringify(full));
+  psql(`UPDATE goal SET deadline = '2026-11-11' WHERE id = ${goalA}`); // Wednesday of week 2
+  const cut = await rangeOf();
+  check('Thi 11/11 → tuần 2 chỉ hiện đến 10/11, không hiện ngày thi', cut[0] === '02/11 – 08/11' && cut[1] === '09/11 – 10/11', JSON.stringify(cut));
+  psql(`UPDATE goal SET deadline = '2026-11-15' WHERE id = ${goalA}`); // Sunday
+  const sun = await rangeOf();
+  check('Thi Chủ nhật 15/11 → tuần 2 dừng ở thứ Bảy 14/11', sun[1] === '09/11 – 14/11', JSON.stringify(sun));
+  psql(`UPDATE goal SET deadline = '2026-11-16' WHERE id = ${goalA}`); // Monday after: week 2 is complete
+  const mon = await rangeOf();
+  check('Thi thứ Hai 16/11 → tuần 2 vẫn đủ 7 ngày', mon[1] === '09/11 – 15/11', JSON.stringify(mon));
+  psql(`UPDATE goal SET deadline = '2026-12-31' WHERE id = ${goalA}`);
+
   if (process.env.LLM === '1') {
     section('Một vòng thật với AI (LLM=1)');
     psql(`UPDATE roadmap SET status = 'discarded' WHERE goal_id = ${goalA} AND status = 'draft'`);

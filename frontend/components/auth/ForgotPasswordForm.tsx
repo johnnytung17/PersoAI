@@ -1,0 +1,135 @@
+"use client";
+
+import { AlertCircle, ArrowRight, CheckCircle2, KeyRound, Lock, Mail } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import { authApi } from "@/lib/api";
+
+/** Two steps: ask for a code by email, then type the code with the new password. The code step looks the same for any email. */
+export function ForgotPasswordForm() {
+  const [step, setStep] = useState<"email" | "code" | "done">("email");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function sendCode(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (busy) return;
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    const r = await authApi.forgot(email.trim());
+    setBusy(false);
+    if (r.error) return setError(r.error);
+    setNotice(`Nếu ${email.trim()} đã đăng ký, PersoAI vừa gửi mã 6 số tới email đó. Mã có hiệu lực 10 phút.`);
+    setStep("code");
+  }
+
+  async function submitReset(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    if (!/^\d{6}$/.test(code.trim())) return setError("Mã gồm 6 chữ số.");
+    if (password.length < 8) return setError("Mật khẩu cần ít nhất 8 ký tự.");
+    if (password !== confirm) return setError("Mật khẩu nhập lại không khớp.");
+    setError(null);
+    setBusy(true);
+    const r = await authApi.resetPassword(email.trim(), code.trim(), password);
+    setBusy(false);
+    if (r.error) return setError(r.error);
+    setStep("done");
+  }
+
+  const input = "field";
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-white px-4 py-10 sm:px-8">
+      <div className="w-full max-w-md">
+        <span className="mb-8 block text-[24px] font-bold tracking-tight text-indigo-600">
+          perso<span className="text-ink-900">AI</span>
+        </span>
+        <h1 className="text-[28px] font-semibold tracking-tight text-ink-900">Quên mật khẩu</h1>
+        <p className="mt-1 text-sm text-ink-500">
+          {step === "email" && "Nhập email đã đăng ký. PersoAI sẽ gửi mã 6 số để bạn đặt mật khẩu mới."}
+          {step === "code" && "Nhập mã trong email và chọn mật khẩu mới."}
+          {step === "done" && "Mật khẩu đã được đổi."}
+        </p>
+
+        {step === "done" ? (
+          <div className="card mt-6 space-y-4 p-6">
+            <p role="status" className="flex items-start gap-2 text-sm font-medium text-emerald-700">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              Bạn có thể đăng nhập bằng mật khẩu mới.
+            </p>
+            <Link href="/dang-nhap" className="btn-primary w-full">
+              Đăng nhập
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={step === "email" ? sendCode : submitReset} className="card mt-6 space-y-4 p-6" noValidate>
+            {error && (
+              <p role="alert" className="flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-medium text-rose-700 ring-1 ring-rose-200">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                {error}
+              </p>
+            )}
+            {notice && step === "code" && (
+              <p role="status" className="rounded-xl bg-indigo-50 px-3 py-2.5 text-sm text-indigo-700">
+                {notice}
+              </p>
+            )}
+            <div>
+              <label htmlFor="fp-email" className="text-sm font-semibold text-ink-700">Email</label>
+              <div className="relative mt-1.5">
+                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden />
+                <input id="fp-email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} readOnly={step === "code"} className={`${input} pl-10`} />
+              </div>
+            </div>
+            {step === "code" && (
+              <>
+                <div>
+                  <label htmlFor="fp-code" className="text-sm font-semibold text-ink-700">Mã 6 số</label>
+                  <div className="relative mt-1.5">
+                    <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden />
+                    <input id="fp-code" inputMode="numeric" maxLength={6} autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} className={`${input} pl-10 tracking-[0.4em]`} />
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="fp-pass" className="text-sm font-semibold text-ink-700">Mật khẩu mới</label>
+                  <div className="relative mt-1.5">
+                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden />
+                    <input id="fp-pass" type="password" required autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${input} pl-10`} />
+                  </div>
+                  <p className="mt-1 text-xs text-ink-400">Ít nhất 8 ký tự.</p>
+                </div>
+                <div>
+                  <label htmlFor="fp-confirm" className="text-sm font-semibold text-ink-700">Nhập lại mật khẩu mới</label>
+                  <div className="relative mt-1.5">
+                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden />
+                    <input id="fp-confirm" type="password" required autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={`${input} pl-10`} />
+                  </div>
+                </div>
+              </>
+            )}
+            <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
+              {busy ? "Đang xử lý…" : step === "email" ? "Gửi mã" : "Đổi mật khẩu"}
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </button>
+            {step === "code" && (
+              <button type="button" disabled={busy} onClick={() => sendCode()} className="focus-ring w-full rounded text-center text-sm font-semibold text-indigo-600 hover:underline disabled:opacity-60">
+                Gửi lại mã (cách nhau ít nhất 1 phút)
+              </button>
+            )}
+          </form>
+        )}
+
+        <p className="mt-5 text-center text-sm text-ink-500">
+          <Link href="/dang-nhap" className="focus-ring rounded font-semibold text-indigo-600 hover:underline">Quay lại đăng nhập</Link>
+        </p>
+      </div>
+    </div>
+  );
+}

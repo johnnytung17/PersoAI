@@ -62,13 +62,13 @@ export class RoadmapService {
 
   private horizon(deadline: string) {
     const start = roadmapStartOf(today());
-    return { start, weeks: Math.min(MAX_WEEKS, Math.max(1, Math.ceil((daysBetween(start, deadline) + 1) / 7))) };
+    return { start, weeks: Math.min(MAX_WEEKS, Math.max(1, Math.ceil(daysBetween(start, deadline) / 7))) };
   }
 
   private async context(userId: string, courseId?: string, goalId?: number): Promise<Ctx> {
     const goal = await this.goalOf(userId, courseId, goalId);
     if (!goal) throw new BadRequestException('Hãy thêm mục tiêu cho môn này trước.');
-    if (goal.deadline < today()) throw new BadRequestException('Hạn chót của mục tiêu đã qua. Hãy tạo mục tiêu mới.');
+    if (goal.deadline <= today()) throw new BadRequestException('Không còn ngày nào để học trước hạn chót (ngày thi không lập việc). Hãy dời hạn chót hoặc tạo mục tiêu mới.');
     const profile = await this.data.profileContext(userId);
     if (!profile) throw new BadRequestException('Hãy làm khảo sát hồ sơ học tập trước.');
     const docs = await this.db.query<{ name: string }>(
@@ -216,7 +216,7 @@ export class RoadmapService {
       const [r] = await q<{ id: number }>(
         `INSERT INTO roadmap (goal_id, direction_id, profile_version_id, version, status, start_date, end_date, direction_index)
          VALUES ($1, $2, $3, $4, 'draft', $5, $6, $7) RETURNING id`,
-        [ctx.goal.id, session.id, ctx.profileId, (max ?? 0) + 1, ctx.start, addDays(ctx.start, ms.length * 7 - 1), index],
+        [ctx.goal.id, session.id, ctx.profileId, (max ?? 0) + 1, ctx.start, (() => { const e = addDays(ctx.start, ms.length * 7 - 1); const last = addDays(ctx.goal.deadline, -1); return e > last ? last : e; })(), index],
       );
       for (const [i, m] of ms.entries()) {
         await q(
@@ -238,7 +238,7 @@ export class RoadmapService {
 
   /* ---------------- Read ---------------- */
 
-  private async load(roadmapId: number, goalId: number, ctx: { start: string }) {
+  private async load(roadmapId: number, goalId: number, ctx: { start: string }, deadline: string) {
     const [r] = await this.db.query<{ id: number; version: number; status: string; direction_index: number | null }>(
       `SELECT id, version, status, direction_index FROM roadmap WHERE id = $1 AND goal_id = $2`,
       [roadmapId, goalId],
@@ -256,7 +256,10 @@ export class RoadmapService {
       directionIndex: r.direction_index,
       rules: run?.results ?? [],
       milestones: ms.map((m) => {
-        const end = addDays(m.week_start, 6);
+        // The last week stops the day before the deadline: the exam day itself is not planned.
+        const weekEnd = addDays(m.week_start, 6);
+        const lastDay = addDays(deadline, -1);
+        const end = weekEnd > lastDay && m.week_start <= lastDay ? lastDay : weekEnd;
         const state = m.status === 'done' ? 'done' : m.status === 'behind' ? 'behind' : now > end ? 'behind' : now >= m.week_start ? 'current' : 'next';
         return {
           week: m.week_index,
@@ -285,7 +288,7 @@ export class RoadmapService {
     );
     const find = async (status: string) => {
       const [r] = await this.db.query<{ id: number }>(`SELECT id FROM roadmap WHERE goal_id = $1 AND status = $2 ORDER BY version DESC LIMIT 1`, [goal.id, status]);
-      return r ? this.load(r.id, goal.id, h) : null;
+      return r ? this.load(r.id, goal.id, h, goal.deadline) : null;
     };
     return {
       goal: {

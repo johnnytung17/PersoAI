@@ -262,7 +262,7 @@ function Header({ pathname }: { pathname: string }) {
   );
 }
 
-const AUTH_ROUTES = ["/dang-nhap", "/dang-ky"];
+const AUTH_ROUTES = ["/dang-nhap", "/dang-ky", "/quen-mat-khau"];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";

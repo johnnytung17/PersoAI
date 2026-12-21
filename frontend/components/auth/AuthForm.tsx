@@ -209,6 +209,13 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                 </label>
               </>
             )}
+            {isLogin && (
+              <p className="-mt-1 text-right text-sm">
+                <Link href="/quen-mat-khau" className="focus-ring rounded font-semibold text-indigo-600 hover:underline">
+                  Quên mật khẩu?
+                </Link>
+              </p>
+            )}
             <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
               {busy ? "Đang xử lý…" : isLogin ? "Đăng nhập" : "Tạo tài khoản"}
               <ArrowRight className="h-4 w-4" aria-hidden />

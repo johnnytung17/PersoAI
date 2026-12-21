@@ -58,8 +58,8 @@ export function roadmapRules(ms: Milestone[], ctx: RuleContext): RoadmapRule[] {
     {
       id: 'R5',
       label: 'Hạn chót',
-      ok: lastStart <= ctx.deadline,
-      detail: `Cột mốc cuối ${ddmm(lastStart)} – ${ddmm(lastEnd < ctx.deadline ? lastEnd : ctx.deadline)}, hạn chót ${ddmm(ctx.deadline)}`,
+      ok: lastStart < ctx.deadline,
+      detail: `Cột mốc cuối ${ddmm(lastStart)} – ${ddmm(lastEnd < ctx.deadline ? lastEnd : addDays(ctx.deadline, -1))}, hạn chót ${ddmm(ctx.deadline)} (ngày thi không lập việc)`,
     },
     {
       id: 'R6',
@@ -94,7 +94,7 @@ Chỉ trả về MỘT đối tượng JSON, không thêm chữ nào khác: {"mi
 Quy tắc:
 - Đúng "weeks" cột mốc trong <data>, theo thứ tự tuần 1 đến tuần cuối, mỗi tuần một cột mốc.
 - minutes: số phút tự học của tuần, số nguyên chia hết cho 5, KHÔNG vượt "maxMinutes" và xấp xỉ khối lượng của hướng đã chọn; nếu được thì chừa ít nhất 10% quỹ giờ làm dự phòng.
-- topic tối đa 10 từ, đi từ nền tảng đến nâng cao; tuần cuối là ôn tập hoặc luyện đề trước hạn chót.
+- topic tối đa 10 từ, đi từ nền tảng đến nâng cao; tuần cuối là ôn tập hoặc luyện đề trước hạn chót. Tuần cuối kết thúc vào ngày TRƯỚC hạn chót (hạn chót là ngày thi, không học), có thể chưa đủ 7 ngày, nên khối lượng tuần cuối phải vừa số ngày còn lại.
 - output: sản phẩm đo được cuối tuần (ví dụ "5 bài tập đạt", "1 đề thi thử"); check: cách kiểm tra (ví dụ "Làm đúng ≥ 4/5 bài").
 - Nếu có "problems" thì đó là lỗi của bản trước: sửa đúng các lỗi đó.
 - Chỉ dùng thông tin trong dữ liệu; không bịa tên chương hay số trang.
