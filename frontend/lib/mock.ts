@@ -269,6 +269,8 @@ export type WeeklyReport = {
   /** Live reports only: quiz and SQL practice of the week by topic. */
   topics?: { topic: string; quiz: string; exercise: string; retest: string }[];
   retest?: { pending: number; cleared: number; escalated: number };
+  /** Live reports only: figures for the charts. */
+  chart?: { total: number; done: number; overdue: number; daily?: { date: string; planned: number; logged: number }[]; quiz?: { topic: string; correct: number; total: number }[]; exercises?: { topic: string; passed: number; attempted: number }[] };
   version?: number;
 };
 

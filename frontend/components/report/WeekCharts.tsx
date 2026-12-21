@@ -1,0 +1,176 @@
+"use client";
+
+// Charts of the weekly report, drawn as plain SVG/CSS (no chart library). Every figure comes from the stored SQL snapshot.
+import { motion } from "framer-motion";
+
+export type ChartData = {
+  total: number;
+  done: number;
+  overdue: number;
+  daily?: { date: string; planned: number; logged: number }[];
+  quiz?: { topic: string; correct: number; total: number }[];
+  exercises?: { topic: string; passed: number; attempted: number }[];
+};
+
+const DAY = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+const dayName = (iso: string) => DAY[new Date(`${iso}T00:00:00`).getDay()];
+const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+function Card({ title, note, children, className = "" }: { title: string; note?: string; children: React.ReactNode; className?: string }) {
+  return (
+    <section className={`card p-5 sm:p-6 ${className}`}>
+      <h2 className="text-base font-semibold text-ink-900">{title}</h2>
+      {note && <p className="mt-0.5 text-xs text-ink-500">{note}</p>}
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
+/** Donut: tasks of the week by state. */
+function TaskDonut({ d }: { d: ChartData }) {
+  const rest = Math.max(d.total - d.done - d.overdue, 0);
+  const parts = [
+    { label: "Hoàn thành", value: d.done, cls: "text-indigo-600", dot: "bg-indigo-600" },
+    { label: "Quá hạn", value: d.overdue, cls: "text-rose-500", dot: "bg-rose-500" },
+    { label: "Chưa đến hạn / bỏ qua", value: rest, cls: "text-slate-300", dot: "bg-slate-300" },
+  ];
+  const R = 52;
+  const C = 2 * Math.PI * R;
+  let offset = 0;
+  return (
+    <Card title="Nhiệm vụ trong tuần" note={`${d.total} nhiệm vụ trong kế hoạch`}>
+      <div className="flex flex-wrap items-center gap-6">
+        <div className="relative h-36 w-36 shrink-0">
+          <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90" role="img" aria-label={`Hoàn thành ${d.done}, quá hạn ${d.overdue}, còn lại ${rest} trên ${d.total} nhiệm vụ`}>
+            <circle cx="70" cy="70" r={R} fill="none" strokeWidth="16" className="stroke-slate-100" />
+            {parts.map((p) => {
+              if (p.value <= 0) return null;
+              const len = (p.value / d.total) * C;
+              const el = (
+                <motion.circle
+                  key={p.label}
+                  cx="70"
+                  cy="70"
+                  r={R}
+                  fill="none"
+                  strokeWidth="16"
+                  stroke="currentColor"
+                  className={p.cls}
+                  strokeDashoffset={-offset}
+                  initial={{ strokeDasharray: `0 ${C}` }}
+                  animate={{ strokeDasharray: `${Math.max(len - 1.5, 0.5)} ${C}` }}
+                  transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
+                />
+              );
+              offset += len;
+              return el;
+            })}
+          </svg>
+          <div className="absolute inset-0 grid place-items-center text-center">
+            <div>
+              <p className="text-2xl font-semibold leading-none text-ink-900">
+                {Math.round((d.done / d.total) * 100)}%
+              </p>
+              <p className="mt-1 text-xs text-ink-500">hoàn thành</p>
+            </div>
+          </div>
+        </div>
+        <ul className="space-y-2 text-sm">
+          {parts.map((p) => (
+            <li key={p.label} className="flex items-center gap-2 text-ink-700">
+              <span className={`h-2.5 w-2.5 rounded-full ${p.dot}`} aria-hidden />
+              <span>{p.label}</span>
+              <span className="font-semibold text-ink-900">{p.value}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
+  );
+}
+
+/** Columns: planned vs logged minutes for each day. */
+function DailyBars({ d }: { d: NonNullable<ChartData["daily"]> }) {
+  const max = Math.max(...d.flatMap((x) => [x.planned, x.logged]), 30);
+  const H = 130;
+  return (
+    <Card title="Thời gian học theo ngày" note="Phút dự kiến (nhạt) so với phút đã ghi trong nhật ký (đậm)">
+      <div className="flex items-end justify-between gap-1.5 sm:gap-3" role="img" aria-label={d.map((x) => `${dayName(x.date)} ${ddmm(x.date)}: ghi ${x.logged} phút trên ${x.planned} dự kiến`).join("; ")}>
+        {d.map((x, i) => (
+          <div key={x.date} className="flex min-w-0 flex-1 flex-col items-center">
+            <p className="mb-1 h-4 text-[11px] font-semibold text-ink-700">{x.logged > 0 ? x.logged : ""}</p>
+            <div className="flex items-end gap-1" style={{ height: H }}>
+              <motion.div
+                className="w-3 rounded-t bg-blue-100 sm:w-5"
+                initial={{ height: 0 }}
+                animate={{ height: (x.planned / max) * H }}
+                transition={{ duration: 0.7, delay: 0.04 * i, ease: [0.22, 1, 0.36, 1] }}
+              />
+              <motion.div
+                className="w-3 rounded-t bg-indigo-600 sm:w-5"
+                initial={{ height: 0 }}
+                animate={{ height: (x.logged / max) * H }}
+                transition={{ duration: 0.7, delay: 0.04 * i + 0.08, ease: [0.22, 1, 0.36, 1] }}
+              />
+            </div>
+            <div className="mt-1.5 h-px w-full bg-line" />
+            <p className="mt-1.5 text-xs font-semibold text-ink-700">{dayName(x.date)}</p>
+            <p className="text-[11px] text-ink-400">{ddmm(x.date)}</p>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/** Horizontal bars: share of correct quiz answers and passed SQL exercises per topic. */
+function TopicBars({ d }: { d: ChartData }) {
+  const names = Array.from(new Set([...(d.quiz ?? []).map((q) => q.topic), ...(d.exercises ?? []).map((e) => e.topic)]));
+  if (names.length === 0) return null;
+  const Bar = ({ label, ok, all, cls, i }: { label: string; ok: number; all: number; cls: string; i: number }) => (
+    <div className="flex items-center gap-3">
+      <span className="w-20 shrink-0 text-xs text-ink-500">{label}</span>
+      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`${label}: ${ok}/${all}`}>
+        <motion.div className={`h-full rounded-full ${cls}`} initial={{ width: 0 }} animate={{ width: `${(ok / all) * 100}%` }} transition={{ duration: 0.8, delay: 0.05 * i, ease: [0.22, 1, 0.36, 1] }} />
+      </div>
+      <span className="w-20 shrink-0 text-right text-xs font-semibold text-ink-900">
+        {ok}/{all} · {Math.round((ok / all) * 100)}%
+      </span>
+    </div>
+  );
+  return (
+    <Card title="Kết quả luyện tập theo chủ đề" note="Tỉ lệ câu quiz đúng và bài SQL đạt trong tuần; chỉ là số liệu, không đánh giá năng lực">
+      <div className="space-y-4">
+        {names.map((t, i) => {
+          const q = d.quiz?.find((x) => x.topic === t);
+          const e = d.exercises?.find((x) => x.topic === t);
+          return (
+            <div key={t}>
+              <p className="mb-1.5 text-sm font-semibold text-ink-900">{t}</p>
+              <div className="space-y-1.5">
+                {q && q.total > 0 && <Bar label="Quiz đúng" ok={q.correct} all={q.total} cls="bg-indigo-600" i={i} />}
+                {e && e.attempted > 0 && <Bar label="SQL đạt" ok={e.passed} all={e.attempted} cls="bg-emerald-500" i={i} />}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
+}
+
+export function WeekCharts({ data }: { data: ChartData }) {
+  const hasDaily = data.daily?.some((x) => x.planned > 0 || x.logged > 0);
+  if (data.total === 0 && !hasDaily && !data.quiz?.length && !data.exercises?.length) return null;
+  return (
+    <div className="space-y-4">
+      {(data.total > 0 || hasDaily) && (
+        <div className={`grid gap-4 ${data.total > 0 && hasDaily ? "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" : ""}`}>
+          {data.total > 0 && <TaskDonut d={data} />}
+          {hasDaily && data.daily && <DailyBars d={data.daily} />}
+        </div>
+      )}
+      <TopicBars d={data} />
+    </div>
+  );
+}

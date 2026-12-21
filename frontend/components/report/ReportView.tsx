@@ -26,6 +26,7 @@ import { useToast } from "@/components/ui/Toast";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useDemo } from "@/lib/demo";
 import { useCourseChoice } from "@/lib/courses";
+import { WeekCharts } from "@/components/report/WeekCharts";
 import { InsightsPanel, type Insights } from "@/components/insights/InsightsPanel";
 
 const toneMap: Record<Metric["tone"], { icon: LucideIcon; chip: string; bar: string }> = {
@@ -264,6 +265,7 @@ type ApiReport = {
     quiz?: { topic: string; correct: number; total: number }[];
     exercises?: { topic: string; passed: number; attempted: number }[];
     retest?: { pending: number; cleared: number; escalated: number };
+    daily?: { date: string; planned: number; logged: number }[];
   };
   narrative?: string | null;
   suggestions?: Suggestion[];
@@ -301,6 +303,7 @@ function toWeekly(r: ApiReport, courseName: string): WeeklyReport {
     suggestions: r.suggestions ?? [],
     topics: topicRows(s),
     retest: s?.retest,
+    chart: s ? { total: s.total, done: s.done, overdue: s.overdue, daily: s.daily, quiz: s.quiz, exercises: s.exercises } : undefined,
     version: r.version,
   };
 }
@@ -448,6 +451,8 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
               <MetricCard key={`${report.key}-${m.label}`} m={m} i={i} />
             ))}
           </section>
+
+          {report.chart && <WeekCharts data={report.chart} />}
 
           {!noData && report.topics && report.topics.length > 0 && <TopicTable rows={report.topics} retest={report.retest} />}
 
