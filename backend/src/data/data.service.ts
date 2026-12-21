@@ -764,9 +764,17 @@ export class DataService {
 
   /* ---------------- Weekly report ---------------- */
 
-  async reportWeeks() {
+  /** Weeks offered in the weekly report: the two last finished weeks that end on/after signup; else the current week. */
+  async reportWeeks(userId: string) {
     const current = this.weekStartOf(today());
-    return [addDays(current, -14), addDays(current, -7)].map((s) => ({ start: s, label: `${ddmm(s)} – ${ddmm(addDays(s, 6))}` }));
+    const [u] = await this.db.query<{ since: string | null }>(
+      `SELECT to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD') AS since FROM app_user WHERE id = $1`,
+      [userId],
+    );
+    const since = u?.since ?? null;
+    let starts = [addDays(current, -14), addDays(current, -7)].filter((s) => !since || addDays(s, 6) >= since);
+    if (starts.length === 0) starts = [current];
+    return starts.map((s) => ({ start: s, label: `${ddmm(s)} – ${ddmm(addDays(s, 6))}` }));
   }
 
   async decideSuggestion(userId: string, id: number, decision: unknown) {

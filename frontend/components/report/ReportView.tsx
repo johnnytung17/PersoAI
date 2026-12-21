@@ -25,6 +25,7 @@ import { api, apiOrError } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useDemo } from "@/lib/demo";
+import { useCourseChoice } from "@/lib/courses";
 import { InsightsPanel, type Insights } from "@/components/insights/InsightsPanel";
 
 const toneMap: Record<Metric["tone"], { icon: LucideIcon; chip: string; bar: string }> = {
@@ -282,13 +283,13 @@ function topicRows(s: ApiReport["snapshot"]): TopicRow[] {
 }
 
 /** Convert the SQL snapshot from NestJS into display data. */
-function toWeekly(r: ApiReport): WeeklyReport {
+function toWeekly(r: ApiReport, courseName: string): WeeklyReport {
   const s = r.snapshot;
   const has = !!s && s.logCount > 0;
   return {
     key: r.start,
     label: r.label,
-    title: `Báo cáo tuần ${r.label} · Cơ sở dữ liệu`,
+    title: `Báo cáo tuần ${r.label} · ${courseName}`,
     logCount: s?.logCount ?? 0,
     metrics: [
       { label: "Nhiệm vụ hoàn thành", value: has ? String(s.done) : "—", total: has ? `/${s.total}` : undefined, ratio: has && s.total ? s.done / s.total : undefined, tone: "indigo" },
@@ -306,6 +307,7 @@ function toWeekly(r: ApiReport): WeeklyReport {
 
 export function ReportView() {
   const { ready, setup, account } = useDemo();
+  const { courses, courseId } = useCourseChoice();
   if (!ready) return null;
   // RPT-02: no plan → "no active plan"; a plan but no logs → "not enough data".
   if (!setup.plan)
@@ -318,10 +320,13 @@ export function ReportView() {
         action="Xem các bước thiết lập"
       />
     );
-  return <ReportBody key={account} initial={account === "lan" ? [reports[1]] : reports} />;
+  if (courses === undefined) return null;
+  const courseName = courses?.find((c) => c.id === courseId)?.name ?? "Cơ sở dữ liệu";
+  return <ReportBody key={`${account}-${courseId}`} initial={account === "lan" ? [reports[1]] : reports} courseId={courseId} courseName={courseName} />;
 }
 
-function ReportBody({ initial }: { initial: WeeklyReport[] }) {
+function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]; courseId: string; courseName: string }) {
+  const course = encodeURIComponent(courseId);
   const toast = useToast();
   const [list, setList] = useState<WeeklyReport[]>(initial);
   const [live, setLive] = useState(false);
@@ -332,24 +337,24 @@ function ReportBody({ initial }: { initial: WeeklyReport[] }) {
 
   // Strengths and weaknesses over the last 28 days (advisor request #2); independent of the selected week.
   useEffect(() => {
-    void api<Insights>("/insights").then(setInsights);
-  }, []);
+    void api<Insights>(`/insights?course=${course}`).then(setInsights);
+  }, [course]);
 
   // Report read from PostgreSQL: figures computed in SQL at NestJS, not taken from the LLM.
   useEffect(() => {
     (async () => {
       const weeks = await api<{ start: string; label: string }[]>("/reports");
       if (!weeks) return;
-      const rows = await Promise.all(weeks.map((w) => api<ApiReport>(`/reports/${w.start}`)));
+      const rows = await Promise.all(weeks.map((w) => api<ApiReport>(`/reports/${w.start}?course=${course}`)));
       if (rows.some((r) => !r)) return;
       const data = rows as ApiReport[];
-      setList(data.map(toWeekly));
+      setList(data.map((r) => toWeekly(r, courseName)));
       const gen = Object.fromEntries(data.map((r) => [r.start, r.generated]));
       setGeneratedAt(gen);
       setWeekKey(data.find((r) => r.generated)?.start ?? data[0].start);
       setLive(true);
     })();
-  }, []);
+  }, [course, courseName]);
 
   const report = list.find((r) => r.key === weekKey) ?? list[0];
   const shown = generatedAt[report.key];
@@ -358,10 +363,10 @@ function ReportBody({ initial }: { initial: WeeklyReport[] }) {
   async function generate() {
     setGenerating(true);
     if (live) {
-      const { data: r, error } = await apiOrError<ApiReport>(`/reports/${report.key}/generate`, { method: "POST" });
+      const { data: r, error } = await apiOrError<ApiReport>(`/reports/${report.key}/generate?course=${course}`, { method: "POST" });
       setGenerating(false);
       if (!r) return toast.show(error ?? "Không tạo được báo cáo.");
-      const w = toWeekly(r);
+      const w = toWeekly(r, courseName);
       setList((l) => l.map((x) => (x.key === w.key ? w : x)));
       setGeneratedAt((g) => ({ ...g, [w.key]: true }));
       // RPT-04: each generation is a new version; earlier snapshots are kept.

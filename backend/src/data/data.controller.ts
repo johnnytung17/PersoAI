@@ -144,8 +144,8 @@ export class DataController {
   }
 
   @Get('reports')
-  reportWeeks() {
-    return this.data.reportWeeks();
+  reportWeeks(@CurrentUser() uid: string) {
+    return this.data.reportWeeks(uid);
   }
 
   @Get('reports/:start')
