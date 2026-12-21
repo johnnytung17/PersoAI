@@ -72,13 +72,21 @@ export class AuthService {
     return rows.length > 0;
   }
 
+  /** Same rule for registration and for a reset. bcrypt only uses the first 72 bytes, so longer passwords are rejected instead of silently truncated. */
+  static checkPassword(password: string): void {
+    if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) throw new BadRequestException('Mật khẩu cần từ 8 đến 72 ký tự.');
+  }
+
+  async setPassword(userId: string, password: string): Promise<void> {
+    await this.db.query('UPDATE app_user SET password_hash = $2 WHERE id = $1', [userId, await hash(password, BCRYPT_COST)]);
+  }
+
   async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown }): Promise<AuthUser> {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const displayName = typeof body.displayName === 'string' && body.displayName.trim() ? body.displayName.trim().slice(0, 60) : email.split('@')[0];
     if (!EMAIL_RE.test(email) || email.length > 120) throw new BadRequestException('Email không hợp lệ.');
-    // bcrypt only uses the first 72 bytes of the password, so longer ones are rejected to avoid silently truncated passwords.
-    if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) throw new BadRequestException('Mật khẩu cần từ 8 đến 72 ký tự.');
+    AuthService.checkPassword(password);
     if (body.consent !== true) throw new BadRequestException('Bạn cần đồng ý với điều khoản dữ liệu để tạo tài khoản.');
     // A mentor account can only read students who accept its request (MentorService), so self-registration as mentor is safe.
     const role: Role = body.role === 'mentor' ? 'mentor' : 'student';

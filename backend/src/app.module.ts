@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AuthController } from './auth/auth.controller';
 import { AccessGuard } from './auth/auth.guard';
 import { AuthService } from './auth/auth.service';
+import { PasswordResetService } from './auth/password-reset.service';
 import { HealthController } from './health.controller';
 import { QaController } from './qa/qa.controller';
 import { QaService } from './qa/qa.service';
@@ -28,7 +29,11 @@ import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { MentorController } from './mentor/mentor.controller';
 import { MentorService } from './mentor/mentor.service';
+import { EmailVerifyService } from './reminders/email-verify.service';
 import { MailerService } from './reminders/mailer.service';
+import { QuickActionsController } from './reminders/quick-actions.controller';
+import { QuickActionsService } from './reminders/quick-actions.service';
+import { QuickLinksService } from './reminders/quick-links.service';
 import { RemindersController } from './reminders/reminders.controller';
 import { RemindersService } from './reminders/reminders.service';
 import { ReportService } from './report/report.service';
@@ -52,12 +57,14 @@ import { StudyService } from './study/study.service';
     MentorController,
     ChatController,
     RemindersController,
+    QuickActionsController,
     StudyController,
     ScheduleController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AccessGuard },
     AuthService,
+    PasswordResetService,
     DbService,
     QaService,
     PlanValidatorService,
@@ -72,6 +79,9 @@ import { StudyService } from './study/study.service';
     QuizService,
     InsightsService,
     MailerService,
+    EmailVerifyService,
+    QuickLinksService,
+    QuickActionsService,
     RemindersService,
     MentorService,
     ChatService,

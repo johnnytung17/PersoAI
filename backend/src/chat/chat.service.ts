@@ -1,6 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DbService } from '../db/db.service';
-import { MailerService } from '../reminders/mailer.service';
 import { RemindersService } from '../reminders/reminders.service';
 import { parseChatImage } from './chat-image';
 
@@ -25,7 +24,6 @@ export class ChatService {
   constructor(
     private readonly db: DbService,
     private readonly reminders: RemindersService,
-    private readonly mailer: MailerService,
   ) {}
 
   /** The caller's side of the link, or 404. Re-checked on every request, never cached. */
@@ -196,23 +194,12 @@ export class ChatService {
       [a.otherId, key, title, text],
     );
     if (reopened.length) {
-      const [u] = await this.db.query<{ email: string; email_reminders: boolean; display_name: string }>(
-        `SELECT email, email_reminders, display_name FROM app_user WHERE id = $1`,
-        [a.otherId],
-      );
-      if (!u?.email_reminders) return;
       const [recent] = await this.db.query(
         `SELECT 1 FROM email_outbox WHERE notification_id = $1 AND created_at > now() - make_interval(mins => $2)`,
         [reopened[0].id, EMAIL_GAP_MIN],
       );
       if (recent) return;
-      await this.mailer.send({
-        userId: a.otherId,
-        to: u.email,
-        subject: `[PersoAI] ${title}`,
-        body: `Chào ${u.display_name},\n\n${text}\n\nBạn có thể tắt email nhắc nhở ở trang Hồ sơ.`,
-        notificationId: reopened[0].id,
-      });
+      await this.reminders.emailEvent(a.otherId, title, text, reopened[0].id);
       return;
     }
     // First message of the thread, or the old notification is still unread (then the insert hits the dedupe key and does nothing).

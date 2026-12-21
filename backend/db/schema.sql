@@ -601,3 +601,43 @@ INSERT INTO exercise_review (user_id, exercise_id, due_on)
 SELECT DISTINCT ON (user_id, exercise_id) user_id, exercise_id, (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 1
   FROM retest_item WHERE kind = 'exercise' AND status = 'pending' ORDER BY user_id, exercise_id, id DESC
 ON CONFLICT DO NOTHING;
+
+/* ---- Real email: verified address, one reminder email per day ---- */
+
+-- Reminders are only emailed to an address whose owner typed back a code sent there.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS email_code (
+  user_id    TEXT PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
+  code_hash  TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  sent_at    TIMESTAMPTZ,                       -- NULL = last send failed, a new one is allowed at once
+  tries      INT  NOT NULL DEFAULT 0,
+  day        DATE NOT NULL DEFAULT current_date,
+  sends      INT  NOT NULL DEFAULT 1
+);
+ALTER TABLE email_outbox ADD COLUMN IF NOT EXISTS dedupe_key TEXT;   -- e.g. "daily:2026-12-21"
+ALTER TABLE email_outbox ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 1;
+CREATE UNIQUE INDEX IF NOT EXISTS email_outbox_dedupe ON email_outbox (user_id, dedupe_key);
+ALTER TABLE email_outbox DROP CONSTRAINT IF EXISTS email_outbox_status_check;
+ALTER TABLE email_outbox ADD CONSTRAINT email_outbox_status_check CHECK (status IN ('simulated', 'queued', 'sent', 'failed'));
+
+/* ---- Buttons in the daily email: one secret link per user and day (the token itself is never stored, only its hash) ---- */
+CREATE TABLE IF NOT EXISTS quick_link (
+  user_id    TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  day        DATE NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, day)
+);
+
+-- Forgotten password: a 6-digit code emailed to the account (hash only), 10 minutes, 5 tries, 5 sends a day.
+CREATE TABLE IF NOT EXISTS password_reset (
+  user_id    TEXT PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
+  code_hash  TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  sent_at    TIMESTAMPTZ,                       -- NULL = last send failed, a new one is allowed at once
+  tries      INT  NOT NULL DEFAULT 0,
+  day        DATE NOT NULL DEFAULT current_date,
+  sends      INT  NOT NULL DEFAULT 1
+);

@@ -173,7 +173,20 @@ async function authCall(path: string, method: "GET" | "POST" | "PUT", body?: unk
   }
 }
 
+async function authPlain(path: string, body: unknown): Promise<{ error: string | null }> {
+  try {
+    const res = await fetch(`${API_URL}/api/auth/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: CREDENTIALS, cache: "no-store" });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) return { error: (json && typeof json.message === "string" && json.message) || `Lỗi ${res.status}` };
+    return { error: null };
+  } catch {
+    return { error: "Không kết nối được máy chủ. Hãy kiểm tra backend (cổng 4000) đang chạy." };
+  }
+}
+
 export const authApi = {
+  forgot: (email: string) => authPlain("forgot", { email }),
+  resetPassword: (email: string, code: string, password: string) => authPlain("reset", { email, code, password }),
   me: () => authCall("me", "GET"),
   login: (email: string, password: string) => authCall("login", "POST", { email, password }),
   register: (email: string, password: string, displayName: string, consent: boolean, role: Role = "student") =>

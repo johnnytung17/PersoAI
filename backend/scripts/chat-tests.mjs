@@ -69,6 +69,7 @@ try {
   const s4 = await register(emails.s4, 'student', 'Học viên Bốn');
   const task1 = seedTask(s1.id);
   const task2 = seedTask(s2.id);
+  psql(`UPDATE app_user SET email_verified_at = now() WHERE id = '${s1.id}'`); // reminders need a verified address
   await call('PUT', 'notifications/settings', s1.cookie, { emailReminders: true });
 
   // ---- Before the link is accepted
@@ -195,7 +196,7 @@ try {
   await send(m1, L, { body: 'Tin sau khi đã đọc' });
   const re = await unreadChat(s1, L);
   check('Có tin mới sau khi đã đọc: thông báo được mở lại (vẫn 1 dòng chưa đọc)', re.length === 1);
-  check('Email chat tối đa 1/giờ cho mỗi thread', Number(psql(`SELECT COUNT(*) FROM email_outbox WHERE user_id = '${s1.id}' AND subject LIKE '%Tin nhắn mới%'`)) <= 2);
+  check('Email chat tối đa 1/giờ cho mỗi thread', Number(psql(`SELECT COUNT(*) FROM email_outbox WHERE user_id = '${s1.id}' AND subject LIKE '%Tin nhắn mới%'`)) === 1);
 
   // ---- Revoke: the mentor loses access, the student keeps the history
   await call('POST', `mentor-links/${L}/decision`, s1.cookie, { decision: 'revoked' });

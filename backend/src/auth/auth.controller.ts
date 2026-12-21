@@ -1,11 +1,15 @@
-import { Body, Controller, Get, HttpCode, Post, Put, Res, UnauthorizedException } from '@nestjs/common';
-import type { Response } from 'express';
+import { Body, Controller, Get, HttpCode, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { clearSessionCookie, CurrentUser, Public, setSessionCookie } from './auth.guard';
 import { AuthService } from './auth.service';
+import { PasswordResetService } from './password-reset.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly reset: PasswordResetService,
+  ) {}
 
   @Public()
   @Post('register')
@@ -22,6 +26,24 @@ export class AuthController {
     const user = await this.auth.login(body);
     setSessionCookie(res, this.auth.issueToken(user.id));
     return { user };
+  }
+
+  /** Sends a 6-digit code to the account's email. The answer never says whether the email is registered. */
+  @Public()
+  @Post('forgot')
+  @HttpCode(200)
+  forgot(@Body() body: Record<string, unknown>, @Req() req: Request) {
+    const fwd = String(req.headers['cf-connecting-ip'] ?? req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+    this.reset.request(body?.email, fwd || req.socket.remoteAddress || '?');
+    return { ok: true };
+  }
+
+  /** Sets the new password when the code is right; the user then logs in with it (no session is created here). */
+  @Public()
+  @Post('reset')
+  @HttpCode(200)
+  resetPassword(@Body() body: Record<string, unknown>) {
+    return this.reset.reset(body ?? {});
   }
 
   @Public()
