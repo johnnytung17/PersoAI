@@ -51,7 +51,7 @@ function out(r: ItemRow): QuizItemOut {
     hint: r.hint ?? '',
     // The document and page only: the quoted passage would give the answer away, so check() returns it.
     source: r.source ? [r.source.doc, r.source.page ? `trang ${r.source.page}` : r.source.pages.replace(/^tr\./, 'trang ')].filter(Boolean).join(' · ') : 'Tài liệu môn',
-    generated: r.origin !== 'reviewed',
+    generated: r.origin === 'generated', // reviewed and student-provided questions carry no "AI, not reviewed" label
     ...(r.wrong_count ? { wrongCount: r.wrong_count } : {}),
   };
 }
@@ -76,15 +76,32 @@ export class QuizService {
     return { course: t.course_id, minutes: t.minutes, material: t.material };
   }
 
-  /** SES-02: < 60 min → 3, 60–120 → 5, > 120 → up to 10 (limited by the bank). */
+  /** SES-02: a short task (< 60 min) → 10 questions, 60–120 → 15, longer → 20 (limited by what the bank and documents give). */
   private countFor(minutes: number): number {
-    return minutes < 60 ? 3 : minutes <= 120 ? 5 : 10;
+    return minutes < 60 ? 10 : minutes <= 120 ? 15 : 20;
   }
 
-  async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; count: number }> {
+  /** `have` = questions of this task's course already usable now (the provided bank first), so only the rest is generated. */
+  async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; count: number; have: number }> {
     if (!Number.isInteger(taskId)) throw new BadRequestException('Thiếu nhiệm vụ.');
     const t = await this.courseOfTask(userId, taskId);
-    return { course: t.course, material: t.material, count: this.countFor(t.minutes) };
+    const count = this.countFor(t.minutes);
+    const have = (await this.pickItems(userId, taskId, t.course, count)).length;
+    return { course: t.course, material: t.material, count, have };
+  }
+
+  /**
+   * Questions for one task: the student's own uploaded ones first (origin 'provided'), then reviewed ones, then AI-generated ones; stable for a given task.
+   * Questions waiting in the redo queue are left out.
+   */
+  private pickItems(userId: string, taskId: number, course: string, count: number): Promise<ItemRow[]> {
+    return this.db.query<ItemRow>(
+      `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
+        WHERE q.status = 'active' AND q.course_id = $3 AND (q.user_id IS NULL OR q.user_id = $1)
+          AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
+        ORDER BY CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END, md5(q.id::text || $2::text) LIMIT ${count}`,
+      [userId, String(taskId), course],
+    );
   }
 
   async itemsById(userId: string, ids: number[]): Promise<QuizItemOut[]> {
@@ -190,19 +207,15 @@ export class QuizService {
    * the screen then offers to write some from the student's documents (POST /study/quiz with taskId). Questions of
    * another course are never shown instead.
    */
-  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean }> {
+  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number }> {
     const { course, minutes } = await this.courseOfTask(userId, taskId);
-    const rows = await this.db.query<ItemRow>(
-      `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
-        WHERE q.status = 'active' AND q.course_id = $3 AND (q.user_id IS NULL OR q.user_id = $1)
-          AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
-        ORDER BY md5(q.id::text || $2::text) LIMIT ${this.countFor(minutes)}`,
-      [userId, String(taskId), course],
-    );
-    const docs = rows.length
+    const want = this.countFor(minutes);
+    const rows = await this.pickItems(userId, taskId, course, want);
+    // Fewer than wanted: the screen offers to write the missing ones from the task's document.
+    const docs = rows.length >= want
       ? []
       : await this.db.query(`SELECT 1 FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) LIMIT 1`, [userId, course]);
-    return { items: rows.map(out), canGenerate: docs.length > 0 };
+    return { items: rows.map(out), canGenerate: docs.length > 0, want };
   }
 
   /**
@@ -298,7 +311,7 @@ export class QuizService {
   }
 
   private parseAnswers(raw: unknown): Answer[] {
-    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 10) throw new BadRequestException('Cần từ 1 đến 10 câu trả lời.');
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 20) throw new BadRequestException('Cần từ 1 đến 20 câu trả lời.');
     const answers = (raw as { itemId?: unknown; choice?: unknown; hintUsed?: unknown; seconds?: unknown }[]).map((a) => ({
       itemId: Number(a?.itemId),
       choice: Number(a?.choice),
