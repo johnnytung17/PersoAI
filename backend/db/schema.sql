@@ -647,3 +647,8 @@ CREATE TABLE IF NOT EXISTS password_reset (
   day        DATE NOT NULL DEFAULT current_date,
   sends      INT  NOT NULL DEFAULT 1
 );
+
+-- Signup date (weekly report only lists weeks that end on or after it). Existing accounts are backfilled so their old weeks stay visible.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ;
+UPDATE app_user SET created_at = COALESCE(consent_at, '2026-01-01') WHERE created_at IS NULL;
+ALTER TABLE app_user ALTER COLUMN created_at SET DEFAULT now();
