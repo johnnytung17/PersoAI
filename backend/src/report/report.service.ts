@@ -28,6 +28,8 @@ export type Snapshot = {
   quiz: TopicStat[];
   exercises: ExerciseStat[];
   retest: { pending: number; cleared: number; escalated: number };
+  /** Planned minutes (task date) and logged minutes (log date) for each of the 7 days; absent in reports stored before this field. */
+  daily?: { date: string; planned: number; logged: number }[];
   planVersions: number;
   roadmap: { week: number; weeks: number; targetMinutes: number; behind: number } | null;
   tasks: TaskRow[];
@@ -87,6 +89,12 @@ export class ReportService {
       [userId, start, end],
     );
     const logged = new Set(logDays?.days ?? []);
+    const logByDay = await this.db.query<{ date: string; minutes: number }>(
+      `SELECT to_char(l.date, 'YYYY-MM-DD') AS date, SUM(l.minutes)::int AS minutes FROM study_log l
+         JOIN task t ON t.id = l.task_id JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
+        WHERE l.user_id = $1 AND g.course_id = $2 AND l.date BETWEEN $3 AND $4 GROUP BY 1`,
+      [userId, course, start, end],
+    );
     const quiz = await this.db.query<TopicStat>(
       `SELECT COALESCE(tp.name, 'Khác') AS topic, COUNT(*) FILTER (WHERE a.correct)::int AS correct, COUNT(*)::int AS total
          FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id
@@ -131,6 +139,14 @@ export class ReportService {
       quiz,
       exercises,
       retest: retest ?? { pending: 0, cleared: 0, escalated: 0 },
+      daily: Array.from({ length: 7 }, (_, i) => {
+        const date = addDays(start, i);
+        return {
+          date,
+          planned: tasks.filter((t) => t.date === date).reduce((a, t) => a + t.minutes, 0),
+          logged: logByDay.find((x) => x.date === date)?.minutes ?? 0,
+        };
+      }),
       planVersions: versions?.n ?? 0,
       roadmap: rm && rm.week ? { week: rm.week, weeks: rm.weeks, targetMinutes: rm.target ?? 0, behind: rm.behind } : null,
       tasks,
