@@ -3,7 +3,6 @@
 import { AlertCircle, ArrowRight, CheckCircle2, KeyRound, Lock, Mail } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { LogoMark } from "@/components/shell/LogoMark";
 import { authApi } from "@/lib/api";
 
 /** Two steps: ask for a code by email, then type the code with the new password. The code step looks the same for any email. */
@@ -48,9 +47,8 @@ export function ForgotPasswordForm() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-white px-4 py-10 sm:px-8">
       <div className="w-full max-w-md">
-        <span className="mb-8 flex items-center gap-2.5 text-[24px] font-bold tracking-tight text-indigo-600">
-          <LogoMark className="h-9 w-9" />
-          <span>perso<span className="text-ink-900">AI</span></span>
+        <span className="mb-8 block text-[24px] font-bold tracking-tight text-indigo-600">
+          perso<span className="text-ink-900">AI</span>
         </span>
         <h1 className="text-[28px] font-semibold tracking-tight text-ink-900">Quên mật khẩu</h1>
         <p className="mt-1 text-sm text-ink-500">
