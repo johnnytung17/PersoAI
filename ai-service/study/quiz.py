@@ -11,6 +11,7 @@ The model names the correct option directly and the code shuffles the options, s
 from __future__ import annotations
 
 import json
+import logging
 import random
 import re
 from dataclasses import dataclass, field
@@ -22,8 +23,12 @@ from rag.corpus import Chunk
 from .course import clean_course_name
 from .focus import norm
 
+log = logging.getLogger("study.quiz")
+
 MAX_QUESTIONS = 20
-ROUND_SIZE = 10  # questions asked of the model per call; a longer quiz takes more rounds
+# Questions asked of the model per call; a longer quiz takes more rounds. Thinking tokens count toward max_tokens: asking
+# for 12 in one call used all 9000 and the JSON came back cut off (seen 21/12), so a round stays small.
+ROUND_SIZE = 5
 MAX_PASSAGES = 8
 MAX_TOPICS = 8
 MAX_GROUPS = 60  # passages listed in an outline prompt; longer documents are grouped
@@ -279,6 +284,7 @@ def generate(
         try:
             data = _call(provider, GEN_SYSTEM, user, 9000, usage)
         except LLMJSONError as e:
+            log.warning("generate: asked %d, bad JSON (%s); tokens out so far %d", need + 2, e, usage.tokens_out)
             feedback = f"\nLần trước bị lỗi định dạng ({e}). Chỉ trả về JSON đúng lược đồ."
             continue
         batch: List[Dict[str, Any]] = []
@@ -300,6 +306,7 @@ def generate(
             dropped["unsolved"] += len(batch) - len(good)
             done += good
         feedback = "\nTránh các lỗi đã gặp: " + "; ".join(sorted(reasons)) if reasons else ""
+        log.info("generate: round asked %d, kept %d of %d so far; tokens out %d", need + 2, len(done), n, usage.tokens_out)
     if not done:
         raise QuizError("Chưa tạo được câu hỏi nào đạt kiểm tra từ phần tài liệu này. Bạn thử chọn chủ đề hoặc tài liệu khác.")
     for d in done:

@@ -181,7 +181,7 @@ async function body(a, b, uid, created) {
   const none = (await a.call('GET', `/quiz/session?task=${task}`)).json;
   check('Hết câu → không mượn câu CSDL, mời tạo từ tài liệu', none.items.length === 0 && none.canGenerate === true);
   const forTask = await a.call('POST', '/study/quiz', { taskId: task });
-  check('Tạo câu hỏi cho nhiệm vụ (45 phút → 3 câu)', forTask.status === 200 && forTask.json.requested === 3 && forTask.json.items.length >= 1, `${forTask.json?.items?.length} câu ${forTask.json?.message ?? ''}`);
+  check('Tạo câu hỏi cho nhiệm vụ (45 phút → 10 câu)', forTask.status === 200 && forTask.json.requested === 10 && forTask.json.items.length >= 1, `${forTask.json?.items?.length} câu ${forTask.json?.message ?? ''}`);
   const topic = ov3.insights.topics[0];
   const one = await a.call('POST', '/study/quiz', { course, topicIds: [topic.topicId], count: 1 });
   check('Luyện riêng một chủ đề', one.status === 200 && one.json.items.every((i) => i.topic === topic.topic), `${topic.topic} → ${one.json?.items?.map((i) => i.topic).join() ?? one.json?.message}`);

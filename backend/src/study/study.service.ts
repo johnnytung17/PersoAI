@@ -305,7 +305,7 @@ export class StudyService {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(180_000),
+        signal: AbortSignal.timeout(300_000),
       });
     } catch (e) {
       this.logger.warn(`${purpose}: ${(e as Error).message}`);

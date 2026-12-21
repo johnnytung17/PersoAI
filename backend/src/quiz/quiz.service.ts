@@ -207,7 +207,7 @@ export class QuizService {
    * the screen then offers to write some from the student's documents (POST /study/quiz with taskId). Questions of
    * another course are never shown instead.
    */
-  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean }> {
+  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number }> {
     const { course, minutes } = await this.courseOfTask(userId, taskId);
     const want = this.countFor(minutes);
     const rows = await this.pickItems(userId, taskId, course, want);
@@ -215,7 +215,7 @@ export class QuizService {
     const docs = rows.length >= want
       ? []
       : await this.db.query(`SELECT 1 FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) LIMIT 1`, [userId, course]);
-    return { items: rows.map(out), canGenerate: docs.length > 0 };
+    return { items: rows.map(out), canGenerate: docs.length > 0, want };
   }
 
   /**

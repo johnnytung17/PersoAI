@@ -43,7 +43,7 @@ export function TodayView() {
   // Wrong quiz answers from an earlier day (real data only): the student must redo them before any new content, so a Redo step
   // comes first and the other steps stay locked until it is done. Otherwise the 4 steps of the Figma design: study, practice, log, quiz.
   const [retestLive, setRetestLive] = useState<QuizItem[] | null>(null); // null = not loaded yet
-  const [quizLive, setQuizLive] = useState<{ items: QuizItem[]; canGenerate: boolean } | null>(null);
+  const [quizLive, setQuizLive] = useState<{ items: QuizItem[]; canGenerate: boolean; want?: number } | null>(null);
   const [making, setMaking] = useState(false);
   const openTask = useRef(task.id); // a quiz written for a task that is no longer open is not shown
   openTask.current = task.id;
@@ -81,7 +81,7 @@ export function TodayView() {
       return;
     }
     let alive = true;
-    Promise.all([api<{ items: QuizItem[] }>(`/quiz/retest?task=${task.id}`), api<{ items: QuizItem[]; canGenerate: boolean }>(`/quiz/session?task=${task.id}`)]).then(([r, s]) => {
+    Promise.all([api<{ items: QuizItem[] }>(`/quiz/retest?task=${task.id}`), api<{ items: QuizItem[]; canGenerate: boolean; want?: number }>(`/quiz/session?task=${task.id}`)]).then(([r, s]) => {
       if (!alive) return;
       setRetestLive(r?.items ?? []);
       setQuizLive(s ?? { items: [], canGenerate: false });
@@ -182,8 +182,8 @@ export function TodayView() {
     setMaking(false);
     if (!res.data) return toast.show(res.error ?? "Chưa tạo được câu hỏi.");
     // The new questions join the ones already in the bank, so ask the server for the whole set.
-    const all = await apiOrError<{ items: QuizItem[]; canGenerate: boolean }>(`/quiz/session?task=${id}`);
-    if (openTask.current === id) setQuizLive({ items: all.data?.items ?? res.data.items, canGenerate: false });
+    const all = await apiOrError<{ items: QuizItem[]; canGenerate: boolean; want?: number }>(`/quiz/session?task=${id}`);
+    if (openTask.current === id) setQuizLive({ items: all.data?.items ?? res.data.items, canGenerate: false, want: all.data?.want });
   }
 
   const stepMeta = steps[stepIndex];
@@ -450,6 +450,16 @@ export function TodayView() {
                   </div>
                 ) : (
                   <>
+                    {real && quizLive?.canGenerate && quizLive.want !== undefined && quizLive.items.length < quizLive.want && (
+                      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-slate-50 px-4 py-3 text-sm text-ink-700">
+                        <span>
+                          Mới có {quizLive.items.length}/{quizLive.want} câu cho nhiệm vụ này. AI có thể soạn thêm {quizLive.want - quizLive.items.length} câu từ tài liệu (nên bấm trước khi bắt đầu làm).
+                        </span>
+                        <button type="button" className="btn-secondary px-3 py-1.5 text-xs" disabled={making} onClick={() => void makeQuiz()}>
+                          {making ? "Đang soạn câu hỏi…" : "Soạn thêm"}
+                        </button>
+                      </div>
+                    )}
                     <p className="mb-5 text-sm text-ink-500">
                       {(real ? quizLive?.items.length : quizItems.length) ?? 0} câu cuối buổi. Trả lời trước, xem giải thích sau. Câu sai sẽ phải làm lại trước buổi học của ngày hôm sau.
                     </p>
