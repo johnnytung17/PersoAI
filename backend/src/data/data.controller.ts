@@ -78,6 +78,18 @@ export class DataController {
     return this.data.addCourse(uid, body);
   }
 
+  // Deletes the courses with everything the student has in them; one id in the list for a single course.
+  @Post('courses/delete')
+  @HttpCode(200)
+  deleteCourses(@CurrentUser() uid: string, @Body() body: { ids?: unknown }) {
+    return this.data.deleteCourses(uid, body?.ids);
+  }
+
+  @Delete('courses/:id')
+  deleteCourse(@CurrentUser() uid: string, @Param('id') id: string) {
+    return this.data.deleteCourses(uid, [id]);
+  }
+
   @Get('goals')
   goals(@CurrentUser() uid: string, @Query('course') course?: string) {
     return this.data.goals(uid, course);

@@ -490,6 +490,54 @@ export class DataService {
     return { id, courses: await this.courses(userId) };
   }
 
+  /**
+   * Deletes one or more courses of this student together with everything the student has in them: goals (and their roadmaps,
+   * plans and tasks), weekly reports, documents (also removed from the search index), quiz and SQL exercises, review and
+   * redo queues, chat threads and topics. A course the student added is removed; a built-in one (csdl) stays for others and
+   * only disappears from this student's list. All courses go or none: the index is cleaned first, then one transaction.
+   */
+  async deleteCourses(userId: string, ids: unknown) {
+    const list = Array.isArray(ids) ? [...new Set(ids.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()))] : [];
+    if (!list.length) throw new BadRequestException('Hãy chọn ít nhất một môn học để xoá.');
+    if (list.length > 20) throw new BadRequestException('Mỗi lần xoá tối đa 20 môn học.');
+    const found = await this.db.query<{ id: string; owner_id: string | null }>(
+      `SELECT id, owner_id FROM course WHERE id = ANY($1::text[]) AND (owner_id IS NULL OR owner_id = $2)`,
+      [list, userId],
+    );
+    if (found.length !== list.length) throw new NotFoundException('Không tìm thấy môn học.');
+    // Remove the student's chunks from the index first; if ai-service fails nothing is deleted (no orphan chunks, AUTH-04).
+    const docs = await this.db.query<{ name: string; course_id: string }>(
+      `SELECT name, course_id FROM document WHERE owner_id = $1 AND course_id = ANY($2::text[]) AND status = 'indexed'`,
+      [userId, list],
+    );
+    for (const d of docs) {
+      try {
+        const r = await this.callAi('DELETE', `/ingest?owner=${encodeURIComponent(userId)}&course=${encodeURIComponent(d.course_id)}&doc=${encodeURIComponent(d.name)}`, undefined, 60000);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      } catch (e) {
+        this.logger.warn(`Không gỡ được tài liệu khỏi chỉ mục: ${(e as Error).message}`);
+        throw new ServiceUnavailableException('Chưa xoá được môn học vì dịch vụ AI không phản hồi để gỡ tài liệu khỏi chỉ mục. Hãy thử lại.');
+      }
+    }
+    await this.db.tx(async (q) => {
+      const u = [userId, list];
+      // Reports first: they point at plans without cascade (their suggestions go with them).
+      await q(`DELETE FROM report WHERE user_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM goal WHERE user_id = $1 AND course_id = ANY($2::text[])`, u); // roadmaps, plans, tasks, logs
+      await q(`DELETE FROM retest_item WHERE user_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM review_card WHERE user_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM quiz_item WHERE user_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM exercise WHERE owner_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM interaction WHERE thread_id IN (SELECT id FROM chat_thread WHERE user_id = $1 AND course_id = ANY($2::text[]))`, u);
+      await q(`DELETE FROM chat_thread WHERE user_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM topic WHERE owner_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM document WHERE owner_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM course_enrollment WHERE user_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM course WHERE owner_id = $1 AND id = ANY($2::text[])`, u);
+    });
+    return { deleted: list.length, courses: await this.courses(userId) };
+  }
+
   /* ---------------- Goals & documents ---------------- */
 
   async goals(userId: string, courseId?: string) {
