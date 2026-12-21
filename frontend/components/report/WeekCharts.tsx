@@ -159,18 +159,15 @@ function TopicBars({ d }: { d: ChartData }) {
   );
 }
 
-export function WeekCharts({ data }: { data: ChartData }) {
+/** part: "overview" = task donut + daily minutes; "detail" = per-topic results. */
+export function WeekCharts({ data, part }: { data: ChartData; part: "overview" | "detail" }) {
   const hasDaily = data.daily?.some((x) => x.planned > 0 || x.logged > 0);
-  if (data.total === 0 && !hasDaily && !data.quiz?.length && !data.exercises?.length) return null;
+  if (part === "detail") return <TopicBars d={data} />;
+  if (data.total === 0 && !hasDaily) return null;
   return (
-    <div className="space-y-4">
-      {(data.total > 0 || hasDaily) && (
-        <div className={`grid gap-4 ${data.total > 0 && hasDaily ? "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" : ""}`}>
-          {data.total > 0 && <TaskDonut d={data} />}
-          {hasDaily && data.daily && <DailyBars d={data.daily} />}
-        </div>
-      )}
-      <TopicBars d={data} />
+    <div className={`grid gap-4 ${data.total > 0 && hasDaily ? "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" : ""}`}>
+      {data.total > 0 && <TaskDonut d={data} />}
+      {hasDaily && data.daily && <DailyBars d={data.daily} />}
     </div>
   );
 }

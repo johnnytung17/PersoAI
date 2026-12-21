@@ -9,6 +9,8 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Database,
   Lightbulb,
@@ -333,9 +335,12 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
   const toast = useToast();
   const [list, setList] = useState<WeeklyReport[]>(initial);
   const [live, setLive] = useState(false);
+  const [weeks, setWeeks] = useState<{ start: string; label: string; current?: boolean }[]>(initial.map((r) => ({ start: r.key, label: r.label })));
   const [weekKey, setWeekKey] = useState(initial[0].key);
+  const [loadingWeek, setLoadingWeek] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generatedAt, setGeneratedAt] = useState<Record<string, boolean>>({ [initial[0].key]: true });
+  const [view, setView] = useState<"summary" | "detail">("summary");
   const [insights, setInsights] = useState<Insights | null>(null);
 
   // Strengths and weaknesses over the last 28 days (advisor request #2); independent of the selected week.
@@ -343,23 +348,47 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
     void api<Insights>(`/insights?course=${course}`).then(setInsights);
   }, [course]);
 
-  // Report read from PostgreSQL: figures computed in SQL at NestJS, not taken from the LLM.
+  // Week list (current week + earlier weeks since signup); the report of a week is read only when that week is chosen.
   useEffect(() => {
     (async () => {
-      const weeks = await api<{ start: string; label: string }[]>("/reports");
-      if (!weeks) return;
-      const rows = await Promise.all(weeks.map((w) => api<ApiReport>(`/reports/${w.start}?course=${course}`)));
-      if (rows.some((r) => !r)) return;
-      const data = rows as ApiReport[];
-      setList(data.map((r) => toWeekly(r, courseName)));
-      const gen = Object.fromEntries(data.map((r) => [r.start, r.generated]));
-      setGeneratedAt(gen);
-      setWeekKey(data.find((r) => r.generated)?.start ?? data[0].start);
+      const w = await api<{ start: string; label: string; current?: boolean }[]>("/reports");
+      if (!w || w.length === 0) return;
+      setWeeks(w);
+      setList([]);
+      setGeneratedAt({});
+      setWeekKey(w[0].start);
       setLive(true);
     })();
   }, [course, courseName]);
 
-  const report = list.find((r) => r.key === weekKey) ?? list[0];
+  // Report read from PostgreSQL: figures computed in SQL at NestJS, not taken from the LLM.
+  useEffect(() => {
+    if (!live || list.some((r) => r.key === weekKey)) return;
+    let alive = true;
+    setLoadingWeek(true);
+    void api<ApiReport>(`/reports/${weekKey}?course=${course}`).then((r) => {
+      if (!alive) return;
+      setLoadingWeek(false);
+      if (!r) return;
+      setList((l) => (l.some((x) => x.key === r.start) ? l : [...l, toWeekly(r, courseName)]));
+      setGeneratedAt((g) => ({ ...g, [r.start]: r.generated }));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [live, weekKey, list, course, courseName]);
+
+  const weekIdx = Math.max(weeks.findIndex((w) => w.start === weekKey), 0);
+  const weekInfo = weeks[weekIdx];
+  const report: WeeklyReport = list.find((r) => r.key === weekKey) ?? {
+    key: weekKey,
+    label: weekInfo.label,
+    title: `Báo cáo tuần ${weekInfo.label} · ${courseName}`,
+    logCount: 0,
+    metrics: [],
+    summary: null,
+    suggestions: [],
+  };
   const shown = generatedAt[report.key];
   const noData = report.logCount === 0;
 
@@ -402,7 +431,7 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
 
   return (
     <div className="space-y-5">
-      <FadeUp>
+      <div className="z-20 rounded-xl sm:sticky sm:top-20 bg-white p-4 shadow-lg ring-1 ring-line sm:p-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-xl font-semibold text-ink-900">{report.title}</h2>
@@ -412,21 +441,38 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div role="tablist" aria-label="Chọn tuần" className="flex rounded-lg border border-line-strong p-1">
-              {list.map((r) => (
-                <button
-                  key={r.key}
-                  role="tab"
-                  type="button"
-                  aria-selected={weekKey === r.key}
-                  onClick={() => setWeekKey(r.key)}
-                  className={`focus-ring flex-1 whitespace-nowrap rounded px-3 py-1.5 text-sm font-semibold transition-colors ${
-                    weekKey === r.key ? "bg-indigo-600 text-white" : "text-ink-700 hover:bg-indigo-50"
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
+            <div role="group" aria-label="Chọn tuần" className="flex items-center gap-1 rounded-lg border border-line-strong p-1">
+              <button
+                type="button"
+                className="focus-ring grid h-8 w-8 place-items-center rounded text-ink-700 hover:bg-indigo-50 disabled:opacity-30"
+                aria-label="Tuần trước"
+                disabled={weekIdx >= weeks.length - 1}
+                onClick={() => setWeekKey(weeks[weekIdx + 1].start)}
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden />
+              </button>
+              <select
+                aria-label="Chọn tuần"
+                value={weekKey}
+                onChange={(e) => setWeekKey(e.target.value)}
+                className="focus-ring min-w-[9.5rem] rounded bg-transparent px-2 py-1.5 text-center text-sm font-semibold text-ink-900"
+              >
+                {weeks.map((w) => (
+                  <option key={w.start} value={w.start}>
+                    {w.label}
+                    {w.current ? " (tuần này)" : ""}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="focus-ring grid h-8 w-8 place-items-center rounded text-ink-700 hover:bg-indigo-50 disabled:opacity-30"
+                aria-label="Tuần sau"
+                disabled={weekIdx <= 0}
+                onClick={() => setWeekKey(weeks[weekIdx - 1].start)}
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              </button>
             </div>
             <button type="button" className="btn-primary" onClick={generate} disabled={generating}>
               {generating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
@@ -434,9 +480,29 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
             </button>
           </div>
         </div>
-      </FadeUp>
+        {shown && (
+          <div role="tablist" aria-label="Phần báo cáo" className="mt-4 flex gap-1 border-t border-line pt-3">
+            {([["summary", "Báo cáo tuần"], ["detail", "Báo cáo tuần chi tiết"]] as const).map(([k, label]) => (
+              <button
+                key={k}
+                role="tab"
+                type="button"
+                aria-selected={view === k}
+                onClick={() => setView(k)}
+                className={`focus-ring whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${view === k ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200" : "text-ink-500 hover:bg-slate-50"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
-      {!shown ? (
+      {loadingWeek && !list.some((r) => r.key === weekKey) ? (
+        <div className="card flex items-center justify-center gap-2 px-6 py-14 text-sm text-ink-500">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Đang tải báo cáo…
+        </div>
+      ) : !shown ? (
         <FadeUp delay={0.05}>
           <div className="card flex flex-col items-center gap-3 px-6 py-14 text-center">
             <BarChart3 className="h-8 w-8 text-indigo-600" aria-hidden />
@@ -446,52 +512,15 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
         </FadeUp>
       ) : (
         <>
+          {view === "summary" && (
+            <>
           <section aria-label="Số liệu tuần" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             {report.metrics.map((m, i) => (
               <MetricCard key={`${report.key}-${m.label}`} m={m} i={i} />
             ))}
           </section>
 
-          {report.chart && <WeekCharts data={report.chart} />}
-
-          {!noData && report.topics && report.topics.length > 0 && <TopicTable rows={report.topics} retest={report.retest} />}
-
-          {insights ? (
-            <FadeUp delay={0.1}>
-              <InsightsPanel data={insights} />
-            </FadeUp>
-          ) : !noData && !report.topics && (
-            <section aria-labelledby="practice-heading" className="card overflow-hidden">
-              <h2 id="practice-heading" className="px-5 pt-5 text-base font-semibold text-ink-900 sm:px-6">
-                Luyện tập và thực hành theo chủ đề
-              </h2>
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[520px] text-left text-sm">
-                  <thead className="bg-muted text-ink-500">
-                    <tr>
-                      {["Chủ đề", "Bài luyện", "Thực hành SQL", "Làm lại"].map((h) => (
-                        <th key={h} scope="col" className="px-5 py-2.5 font-semibold sm:px-6">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {practiceByTopic.map((r) => (
-                      <tr key={r.topic} className="border-t border-line">
-                        <th scope="row" className="px-5 py-3 font-semibold text-ink-900 sm:px-6">
-                          {r.topic}
-                        </th>
-                        <td className="px-5 py-3 text-ink-700 sm:px-6">đúng {r.quiz}</td>
-                        <td className="px-5 py-3 text-ink-700 sm:px-6">{r.exercise === "—" ? "—" : `đạt ${r.exercise}`}</td>
-                        <td className="px-5 py-3 text-ink-700 sm:px-6">{r.retest}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
+          {report.chart && <WeekCharts part="overview" data={report.chart} />}
 
           <FadeUp delay={0.15}>
             <section aria-labelledby="insight-heading" className="card p-5 sm:p-6">
@@ -535,6 +564,54 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
                 <p className="mt-3 text-xs text-ink-400">Kế hoạch chỉ thay đổi khi bạn chấp nhận; mỗi gợi ý được chấp nhận tạo một phiên bản kế hoạch mới.</p>
               </section>
             </FadeUp>
+          )}
+            </>
+          )}
+
+          {view === "detail" && (
+            <>
+          {report.chart && <WeekCharts part="detail" data={report.chart} />}
+
+          {!noData && report.topics && report.topics.length > 0 && <TopicTable rows={report.topics} retest={report.retest} />}
+
+          {insights ? (
+            <FadeUp delay={0.1}>
+              <InsightsPanel data={insights} />
+            </FadeUp>
+          ) : !noData && !report.topics && (
+            <section aria-labelledby="practice-heading" className="card overflow-hidden">
+              <h2 id="practice-heading" className="px-5 pt-5 text-base font-semibold text-ink-900 sm:px-6">
+                Luyện tập và thực hành theo chủ đề
+              </h2>
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full min-w-[520px] text-left text-sm">
+                  <thead className="bg-muted text-ink-500">
+                    <tr>
+                      {["Chủ đề", "Bài luyện", "Thực hành SQL", "Làm lại"].map((h) => (
+                        <th key={h} scope="col" className="px-5 py-2.5 font-semibold sm:px-6">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {practiceByTopic.map((r) => (
+                      <tr key={r.topic} className="border-t border-line">
+                        <th scope="row" className="px-5 py-3 font-semibold text-ink-900 sm:px-6">
+                          {r.topic}
+                        </th>
+                        <td className="px-5 py-3 text-ink-700 sm:px-6">đúng {r.quiz}</td>
+                        <td className="px-5 py-3 text-ink-700 sm:px-6">{r.exercise === "—" ? "—" : `đạt ${r.exercise}`}</td>
+                        <td className="px-5 py-3 text-ink-700 sm:px-6">{r.retest}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+            </>
           )}
         </>
       )}
