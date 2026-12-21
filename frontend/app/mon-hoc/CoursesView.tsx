@@ -11,7 +11,10 @@ import {
   FileType2,
   Loader2,
   Pencil,
+  CheckSquare,
   Plus,
+  SquareX,
+  X,
   Target,
   Trash2,
   UploadCloud,
@@ -21,6 +24,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, apiOrError } from "@/lib/api";
 import { FadeUp } from "@/components/ui/FadeUp";
 import { Modal } from "@/components/ui/Modal";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { DEFAULT_COURSE, onCourseChange, pickCourse, readStoredCourse, storeCourse, type CourseInfo } from "@/lib/courses";
@@ -36,6 +40,8 @@ import {
   type Priority,
 } from "@/lib/mock";
 
+const TITLE = "Môn học & tài liệu";
+const SUBTITLE = "Mục tiêu, hạn chót và tài liệu của từng môn. PersoAI chỉ trả lời từ tài liệu đã lập chỉ mục.";
 const MAX_BYTES = 20 * 1024 * 1024;
 
 const kindStyle: Record<DocKind, string> = {
@@ -127,6 +133,8 @@ export function CoursesView() {
   if (!ready) return null;
   if (!setup.survey)
     return (
+      <>
+      <PageHeader title={TITLE} description={SUBTITLE} />
       <EmptyState
         icon={<Target className="h-8 w-8" />}
         title="Làm khảo sát trước khi thêm môn"
@@ -134,6 +142,7 @@ export function CoursesView() {
         href="/khao-sat"
         action="Làm khảo sát"
       />
+      </>
     );
   // Goals and documents come from the database; having a goal and ≥ 1 indexed document completes step 2.
   return <CoursesBody key={account} initialDocs={[]} initialGoalList={[]} onReady={() => complete("course")} showNext={!setup.roadmap} />;
@@ -173,6 +182,11 @@ function CoursesBody({
   const [courses, setCourses] = useState<CourseInfo[]>([]);
   const [courseId, setCourseId] = useState(() => readStoredCourse() ?? DEFAULT_COURSE);
   const [courseOpen, setCourseOpen] = useState(false);
+  // Select mode: tick one or more courses, then delete them with everything in them.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [confirmCourses, setConfirmCourses] = useState(false);
+  const [deletingCourses, setDeletingCourses] = useState(false);
   const [courseForm, setCourseForm] = useState({ name: "", code: "" });
   const [courseError, setCourseError] = useState<string | null>(null);
   const current = courses.find((c) => c.id === courseId);
@@ -214,6 +228,38 @@ function CoursesBody({
     setSuggestion(null);
     storeCourse(id);
     setCourseId(id);
+  }
+
+  function togglePicked(id: string) {
+    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  }
+
+  function stopSelecting() {
+    setSelecting(false);
+    setPicked([]);
+  }
+
+  async function deleteCourses() {
+    if (picked.length === 0 || deletingCourses) return;
+    setDeletingCourses(true);
+    const { data, error } = await apiOrError<{ deleted: number; courses: CourseInfo[] }>("/courses/delete", { method: "POST", body: { ids: picked } });
+    setDeletingCourses(false);
+    if (!data) {
+      setConfirmCourses(false);
+      return toast.show(error ?? "Không xoá được môn học.");
+    }
+    setCourses(data.courses);
+    if (picked.includes(courseId)) {
+      const next = pickCourse(data.courses, null);
+      setGoals([]);
+      setDocs([]);
+      setSuggestion(null);
+      storeCourse(next); // header, Roadmap and Plan follow the new choice
+      setCourseId(next);
+    }
+    toast.show(`Đã xoá ${data.deleted} môn học cùng dữ liệu của môn`);
+    setConfirmCourses(false);
+    stopSelecting();
   }
 
   async function saveCourse(e: React.FormEvent) {
@@ -359,6 +405,73 @@ function CoursesBody({
 
   const ready = goals.length > 0 && indexed > 0;
 
+  const courseList = (
+      <div className="flex items-start justify-between gap-3">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2" role="group" aria-label="Chọn môn học">
+        {courses.map((c) => {
+          const on = selecting ? picked.includes(c.id) : c.id === courseId;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => (selecting ? togglePicked(c.id) : selectCourse(c.id))}
+              className={`focus-ring rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
+                selecting && on
+                  ? "border-rose-500 bg-rose-50 text-rose-700"
+                  : on
+                    ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                    : "border-line bg-white text-ink-700 hover:border-indigo-600"
+              }`}
+            >
+              {selecting && <input type="checkbox" readOnly checked={on} tabIndex={-1} aria-hidden className="mr-2 align-middle accent-rose-600" />}
+              {c.code}
+              <span className="ml-2 font-normal text-ink-500">{c.name}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {selecting ? (
+          <>
+            <button
+              type="button"
+              className="btn-secondary p-2"
+              onClick={() => setPicked(picked.length === courses.length ? [] : courses.map((c) => c.id))}
+              aria-label={picked.length === courses.length ? "Bỏ chọn hết" : "Chọn tất cả"}
+              title={picked.length === courses.length ? "Bỏ chọn hết" : "Chọn tất cả"}
+            >
+              {picked.length === courses.length ? <SquareX className="h-4 w-4" aria-hidden /> : <CheckSquare className="h-4 w-4" aria-hidden />}
+            </button>
+            <button
+              type="button"
+              className="btn-danger relative p-2"
+              disabled={picked.length === 0}
+              onClick={() => setConfirmCourses(true)}
+              aria-label={`Xoá ${picked.length} môn đã chọn`}
+              title="Xoá các môn đã chọn"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden />
+              {picked.length > 0 && <span className="ml-1 text-xs font-bold">{picked.length}</span>}
+            </button>
+            <button type="button" className="btn-secondary p-2" onClick={stopSelecting} aria-label="Thoát chế độ xoá" title="Thoát chế độ xoá">
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn-secondary p-2" onClick={() => setCourseOpen(true)} aria-label="Thêm môn học" title="Thêm môn học">
+              <Plus className="h-4 w-4" aria-hidden />
+            </button>
+            <button type="button" className="btn-secondary p-2" onClick={() => setSelecting(true)} aria-label="Xoá môn học" title="Xoá môn học">
+              <Trash2 className="h-4 w-4" aria-hidden />
+            </button>
+          </>
+        )}
+      </div>
+      </div>
+  );
+
   return (
     <>
     {showNext && (
@@ -375,6 +488,18 @@ function CoursesBody({
         )}
       </div>
     )}
+    <section className="mb-6 overflow-hidden rounded-2xl border border-line bg-white shadow-lift" aria-label="Môn học và tài liệu">
+      <div className="px-6 py-5">
+        <h1 className="page-title">{TITLE}</h1>
+        <p className="mt-1 max-w-3xl text-[15px] text-ink-500">{SUBTITLE}</p>
+      </div>
+      {live && courses.length > 0 && (
+        <div className="border-t border-line bg-slate-50/60 px-6 py-4">
+          <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-500">Danh sách môn học ({courses.length})</div>
+          {courseList}
+        </div>
+      )}
+    </section>
     {live && courses.length === 0 && (
       <div className="card p-8 text-center">
         <BookOpen className="mx-auto h-10 w-10 text-indigo-600" aria-hidden />
@@ -383,28 +508,6 @@ function CoursesBody({
         <button type="button" className="btn-primary mt-4 px-4 py-2" onClick={() => setCourseOpen(true)}>
           <Plus className="h-4 w-4" aria-hidden />
           Thêm môn học đầu tiên
-        </button>
-      </div>
-    )}
-    {live && courses.length > 0 && (
-      <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Chọn môn học">
-        {courses.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            aria-pressed={c.id === courseId}
-            onClick={() => selectCourse(c.id)}
-            className={`focus-ring rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
-              c.id === courseId ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-line bg-white text-ink-700 hover:border-indigo-600"
-            }`}
-          >
-            {c.code}
-            <span className="ml-2 font-normal text-ink-500">{c.name}</span>
-          </button>
-        ))}
-        <button type="button" className="btn-secondary px-3 py-1.5 text-sm" onClick={() => setCourseOpen(true)}>
-          <Plus className="h-4 w-4" aria-hidden />
-          Thêm môn học
         </button>
       </div>
     )}
@@ -756,6 +859,30 @@ function CoursesBody({
           {goalToDelete && (goalToDelete.plans ?? 0) > 0
             ? `Mục tiêu này đang có ${goalToDelete.plans} kế hoạch hoặc lộ trình. Xoá mục tiêu sẽ xoá cả chúng, cùng nhiệm vụ và nhật ký học đi kèm. Không hoàn tác được.`
             : "Mục tiêu chưa có kế hoạch hay lộ trình nào gắn kèm. Bạn có thể đặt lại mục tiêu bất cứ lúc nào."}
+        </p>
+      </Modal>
+
+      <Modal
+        open={confirmCourses}
+        onClose={() => !deletingCourses && setConfirmCourses(false)}
+        title={picked.length === 1 ? "Xoá môn học này?" : `Xoá ${picked.length} môn học?`}
+        description={courses.filter((c) => picked.includes(c.id)).map((c) => c.label).join("; ")}
+        tone="danger"
+        icon={<Trash2 className="h-5 w-5" />}
+        footer={
+          <>
+            <button type="button" className="btn-secondary" onClick={() => setConfirmCourses(false)} disabled={deletingCourses} data-autofocus>
+              Huỷ
+            </button>
+            <button type="button" className="btn-danger" onClick={deleteCourses} disabled={deletingCourses}>
+              {deletingCourses ? "Đang xoá…" : "Xoá môn học"}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink-700">
+          Xoá môn sẽ xoá cả mục tiêu, lộ trình, kế hoạch, nhật ký học, báo cáo tuần, tài liệu bạn đã tải, câu hỏi luyện tập và hội thoại của môn đó. Không hoàn tác được.
+          {courses.some((c) => picked.includes(c.id) && c.builtIn) && " Tài liệu có sẵn dùng chung của môn không bị xoá; môn chỉ biến mất khỏi danh sách của bạn."}
         </p>
       </Modal>
 
