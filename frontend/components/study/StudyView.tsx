@@ -7,6 +7,7 @@ import { LEVEL, type Insights, type SkillStat, type TopicLevel } from "@/compone
 import { CourseOverview, SkillList } from "@/components/today/CoachPanel";
 import { PracticePanel } from "@/components/today/PracticePanel";
 import { QuizRunner, QuizSummary, type QuizResult } from "@/components/today/QuizRunner";
+import { QuestionBankPanel } from "@/components/study/QuestionBankPanel";
 import { apiOrError } from "@/lib/api";
 import { useCourseChoice } from "@/lib/courses";
 import type { QuizItem } from "@/lib/mock";
@@ -19,6 +20,7 @@ type Overview = {
   redoSql: number;
   quota: { used: number; max: number };
   maxDocuments: number;
+  provided: number;
 };
 type Quiz = { items: QuizItem[]; note: string | null; all?: boolean };
 type Topic = Insights["topics"][number];
@@ -221,6 +223,7 @@ export function StudyView() {
           </button>
         </section>
       )}
+      <QuestionBankPanel course={courseId} courseName={course?.name ?? ""} provided={data.provided} onChanged={() => void load(courseId)} />
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <section aria-labelledby="make-quiz" className="card p-5 sm:p-6">
         <h2 id="make-quiz" className="text-base font-semibold text-ink-900">

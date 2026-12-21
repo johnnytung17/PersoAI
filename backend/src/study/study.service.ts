@@ -5,6 +5,7 @@ import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
 import { InsightsService, SKILLS } from '../insights/insights.service';
 import { QuizItemOut, QuizService } from '../quiz/quiz.service';
+import { BankParse, MAX_BANK_CHARS, MAX_PROVIDED_PER_COURSE, parseBank, parseBankLines } from './question-bank';
 
 /** Quizzes a student may generate in 24 hours (the LLM cost cap is shared by every account). */
 export const QUIZ_PER_DAY = 20;
@@ -64,7 +65,78 @@ export class StudyService {
       redoSql: Math.min(sql.n, MAX_SQL_REVIEWS),
       quota: { used, max: QUIZ_PER_DAY },
       maxDocuments: MAX_DOCS,
+      provided: await this.providedCount(uid, course),
     };
+  }
+
+  /* ---------------- Question bank uploaded by the student ---------------- */
+
+  /**
+   * Saves the questions of an uploaded CSV/JSON file as the student's own (origin 'provided', never shown to others).
+   * Valid rows are saved even when other rows are wrong; the wrong ones come back with their row number.
+   */
+  async uploadBank(uid: string, body: { course?: unknown; filename?: unknown; content?: unknown; contentB64?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    const filename = typeof body.filename === 'string' ? body.filename : '';
+    let parsed: BankParse;
+    let text = false; // read from a document template: errors name the question number, not a row
+    if (/\.(pdf|docx)$/i.test(filename)) {
+      // PDF/DOCX: ai-service only extracts the lines (no LLM); the questions are read here by the template.
+      if (typeof body.contentB64 !== 'string' || !body.contentB64) throw new BadRequestException('Chưa có nội dung file.');
+      const got = await this.ai<{ lines: string[]; warnings: string[] }>(uid, 'bank_text', '/study/text', { filename, content_b64: body.contentB64 });
+      parsed = parseBankLines(got.lines);
+      text = true;
+    } else {
+      if (typeof body.content !== 'string' || !body.content.trim()) throw new BadRequestException('Chưa có nội dung file.');
+      if (/\.txt$/i.test(filename)) {
+        if (body.content.length > MAX_BANK_CHARS) throw new BadRequestException('File lớn hơn 1 MB.');
+        parsed = parseBankLines(body.content.split(/\r?\n/));
+        text = true;
+      } else parsed = parseBank(body.content, filename);
+    }
+    const err = (row: number, message: string) => (text ? { row: 0, message: `Câu ${row}: ${message}` } : { row, message });
+    const known = await this.topics(uid, course);
+    const topicOf = new Map(known.map((t) => [topicKey(t.name), t.id]));
+    const added = await this.db.tx(async (q) => {
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`bank:${uid}`]);
+      const have = await q<{ stem: string }>(`SELECT stem FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired'`, [uid, course]);
+      const stems = new Set(have.map((h) => topicKey(h.stem)));
+      let room = MAX_PROVIDED_PER_COURSE - have.length;
+      let n = 0;
+      for (const it of parsed.questions) {
+        if (stems.has(topicKey(it.stem))) {
+          parsed.errors.push(err(it.row, 'Câu này đã có trong bộ câu hỏi của bạn.'));
+          continue;
+        }
+        if (room <= 0) {
+          parsed.errors.push(err(it.row, `Mỗi môn lưu tối đa ${MAX_PROVIDED_PER_COURSE} câu của bạn.`));
+          continue;
+        }
+        await q(
+          `INSERT INTO quiz_item (user_id, course_id, topic_id, origin, stem, options, key, hint, why_correct, why_wrong, status)
+           VALUES ($1, $2, $3, 'provided', $4, $5, $6, $7, $8, $9, 'active')`,
+          [uid, course, it.topic ? topicOf.get(topicKey(it.topic)) ?? null : null, it.stem, JSON.stringify(it.options), it.key, it.hint, it.whyCorrect, it.whyWrong ? JSON.stringify(it.whyWrong) : null],
+        );
+        stems.add(topicKey(it.stem));
+        room--;
+        n++;
+      }
+      return n;
+    });
+    parsed.errors.sort((a, b) => a.row - b.row);
+    return { added, rejected: parsed.errors.length, errors: parsed.errors.slice(0, 50), total: await this.providedCount(uid, course) };
+  }
+
+  /** Removes every question the student uploaded for a course (their answers to them go with them). */
+  async deleteBank(uid: string, courseId?: string) {
+    const course = await this.data.resolveCourse(uid, courseId);
+    const gone = await this.db.query(`DELETE FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' RETURNING id`, [uid, course]);
+    return { deleted: gone.length, total: 0 };
+  }
+
+  private async providedCount(uid: string, course: string): Promise<number> {
+    const [r] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired'`, [uid, course]);
+    return Number(r.n);
   }
 
   private docs(uid: string, course: string): Promise<Doc[]> {
@@ -106,7 +178,9 @@ export class StudyService {
     if (body.taskId !== undefined) {
       const task = await this.quiz.taskInfo(uid, Number(body.taskId));
       course = task.course;
-      count = task.count;
+      // Questions already in the bank (provided or reviewed) come first; only the missing ones are written.
+      count = task.count - task.have;
+      if (count < 1) throw new BadRequestException('Nhiệm vụ này đã đủ câu hỏi.');
       docs = await this.docs(uid, course);
       const material = docs.find((d) => d.name === task.material);
       docIds = (material ? [material] : docs.slice(0, 1)).map((d) => d.id);
@@ -114,7 +188,8 @@ export class StudyService {
       course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
       docs = await this.docs(uid, course);
     }
-    if (!Number.isInteger(count) || count < 1 || count > 10) throw new BadRequestException('Số câu phải từ 1 đến 10.');
+    if (!Number.isInteger(count) || count < 1 || count > 20) throw new BadRequestException('Số câu phải từ 1 đến 20.');
+    if (body.taskId === undefined && count > 10) throw new BadRequestException('Số câu phải từ 1 đến 10.');
     if (!docs.length) throw new BadRequestException('Môn này chưa có tài liệu đã lập chỉ mục. Hãy tải tài liệu lên trước.');
     const chosen = docIds.map((id) => docs.find((d) => d.id === id));
     if (chosen.some((d) => !d)) throw new NotFoundException('Không tìm thấy tài liệu.');

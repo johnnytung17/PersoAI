@@ -22,7 +22,8 @@ from rag.corpus import Chunk
 from .course import clean_course_name
 from .focus import norm
 
-MAX_QUESTIONS = 10
+MAX_QUESTIONS = 20
+ROUND_SIZE = 10  # questions asked of the model per call; a longer quiz takes more rounds
 MAX_PASSAGES = 8
 MAX_TOPICS = 8
 MAX_GROUPS = 60  # passages listed in an outline prompt; longer documents are grouped
@@ -262,10 +263,11 @@ def generate(
     taken = list(avoid)
     feedback = ""
     wanted = f"Mọi câu đều có skill = {skill}." if skill else "Trộn nhiều skill khác nhau, không để quá một nửa số câu là remember."
-    for _ in range(2):
+    for _ in range(2 + (n - 1) // ROUND_SIZE):
         need = n - len(done)
         if need <= 0:
             break
+        need = min(need, ROUND_SIZE)
         passages = pick_passages(targets, need, rng)
         if not passages:
             break

@@ -509,6 +509,12 @@ ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS source JSONB;
 ALTER TABLE quiz_item DROP CONSTRAINT IF EXISTS quiz_item_topic_id_fkey;
 ALTER TABLE quiz_item ADD CONSTRAINT quiz_item_topic_id_fkey FOREIGN KEY (topic_id) REFERENCES topic(id) ON DELETE SET NULL;
 
+-- Questions uploaded by the student (origin 'provided', user_id set) and quizzes of up to 20 questions.
+ALTER TABLE quiz_item DROP CONSTRAINT IF EXISTS quiz_item_origin_check;
+ALTER TABLE quiz_item ADD CONSTRAINT quiz_item_origin_check CHECK (origin IN ('generated', 'reviewed', 'provided'));
+ALTER TABLE quiz_session DROP CONSTRAINT IF EXISTS quiz_session_planned_items_check;
+ALTER TABLE quiz_session ADD CONSTRAINT quiz_session_planned_items_check CHECK (planned_items BETWEEN 1 AND 20);
+
 -- 'practice' = a quiz taken on the Practice page, not tied to a task.
 ALTER TABLE quiz_session ALTER COLUMN task_id DROP NOT NULL;
 ALTER TABLE quiz_session DROP CONSTRAINT IF EXISTS quiz_session_kind_check;

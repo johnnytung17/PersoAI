@@ -181,7 +181,9 @@ export function TodayView() {
     const res = await apiOrError<{ items: QuizItem[] }>("/study/quiz", { method: "POST", body: { taskId: Number(id) } });
     setMaking(false);
     if (!res.data) return toast.show(res.error ?? "Chưa tạo được câu hỏi.");
-    if (openTask.current === id) setQuizLive({ items: res.data.items, canGenerate: false });
+    // The new questions join the ones already in the bank, so ask the server for the whole set.
+    const all = await apiOrError<{ items: QuizItem[]; canGenerate: boolean }>(`/quiz/session?task=${id}`);
+    if (openTask.current === id) setQuizLive({ items: all.data?.items ?? res.data.items, canGenerate: false });
   }
 
   const stepMeta = steps[stepIndex];

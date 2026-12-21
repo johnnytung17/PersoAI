@@ -30,7 +30,7 @@ from rag.text import content_tokens
 from base_corpus import base_documents
 from rag.pages import PageStore
 from study import quiz as quiz_gen
-from study import smalltalk
+from study import doctext, smalltalk
 from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
@@ -356,6 +356,25 @@ class QuizRequest(BaseModel):
     n: int = Field(5, ge=1, le=quiz_gen.MAX_QUESTIONS)
     avoid: List[str] = Field(default_factory=list, max_length=100)
     skill: Optional[Literal["remember", "understand", "apply", "analyze"]] = None
+
+
+class DocTextRequest(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_b64: str = Field(..., max_length=MAX_FILE_BYTES * 4 // 3 + 16)
+
+
+@app.post("/study/text")
+async def study_text(req: DocTextRequest) -> Dict:
+    """Lines of an uploaded question bank (PDF/DOCX/TXT) for the parser in NestJS. No LLM, nothing is stored."""
+    try:
+        data = base64.b64decode(req.content_b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(422, {"code": "no_result", "message": "Nội dung file không hợp lệ."})
+    try:
+        lines, warnings = await asyncio.to_thread(doctext.lines_of, req.filename, data)
+    except (UnsupportedFormat, IngestError) as e:  # NoTextError is an IngestError
+        raise HTTPException(422, {"code": "no_result", "message": str(e)})
+    return {"lines": lines, "warnings": warnings}
 
 
 def _readable_chunks(owner: str, course: str) -> List[Any]:

@@ -97,7 +97,7 @@ async function body(a, b, uidA, uidB) {
   section('Câu hỏi cuối buổi');
   const ses = await a.call('GET', `/quiz/session?task=${t1}`);
   const items = ses.json?.items ?? [];
-  check('Nhiệm vụ 45 phút có 3 câu', ses.status === 200 && items.length === 3, `${items.length} câu, status ${ses.status}`);
+  check('Nhiệm vụ 45 phút có 10 câu (hoặc hết câu của môn)', ses.status === 200 && items.length >= 1 && items.length <= 10, `${items.length} câu, status ${ses.status}`);
   check('Mỗi câu có đủ 4 lựa chọn', items.every((i) => i.options.length === 4));
   check('Câu hỏi gửi về trình duyệt không kèm đáp án và giải thích', items.every((i) => !('key' in i) && !('whyCorrect' in i) && !('whyWrong' in i)));
   // The test reads the keys from the database (the API no longer sends them before an answer is locked).
@@ -204,6 +204,29 @@ async function body(a, b, uidA, uidB) {
   section('Người khác không bị ảnh hưởng');
   const bq = await b.call('GET', `/quiz/retest?task=${t1}`);
   check('B (không có nhiệm vụ này) không thấy hàng đợi của A', bq.status === 404);
+
+  section('Tải bộ câu hỏi lên');
+  {
+  const t3 = mkTask('Buổi 3');
+  const csv = ['Câu hỏi,A,B,C,D,Đáp án,Giải thích', ...Array.from({ length: 12 }, (_, i) => `Câu hỏi tự soạn số ${i + 1} của sinh viên?,đúng ${i},sai 1,sai 2,sai 3,A,Vì đúng ${i}`), 'Câu hỏng thiếu đáp án,1,2,3,4,'].join('\n');
+  const up = await a.call('POST', '/study/bank', { course: 'csdl', filename: 'bo-cau-hoi.csv', content: csv });
+  check('Tải 12 câu hợp lệ, báo 1 dòng lỗi', up.status === 200 && up.json.added === 12 && up.json.rejected === 1 && up.json.errors[0].row === 14, JSON.stringify(up.json));
+  const reup = await a.call('POST', '/study/bank', { course: 'csdl', filename: 'bo-cau-hoi.csv', content: csv });
+  check('Tải lại cùng file không nhân đôi câu', reup.status === 200 && reup.json.added === 0 && reup.json.total === 12);
+  const mine = await a.call('GET', `/quiz/session?task=${t3}`);
+  const origins = psql(`SELECT string_agg(origin, ',') FROM quiz_item WHERE id IN (${mine.json.items.map((i) => Number(i.id)).join(',')})`).split(',');
+  check('Bài 10 câu lấy 10 câu của sinh viên trước, không gắn nhãn AI', mine.json.items.length === 10 && origins.every((o) => o === 'provided') && mine.json.items.every((i) => i.generated === false));
+  const bOwn = await b.call('POST', '/study/bank', { course: 'csdl', filename: 'x.csv', content: csv });
+  const bSession = psql(`SELECT COUNT(*) FROM quiz_item WHERE user_id = '${uidB}' AND origin = 'provided'`);
+  check('Câu tải lên chỉ của người tải (B tải riêng, A vẫn 12)', bOwn.status === 200 && bSession === '12' && psql(`SELECT COUNT(*) FROM quiz_item WHERE user_id = '${uidA}' AND origin = 'provided'`) === '12');
+  const empty = await a.call('POST', '/study/bank', { course: 'csdl', filename: 'x.csv', content: '   ' });
+  check('File rỗng → 400', empty.status === 400);
+  const all3 = mine.json.items.map((i, k) => ({ itemId: Number(i.id), choice: k % 4 }));
+  const fin = await a.call('POST', '/quiz/finish', { taskId: t3, kind: 'end_of_session', answers: all3 });
+  check('Lưu được bài 10 câu', fin.status === 200 || fin.status === 201, JSON.stringify(fin.json));
+  const del = await a.call('DELETE', '/study/bank?course=csdl');
+  check('Xoá bộ câu đã tải', del.status === 200 && del.json.deleted === 12 && psql(`SELECT COUNT(*) FROM quiz_item WHERE user_id = '${uidA}' AND origin = 'provided'`) === '0');
+  }
 }
 
 main()

@@ -405,7 +405,7 @@ export const sessionSteps: { key: SessionStepKey; label: string; hint: string }[
   { key: "study", label: "Góc học tập", hint: "Slide và ý chính" },
   { key: "practice", label: "Thực hành SQL", hint: "Chạy thật, chấm tự động" },
   { key: "log", label: "Ghi nhật ký", hint: "Trạng thái, số phút" },
-  { key: "quiz", label: "Bài luyện cuối buổi", hint: "3 câu · nhiệm vụ < 60 phút" },
+  { key: "quiz", label: "Bài luyện cuối buổi", hint: "10–20 câu · tuỳ độ dài nhiệm vụ" },
 ];
 
 export type QuizItem = {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '../auth/auth.guard';
 import { DataService } from '../data/data.service';
 import { QuizService } from '../quiz/quiz.service';
@@ -22,6 +22,18 @@ export class StudyController {
   @HttpCode(200)
   generate(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
     return this.study.generate(uid, body ?? {});
+  }
+
+  /** Question bank of the student: upload a CSV/JSON file ({ course, filename, content }) or remove what was uploaded. */
+  @Post('bank')
+  @HttpCode(200)
+  uploadBank(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.study.uploadBank(uid, body ?? {});
+  }
+
+  @Delete('bank')
+  deleteBank(@CurrentUser() uid: string, @Query('course') course?: string) {
+    return this.study.deleteBank(uid, course);
   }
 
   /** Wrong answers due for review today; ?course=all mixes every course. */
