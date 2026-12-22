@@ -226,3 +226,10 @@ test('stem: I) II) III) stay on separate lines, a wrapped sentence still joins; 
   assert.equal(parseBank(csv, 'q.csv').questions[0].stem, 'Chọn nhóm đúng:\nI) -CN\nII) -OH');
   assert.equal(checkReviewed({ stem: 'Dòng một  \n\n  dòng hai', options: ['a', 'b', 'c', 'd'], key: 0 }).stem, 'Dòng một\ndòng hai');
 });
+
+test('stem: I) II) III) written on one line are split, a lone numeral or a numbered sentence is left alone', () => {
+  const one = parseBankLines(['2.11. Trong những nhóm thế sau, nhóm thế nào có hiệu ứng -I', 'I) -CN II) -NO₂ III) C₆H₅O⁻ IV) -CH₃', 'A. III', 'B. II', 'C. I và II', 'D. IV', 'Đáp án: C']);
+  assert.equal(one.questions[0].stem, 'Trong những nhóm thế sau, nhóm thế nào có hiệu ứng -I\nI) -CN\nII) -NO₂\nIII) C₆H₅O⁻\nIV) -CH₃');
+  assert.equal(checkReviewed({ stem: 'Cho phát biểu (I) đúng khi nào? Chọn đáp án đúng nhất', options: ['a', 'b', 'c', 'd'], key: 0 }).stem, 'Cho phát biểu (I) đúng khi nào? Chọn đáp án đúng nhất');
+  assert.equal(checkReviewed({ stem: 'Xét I) -CN II) -OH đâu mạnh hơn?', options: ['a', 'b', 'c', 'd'], key: 0 }).stem, 'Xét\nI) -CN\nII) -OH đâu mạnh hơn?');
+});

@@ -75,10 +75,16 @@ function multiline(v: unknown): string {
     .join('\n');
 }
 
+/** "… I) -CN II) -NO₂ III) -CH₃" written on one line: each numeral starts its own line. Only when I) and II) both appear, so a lone "(I)" stays. */
+function splitRoman(stem: string): string {
+  if (!/(^|\s)I\)\s/.test(stem) || !/\sII\)\s/.test(stem)) return stem;
+  return stem.replace(/[ \t]+((?:VIII|VII|VI|IV|IX|III|II|V|X|I)\)\s)/g, '\n$1');
+}
+
 /** One question or its first error. */
 function check(raw: Raw): BankQuestion | string {
   const text = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : typeof v === 'number' ? String(v) : '');
-  const stem = multiline(raw.stem);
+  const stem = splitRoman(multiline(raw.stem));
   if (stem.length < 8) return 'Câu hỏi quá ngắn hoặc để trống.';
   if (stem.length > 600) return 'Câu hỏi dài quá 600 ký tự.';
   if (!Array.isArray(raw.options) || raw.options.length < MIN_OPTIONS || raw.options.length > MAX_OPTIONS) return 'Cần 4 lựa chọn A–D (hoặc 5 lựa chọn A–E).';
