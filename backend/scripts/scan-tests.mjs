@@ -143,6 +143,18 @@ async function body() {
   check('Save 201 câu → 400', (await a.call('POST', '/study/bank/save', { course: 'csdl', questions: Array(201).fill({}) })).status === 400);
   check('Dữ liệu của B không bị đụng', own(uidB) === 0);
 
+  const five = await a.call('POST', '/study/bank/save', { course: 'csdl', questions: [{ stem: 'Câu năm lựa chọn để thử làm bài', options: ['m1', 'm2', 'm3', 'm4', 'm5'], key: 4 }] });
+  check('Save câu 5 lựa chọn (đáp án E) → thêm được', five.json?.added === 1, JSON.stringify(five.json));
+  const idOf = (stem) => Number(psql(`SELECT id FROM quiz_item WHERE user_id = '${uidA}' AND stem = '${stem}'`));
+  const fiveId = idOf('Câu năm lựa chọn để thử làm bài');
+  const fourId = idOf('Câu hợp lệ thứ nhất này');
+  const e = await a.call('POST', '/quiz/check', { itemId: fiveId, choice: 4 });
+  check('Quiz check chọn E ở câu 5 lựa chọn → đúng, key = 4', e.status === 200 && e.json.correct === true && e.json.key === 4, JSON.stringify(e.json));
+  check('Quiz check chọn E ở câu 4 lựa chọn → 400', (await a.call('POST', '/quiz/check', { itemId: fourId, choice: 4 })).status === 400);
+  check('Quiz check chọn 5 (ngoài A–E) → 400', (await a.call('POST', '/quiz/check', { itemId: fiveId, choice: 5 })).status === 400);
+  const fin = await a.call('POST', '/study/finish', { course: 'csdl', answers: [{ itemId: fiveId, choice: 2, hintUsed: false, seconds: 5 }, { itemId: fourId, choice: 4, hintUsed: false, seconds: 5 }] });
+  check('Finish: chọn E ở câu 4 lựa chọn bị từ chối (400)', fin.status === 400, `${fin.status} ${JSON.stringify(fin.json)}`);
+
   const blank = await b.call('POST', '/study/bank/scan', { course: 'csdl', files: [file('blank.png')] });
   check('AI không đọc được → 422 kèm lời nhắn', blank.status === 422 && /Không đọc được/.test(blank.json?.message ?? ''), JSON.stringify(blank.json));
   const budget = await b.call('POST', '/study/bank/scan', { course: 'csdl', files: [file('budget.png')] });

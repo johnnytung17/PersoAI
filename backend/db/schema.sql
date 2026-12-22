@@ -652,3 +652,11 @@ CREATE TABLE IF NOT EXISTS password_reset (
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ;
 UPDATE app_user SET created_at = COALESCE(consent_at, '2026-01-01') WHERE created_at IS NULL;
 ALTER TABLE app_user ALTER COLUMN created_at SET DEFAULT now();
+
+-- Questions uploaded by the student may have 4 or 5 options (A–E); generated ones always have 4.
+ALTER TABLE quiz_item DROP CONSTRAINT IF EXISTS quiz_item_key_check;
+ALTER TABLE quiz_item ADD CONSTRAINT quiz_item_key_check CHECK (key BETWEEN 0 AND 4);
+ALTER TABLE quiz_attempt DROP CONSTRAINT IF EXISTS quiz_attempt_choice_check;
+ALTER TABLE quiz_attempt ADD CONSTRAINT quiz_attempt_choice_check CHECK (choice BETWEEN 0 AND 4);
+ALTER TABLE quiz_check DROP CONSTRAINT IF EXISTS quiz_check_choice_check;
+ALTER TABLE quiz_check ADD CONSTRAINT quiz_check_choice_check CHECK (choice BETWEEN 0 AND 4);

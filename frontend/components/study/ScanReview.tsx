@@ -5,7 +5,7 @@ import { useState } from "react";
 
 export type ScannedQuestion = { stem: string; options: string[]; key: number; hint: string | null; whyCorrect: string | null; topic: string | null; duplicate: boolean };
 
-const LETTERS = ["A", "B", "C", "D"];
+const LETTERS = ["A", "B", "C", "D", "E"];
 
 /**
  * Questions the AI read from photos or a scanned PDF, shown for checking before they are saved. The model can misread a

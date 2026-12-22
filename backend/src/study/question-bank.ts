@@ -2,7 +2,7 @@
 //
 // CSV: first row = column names. Needed: question, A, B, C, D, answer (A–D, 1–4, or the text of the right option).
 //      Optional: explanation, hint, topic. Comma or semicolon (Excel in Vietnamese uses ";"), quotes allowed.
-// JSON: an array (or { "items": [...] }) of { stem|question, options: [4 texts], key|answer, hint?, why_correct|explanation?, why_wrong?: [3], topic? }.
+// JSON: an array (or { "items": [...] }) of { stem|question, options: [4 or 5 texts], key|answer, hint?, why_correct|explanation?, why_wrong?: [one per wrong option], topic? }.
 
 export const MAX_BANK_CHARS = 1_000_000;
 export const MAX_BANK_ROWS = 200;
@@ -13,16 +13,18 @@ export type BankRowError = { row: number; message: string };
 /** `label` is the question number as written ("2.10"), used in messages where `row` (a number, "2.1") would lose the zero. */
 export type BankParse = { questions: (BankQuestion & { row: number; label?: string })[]; errors: BankRowError[] };
 
-const LETTERS = 'ABCD';
+const LETTERS = 'ABCDE';
+const MIN_OPTIONS = 4;
+const MAX_OPTIONS = 5;
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const same = (a: string, b: string) => a.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim() === b.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 
 const COLUMN: Record<string, string> = {
   stem: 'stem', question: 'stem', 'cau hoi': 'stem', 'noi dung': 'stem',
-  a: 'o0', b: 'o1', c: 'o2', d: 'o3',
-  'option a': 'o0', 'option b': 'o1', 'option c': 'o2', 'option d': 'o3',
-  'dap an a': 'o0', 'dap an b': 'o1', 'dap an c': 'o2', 'dap an d': 'o3',
-  'lua chon a': 'o0', 'lua chon b': 'o1', 'lua chon c': 'o2', 'lua chon d': 'o3',
+  a: 'o0', b: 'o1', c: 'o2', d: 'o3', e: 'o4',
+  'option a': 'o0', 'option b': 'o1', 'option c': 'o2', 'option d': 'o3', 'option e': 'o4',
+  'dap an a': 'o0', 'dap an b': 'o1', 'dap an c': 'o2', 'dap an d': 'o3', 'dap an e': 'o4',
+  'lua chon a': 'o0', 'lua chon b': 'o1', 'lua chon c': 'o2', 'lua chon d': 'o3', 'lua chon e': 'o4',
   answer: 'key', key: 'key', correct: 'key', 'dap an': 'key', 'dap an dung': 'key', 'dung': 'key',
   explanation: 'why', 'giai thich': 'why', why: 'why', 'why correct': 'why',
   hint: 'hint', 'goi y': 'hint',
@@ -69,20 +71,20 @@ function check(raw: Raw): BankQuestion | string {
   const stem = text(raw.stem);
   if (stem.length < 8) return 'Câu hỏi quá ngắn hoặc để trống.';
   if (stem.length > 600) return 'Câu hỏi dài quá 600 ký tự.';
-  if (!Array.isArray(raw.options) || raw.options.length !== 4) return 'Cần đúng 4 lựa chọn A, B, C, D.';
+  if (!Array.isArray(raw.options) || raw.options.length < MIN_OPTIONS || raw.options.length > MAX_OPTIONS) return 'Cần 4 lựa chọn A–D (hoặc 5 lựa chọn A–E).';
   const options = raw.options.map(text);
   if (options.some((o) => !o)) return 'Có lựa chọn để trống.';
   if (options.some((o) => o.length > 300)) return 'Có lựa chọn dài quá 300 ký tự.';
-  if (new Set(options.map((o) => fold(o))).size !== 4) return 'Có hai lựa chọn giống nhau.';
+  if (new Set(options.map((o) => fold(o))).size !== options.length) return 'Có hai lựa chọn giống nhau.';
   let key = -1;
   const k = text(raw.key);
-  if (/^[a-d]$/i.test(k)) key = LETTERS.indexOf(k.toUpperCase());
-  else if (/^[1-4]$/.test(k) && typeof raw.key !== 'number') key = Number(k) - 1;
-  else if (typeof raw.key === 'number' && Number.isInteger(raw.key) && raw.key >= 0 && raw.key <= 3) key = raw.key; // JSON: 0–3
+  if (/^[a-e]$/i.test(k)) key = LETTERS.indexOf(k.toUpperCase());
+  else if (/^[1-5]$/.test(k) && typeof raw.key !== 'number') key = Number(k) - 1;
+  else if (typeof raw.key === 'number' && Number.isInteger(raw.key) && raw.key >= 0 && raw.key <= 4) key = raw.key; // JSON: 0–4
   else if (k) key = options.findIndex((o) => same(o, k));
-  if (key < 0) return 'Không hiểu đáp án đúng (dùng A–D, hoặc chép đúng nội dung lựa chọn).';
+  if (key < 0 || key >= options.length) return `Không hiểu đáp án đúng (dùng ${options.length === 5 ? 'A–E' : 'A–D'}, hoặc chép đúng nội dung lựa chọn).`;
   let whyWrong: string[] | null = null;
-  if (Array.isArray(raw.whyWrong) && raw.whyWrong.length === 3 && raw.whyWrong.every((w) => typeof w === 'string' && w.trim())) whyWrong = raw.whyWrong.map((w) => text(w).slice(0, 500));
+  if (Array.isArray(raw.whyWrong) && raw.whyWrong.length === options.length - 1 && raw.whyWrong.every((w) => typeof w === 'string' && w.trim())) whyWrong = raw.whyWrong.map((w) => text(w).slice(0, 500));
   return {
     stem,
     options,
@@ -113,7 +115,7 @@ function fromCsv(content: string): { raws: { row: number; raw: Raw }[]; errors: 
   if (missing.length) return { raws: [], errors: [{ row: 1, message: 'Dòng tiêu đề thiếu cột: ' + missing.map((m) => (m === 'stem' ? 'câu hỏi' : m === 'key' ? 'đáp án' : m.replace('o', 'ABCD'[Number(m[1])]))).join(', ') + '.' }] };
   const raws = rows.slice(1).map((cells, i) => {
     const get = (name: string) => cells[cols.indexOf(name)] ?? '';
-    const raw: Raw = { stem: get('stem'), options: [get('o0'), get('o1'), get('o2'), get('o3')], key: get('key'), hint: cols.includes('hint') ? get('hint') : '', why: cols.includes('why') ? get('why') : '', topic: cols.includes('topic') ? get('topic') : '' };
+    const raw: Raw = { stem: get('stem'), options: [get('o0'), get('o1'), get('o2'), get('o3'), ...(cols.includes('o4') && get('o4').trim() ? [get('o4')] : [])], key: get('key'), hint: cols.includes('hint') ? get('hint') : '', why: cols.includes('why') ? get('why') : '', topic: cols.includes('topic') ? get('topic') : '' };
     return { row: i + 2, raw };
   });
   return { raws, errors: [] };
@@ -166,7 +168,7 @@ export function parseBank(content: string, filename: string): BankParse {
 
 /* ---------------- Text template (PDF / DOCX / TXT) ----------------
  * Câu 1. Nội dung câu hỏi (có thể xuống dòng)
- * A. ...   B. ...   C. ...   D. ...        (mỗi lựa chọn một dòng, hoặc cả bốn trên một dòng)
+ * A. ...   B. ...   C. ...   D. ...  [E. ...]   (mỗi lựa chọn một dòng, hoặc cả bốn/năm trên một dòng)
  * Đáp án: B                                  (hoặc bảng đáp án cuối file: "1-B 2-A 3-D ...")
  * Giải thích: ...   Gợi ý: ...               (tuỳ chọn)
  * Nothing is guessed: a question without an answer in the file is rejected, never answered by AI.
@@ -177,22 +179,22 @@ const QUESTION_START = /^(?:(?:câu|cau|question|q)\s*)(\d{1,3}(?:\.\d{1,3})?)\s
 const OPTION = /^\(?([A-Ea-e])\s*[.):]\s*(.*)$/;
 const ANSWER = /^(?:đáp\s*án(?:\s*đúng)?|dap\s*an(?:\s*dung)?|answer|key|đ\/a)\s*[:\-–=]?\s*\(?([A-Ea-e])\)?\s*(?:[.)]|$|\s)/i;
 const TABLE_HEAD = /^(?:bảng\s*)?(?:đáp\s*án|dap\s*an|answers?)\s*:?\s*$/i;
-const PAIR = /(\d{1,3})\s*[-.):=]?\s*([A-Da-d])(?![A-Za-zÀ-ỹ])/g;
+const PAIR = /(\d{1,3})\s*[-.):=]?\s*([A-Ea-e])(?![A-Za-zÀ-ỹ])/g;
 const WHY = /^(?:giải\s*thích|giai\s*thich|explanation)\s*[:\-–]\s*(.*)$/i;
 const HINT = /^(?:gợi\s*ý|goi\s*y|hint)\s*[:\-–]\s*(.*)$/i;
 const NOISE = /^(?:\d{1,4}|trang\s*\d+|page\s*\d+|\d+\s*\/\s*\d+)$/i;
 
-type Draft = { num: number; label: string; stem: string; options: string[]; key: number; why: string; hint: string; field: 'stem' | 'opt' | 'why' | 'hint'; answered: boolean; extra: boolean };
+type Draft = { num: number; label: string; stem: string; options: string[]; key: number; why: string; hint: string; field: 'stem' | 'opt' | 'why' | 'hint'; answered: boolean };
 
-/** Splits "A. x B. y C. z D. w" written on one line; returns null when the line is not that. */
+/** Splits "A. x B. y C. z D. w" (optionally "E. v") written on one line; returns null when the line is not that. */
 function splitInline(line: string): string[] | null {
   const m = /^\(?[Aa]\s*[.):]\s*/.exec(line);
   if (!m) return null;
-  const parts = line.slice(m[0].length).split(/\s+(?=\(?[B-Db-d]\s*[.):]\s)/);
+  const parts = line.slice(m[0].length).split(/\s+(?=\(?[B-Eb-e]\s*[.):]\s)/);
   if (parts.length < 2) return null;
   const out = [parts[0]];
   for (let i = 1; i < parts.length; i++) {
-    const p = /^\(?([B-Db-d])\s*[.):]\s*(.*)$/.exec(parts[i]);
+    const p = /^\(?([B-Eb-e])\s*[.):]\s*(.*)$/.exec(parts[i]);
     if (!p || p[1].toUpperCase() !== LETTERS[i]) return null;
     out.push(p[2]);
   }
@@ -235,7 +237,7 @@ export function parseBankLines(lines: string[]): BankParse {
     const a = ANSWER.exec(line);
     // "A." right after the stem of a question is an option, not a new numbered question.
     if (q && !(cur && cur.field === 'opt' && OPTION.test(line) && !/^(?:câu|cau|question|q)/i.test(line))) {
-      cur = { num: Number(q[1] ?? q[3]), label: q[1] ?? q[3], stem: (q[2] ?? q[4] ?? '').trim(), options: [], key: -1, why: '', hint: '', field: 'stem', answered: false, extra: false };
+      cur = { num: Number(q[1] ?? q[3]), label: q[1] ?? q[3], stem: (q[2] ?? q[4] ?? '').trim(), options: [], key: -1, why: '', hint: '', field: 'stem', answered: false };
       drafts.push(cur);
       continue;
     }
@@ -265,10 +267,6 @@ export function parseBankLines(lines: string[]): BankParse {
       continue;
     }
     const o = OPTION.exec(line);
-    if (o && o[1].toUpperCase() === 'E' && cur.options.length === 4 && cur.field === 'opt') {
-      cur.extra = true; // a fifth option: the question is rejected below, and E must not be glued to option D
-      continue;
-    }
     if (o && o[1].toUpperCase() === LETTERS[cur.options.length] && cur.field !== 'why') {
       cur.options.push(o[2]);
       cur.field = 'opt';
@@ -288,13 +286,9 @@ export function parseBankLines(lines: string[]): BankParse {
   const errors: BankRowError[] = [];
   const seen = new Set<string>();
   for (const d of drafts) {
-    if (d.extra) {
-      errors.push({ row: 0, message: `Câu ${d.label}: có 5 lựa chọn (A–E); hiện chỉ nhận câu có đúng 4 lựa chọn A–D.` });
-      continue;
-    }
     const key = d.answered ? d.key : table.has(d.num) ? table.get(d.num)! : -1;
     const checked = check({ stem: d.stem, options: d.options, key: key >= 0 ? LETTERS[key] : '', hint: d.hint, why: d.why });
-    if (typeof checked === 'string') errors.push({ row: 0, message: `Câu ${d.label}: ${key < 0 && d.options.length === 4 ? 'không tìm thấy đáp án trong file.' : checked}` });
+    if (typeof checked === 'string') errors.push({ row: 0, message: `Câu ${d.label}: ${key < 0 && d.options.length >= MIN_OPTIONS ? 'không tìm thấy đáp án trong file.' : checked}` });
     else if (seen.has(fold(checked.stem))) errors.push({ row: 0, message: `Câu ${d.label}: trùng với một câu phía trên trong file.` });
     else {
       seen.add(fold(checked.stem));

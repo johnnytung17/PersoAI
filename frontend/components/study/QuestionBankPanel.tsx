@@ -76,7 +76,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged }: {
       );
       const r = await apiOrError<ScanResult>("/study/bank/scan", { method: "POST", body: { course, files: sent } });
       if (!r.data) return setError(r.error ?? "Chưa quét được file.");
-      if (r.data.questions.length === 0) return setError(r.data.errors[0]?.message ?? "AI không tìm thấy câu hỏi trắc nghiệm nào. Hãy chụp rõ hơn, và đảm bảo mỗi câu có 4 lựa chọn A–D cùng đáp án.");
+      if (r.data.questions.length === 0) return setError(r.data.errors[0]?.message ?? "AI không tìm thấy câu hỏi trắc nghiệm nào. Hãy chụp rõ hơn, và đảm bảo mỗi câu có 4–5 lựa chọn cùng đáp án.");
       setScan({ ...r.data, label: files.length === 1 ? files[0].name : `${files.length} ảnh` });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Chưa quét được file.");
@@ -161,7 +161,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged }: {
           Cột bắt buộc: <code>Câu hỏi, A, B, C, D, Đáp án</code> (A–D).
         </p>
         <p>
-          Tuỳ chọn: <code>Giải thích, Gợi ý, Chủ đề</code>.
+          Tuỳ chọn: <code>E</code> (câu 5 lựa chọn, đáp án A–E), <code>Giải thích, Gợi ý, Chủ đề</code>.
         </p>
         <button type="button" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:underline" onClick={template}>
           <Download className="h-4 w-4" aria-hidden /> Tải file mẫu CSV
@@ -171,7 +171,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged }: {
     json: (
       <>
         <p>
-          Một mảng, mỗi câu là một đối tượng: <code>question</code>, <code>options</code> (đúng 4 lựa chọn), <code>answer</code> (A–D).
+          Một mảng, mỗi câu là một đối tượng: <code>question</code>, <code>options</code> (4 hoặc 5 lựa chọn), <code>answer</code> (A–D hoặc A–E).
         </p>
         <p>
           Tuỳ chọn: <code>explanation</code>, <code>hint</code>, <code>topic</code>.
@@ -187,7 +187,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged }: {
     image: (
       <>
         <p>Chụp hoặc chọn tối đa {MAX_SCAN_IMAGES} ảnh JPG, PNG, WebP (một đề trải dài nhiều ảnh cũng được). PDF quét ảnh cũng đọc được.</p>
-        <p>Mỗi câu cần số thứ tự (“Câu 3.”, “2.5.”), đúng 4 lựa chọn A–D (hoặc a–d) và đáp án: ghi thành chữ, bảng đáp án cuối đề, hoặc khoanh/tích đúng một lựa chọn. Câu không có đáp án hoặc có 5 lựa chọn sẽ bị bỏ, AI không tự giải.</p>
+        <p>Mỗi câu cần số thứ tự (“Câu 3.”, “2.5.”), 4 hoặc 5 lựa chọn (A–D hay A–E, viết a–e cũng được) và đáp án: ghi thành chữ, bảng đáp án cuối đề, hoặc khoanh/tích đúng một lựa chọn. Câu không có đáp án sẽ bị bỏ, AI không tự giải.</p>
         <p className="mt-1">AI đọc xong, bạn xem và sửa lại các câu rồi mới bấm Lưu. Ảnh được gửi tới Claude (Anthropic) để đọc chữ và không được lưu lại. Tối đa 10 lần quét mỗi 24 giờ.</p>
       </>
     ),

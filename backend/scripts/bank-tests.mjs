@@ -179,7 +179,7 @@ test('reviewed questions (after a scan) go through the same checks', () => {
   }
 });
 
-test('workbook numbering "2.5.", roman-numeral lines in the stem, and a fifth option A–E that must not be glued to D', () => {
+test('workbook numbering "2.5.", roman-numeral lines in the stem, and questions with 4 or 5 options (A–E)', () => {
   const lines = [
     '2.5. Đặc điểm của hiệu ứng cảm ứng:', 'A. Chỉ xuất hiện trong các hợp chất không no', 'B. Tắt dần theo mạch C', 'C. Không tắt dần theo mạch C', 'D. a và b', 'Đáp án: B',
     '2.7. Trong những nhóm thế sau, nhóm thế nào có cả 2 hiệu ứng -I và +M?', 'I) -CN', 'II) -NO₂', 'III) -OH', 'IV) -NH₂', 'A. III', 'B. II', 'C. I và II', 'D. IV', 'E. III và IV', 'Đáp án: E',
@@ -187,11 +187,34 @@ test('workbook numbering "2.5.", roman-numeral lines in the stem, and a fifth op
     '2.11. Nhóm thế nào có hiệu ứng -I trong số này?', 'I) -CN', 'II) -NO₂', 'A. III', 'B. II', 'C. I và II', 'D. IV', 'Đáp án: C',
   ];
   const r = parseBankLines(lines);
-  assert.deepEqual(r.questions.map((q) => q.label), ['2.5', '2.11']);
-  assert.deepEqual(r.questions.map((q) => q.key), [1, 2]);
-  assert.equal(r.questions[1].stem, 'Nhóm thế nào có hiệu ứng -I trong số này? I) -CN II) -NO₂');
-  assert.deepEqual(r.questions[1].options, ['III', 'II', 'I và II', 'IV']);
-  assert.deepEqual(r.errors.map((e) => e.message.split(':')[0]), ['Câu 2.7', 'Câu 2.10']); // "2.10", not "2.1"
-  assert.match(r.errors[0].message, /5 lựa chọn/);
-  assert.equal(r.questions[0].options[3], 'a và b'); // option D of 2.5 untouched
+  assert.deepEqual(r.questions.map((q) => q.label), ['2.5', '2.7', '2.11']);
+  assert.deepEqual(r.questions.map((q) => q.key), [1, 4, 2]);
+  assert.deepEqual(r.questions.map((q) => q.options.length), [4, 5, 4]);
+  assert.equal(r.questions[1].options[4], 'III và IV'); // E is its own option, not glued to D
+  assert.equal(r.questions[1].options[3], 'IV');
+  assert.equal(r.questions[2].stem, 'Nhóm thế nào có hiệu ứng -I trong số này? I) -CN II) -NO₂');
+  assert.equal(r.errors.length, 1); // 2.10 has five options but no answer: never guessed
+  assert.match(r.errors[0].message, /^Câu 2\.10: không tìm thấy đáp án/);
+});
+
+test('five options on one line, and an answer table that uses E', () => {
+  const r = parseBankLines(['Câu 1. Chọn đúng trong năm phương án sau', 'A. một B. hai C. ba D. bốn E. năm', 'Câu 2. Câu thứ hai có bốn phương án', 'A. x1 B. x2 C. x3 D. x4', 'Đáp án: 1-E 2-A']);
+  assert.deepEqual(r.questions.map((q) => [q.options.length, q.key]), [[5, 4], [4, 0]]);
+});
+
+test('CSV: optional column E, JSON with five options, and key E on a four-option question is refused', () => {
+  const csv = ['Câu hỏi,A,B,C,D,E,Đáp án', 'Câu năm lựa chọn ở đây,1,2,3,4,5,E', 'Câu bốn lựa chọn ở đây,1,2,3,4,,D', 'Câu bốn lựa chọn đáp án E,1,2,3,4,,E'].join('\n');
+  const r = parseBank(csv, 'q.csv');
+  assert.deepEqual(r.questions.map((q) => [q.options.length, q.key]), [[5, 4], [4, 3]]);
+  assert.equal(r.errors.length, 1);
+  const json = parseBank(JSON.stringify([{ question: 'Câu JSON có năm lựa chọn', options: ['a', 'b', 'c', 'd', 'e'], answer: 4, why_wrong: ['1', '2', '3', '4'] }]), 'x.json');
+  assert.equal(json.errors.length, 0);
+  assert.equal(json.questions[0].key, 4);
+  assert.deepEqual(json.questions[0].whyWrong, ['1', '2', '3', '4']);
+});
+
+test('reviewed questions accept 5 options too', () => {
+  assert.equal(checkReviewed({ stem: 'Câu năm lựa chọn đã xem lại', options: ['a', 'b', 'c', 'd', 'e'], key: 4 }).key, 4);
+  assert.equal(typeof checkReviewed({ stem: 'Câu bốn lựa chọn đáp án E', options: ['a', 'b', 'c', 'd'], key: 4 }), 'string');
+  assert.equal(typeof checkReviewed({ stem: 'Câu sáu lựa chọn không hợp lệ', options: ['a', 'b', 'c', 'd', 'e', 'f'], key: 0 }), 'string');
 });
