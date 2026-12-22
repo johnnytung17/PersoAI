@@ -19,6 +19,7 @@ const SCAN_MAX_B64 = 14_000_000; // per file, base64 characters (a 10 MB scanned
 const SCAN_MAX_TOTAL_B64 = 24_000_000;
 
 type Llm = { model: string; tokensIn: number; tokensOut: number; costUsd: number };
+const PRACTICE_MAX = 200; // one round: the most answers a session accepts
 type ChapterPlan = { mode: 'number' | 'name' | 'none'; name: string | null };
 type Doc = { id: number; name: string };
 type Generated = {
@@ -259,18 +260,19 @@ export class StudyService {
     return { chapters: await this.bankChapters(uid, course), items: rows.map((r) => ({ id: r.id, stem: r.stem, options: r.options, key: r.key, topic: r.topic, attempts: Number(r.attempts), correct: Number(r.correct), lastCorrect: r.last_ok })) };
   }
 
-  /** Practice round from the uploaded bank (5 or 10 questions). Like new AI questions, it waits until today's reviews are done. */
+  /** Practice round from the uploaded bank (any number of questions, or all of them). Like new AI questions, it waits until today's reviews are done. */
   async practiceBank(uid: string, body: { course?: unknown; count?: unknown; chapter?: unknown }) {
     const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
-    const count = body.count === undefined ? 5 : Number(body.count);
-    if (![5, 10].includes(count)) throw new BadRequestException('Số câu phải là 5 hoặc 10.');
+    // A number of questions (1–200), or 'all' for every question of the selection.
+    const count = body.count === undefined ? 5 : body.count === 'all' ? PRACTICE_MAX : Number(body.count);
+    if (!Number.isInteger(count) || count < 1 || count > PRACTICE_MAX) throw new BadRequestException(`Số câu phải từ 1 đến ${PRACTICE_MAX}.`);
     if ((await this.providedCount(uid, course)) === 0) throw new BadRequestException('Bộ câu hỏi của bạn đang trống. Hãy tải file lên trước.');
     await this.quiz.assertReviewsDone(uid, course);
     // One chapter (its name), questions without a chapter ('' ), or all of them (absent).
     const chapter = body.chapter === undefined || body.chapter === null ? undefined : typeof body.chapter === 'string' ? body.chapter.trim() : (() => { throw new BadRequestException('Chương không hợp lệ.'); })();
     const items = await this.quiz.practiceBank(uid, course, count, chapter);
     if (!items.length) throw new BadRequestException('Chương này chưa có câu nào.');
-    return { items, requested: count };
+    return { items, requested: body.count === 'all' ? items.length : count };
   }
 
   /** Edit one uploaded question (text, options, correct option). Checked like an upload; it may not duplicate another of the student's questions. */

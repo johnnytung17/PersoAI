@@ -53,7 +53,7 @@ async function shrink(file: File): Promise<string> {
 }
 
 /** Upload a CSV/JSON question bank: these questions are used first in end-of-session quizzes, AI only fills what is missing. */
-export function QuestionBankPanel({ course, courseName, provided, onChanged, onPractice, practicing, chapters }: { course: string; courseName: string; provided: number; onChanged: () => void; onPractice: (count: 5 | 10, chapter?: string) => Promise<string | null>; practicing: boolean; chapters: { name: string | null; n: number }[] }) {
+export function QuestionBankPanel({ course, courseName, provided, onChanged, onPractice, practicing, chapters }: { course: string; courseName: string; provided: number; onChanged: () => void; onPractice: (count: number | "all", chapter?: string) => Promise<string | null>; practicing: boolean; chapters: { name: string | null; n: number }[] }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<UploadResult | null>(null);
@@ -67,7 +67,8 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
   const [chapter, setChapter] = useState<ChapterChoice>({ mode: "none", name: "" });
   const [practiceChapter, setPracticeChapter] = useState("all"); // "all", "none" (no chapter) or a chapter name
   const [practiceError, setPracticeError] = useState<string | null>(null);
-  const [practiceCount, setPracticeCount] = useState<5 | 10>(5);
+  const [practiceCount, setPracticeCount] = useState<string>("5"); // "5", "10", "20", "all" or "custom"
+  const [customCount, setCustomCount] = useState("15");
   const [scan, setScan] = useState<(ScanResult & { label: string }) | null>(null);
   const [scannable, setScannable] = useState<File | null>(null); // a PDF the server found no text in
 
@@ -109,8 +110,10 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
 
   async function startPractice() {
     setPracticeError(null);
+    const n = practiceCount === "custom" ? Number(customCount) : practiceCount === "all" ? "all" : Number(practiceCount);
+    if (n !== "all" && (!Number.isInteger(n) || n < 1 || n > 200)) return setPracticeError("Số câu phải là số nguyên từ 1 đến 200.");
     const stillThere = practiceChapter === "all" || chapters.some((c) => (c.name ?? "none") === practiceChapter);
-    setPracticeError(await onPractice(practiceCount, !stillThere || practiceChapter === "all" ? undefined : practiceChapter === "none" ? "" : practiceChapter));
+    setPracticeError(await onPractice(n, !stillThere || practiceChapter === "all" ? undefined : practiceChapter === "none" ? "" : practiceChapter));
   }
 
   async function pickMany(list: FileList | null | undefined) {
@@ -303,10 +306,21 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
           <label className="sr-only" htmlFor="practice-count">
             Số câu luyện
           </label>
-          <select id="practice-count" className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm" value={practiceCount} onChange={(e) => setPracticeCount(Number(e.target.value) === 10 ? 10 : 5)}>
-            <option value={5}>5 câu</option>
-            <option value={10}>10 câu</option>
+          <select id="practice-count" className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm" value={practiceCount} onChange={(e) => setPracticeCount(e.target.value)}>
+            <option value="5">5 câu</option>
+            <option value="10">10 câu</option>
+            <option value="20">20 câu</option>
+            <option value="all">Tất cả câu</option>
+            <option value="custom">Nhập số câu…</option>
           </select>
+          {practiceCount === "custom" && (
+            <>
+              <label className="sr-only" htmlFor="practice-custom">
+                Số câu muốn luyện
+              </label>
+              <input id="practice-custom" type="number" inputMode="numeric" min={1} max={200} className="w-20 rounded-lg border border-slate-300 px-2 py-1.5 text-sm" value={customCount} onChange={(e) => setCustomCount(e.target.value)} />
+            </>
+          )}
           {chapters.length > 1 || (chapters.length === 1 && chapters[0].name !== null) ? (
             <>
               <label className="sr-only" htmlFor="practice-chapter">

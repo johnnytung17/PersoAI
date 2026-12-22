@@ -89,7 +89,7 @@ export function StudyView() {
   }
 
   // A round from the questions the student uploaded (5 or 10): the ones never answered come first.
-  async function practiceBank(n: 5 | 10, chapter?: string): Promise<string | null> {
+  async function practiceBank(n: number | "all", chapter?: string): Promise<string | null> {
     const course = courseId;
     setBusy("bank");
     setError(null);
@@ -98,7 +98,7 @@ export function StudyView() {
     if (current.current !== course) return null;
     if (!r.data) return r.error ?? "Chưa tạo được bài luyện.";
     const { items, requested } = r.data;
-    open({ items, note: items.length < requested ? `Bộ câu hỏi của bạn có ${items.length} câu nên bài luyện chỉ có ${items.length} câu.` : null });
+    open({ items, note: items.length < requested ? `Phần bạn chọn chỉ có ${items.length} câu nên bài luyện có ${items.length} câu.` : null });
     return null;
   }
 

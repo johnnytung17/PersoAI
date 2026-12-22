@@ -162,11 +162,16 @@ async function body() {
   check('Danh sách của B rỗng (không thấy câu của A)', (await b.call('GET', '/study/bank?course=csdl')).json?.items?.length === 0);
   check('Chưa đăng nhập: danh sách → 401', (await none.call('GET', '/study/bank?course=csdl')).status === 401);
 
-  check('Luyện bộ: số câu sai → 400', (await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 7 })).status === 400);
+  check('Luyện bộ: số câu 0 → 400', (await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 0 })).status === 400);
   check('Luyện bộ khi bộ trống (B) → 400', (await b.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 })).status === 400);
   check('Chưa đăng nhập: luyện bộ → 401', (await none.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 })).status === 401);
   const pr = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 });
   check('Luyện bộ 5 câu → 200, đủ 5 câu khác nhau, không lộ đáp án', pr.status === 200 && pr.json.items.length === 5 && new Set(pr.json.items.map((i) => i.id)).size === 5 && pr.json.items.every((i) => !('key' in i)), JSON.stringify(pr.json)?.slice(0, 200));
+  const n3 = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 3 });
+  check('Luyện bộ: nhập số câu tuỳ ý (3) → 200, đúng 3 câu', n3.status === 200 && n3.json.items.length === 3);
+  const nAll = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 'all' });
+  check('Luyện bộ: tất cả → mọi câu của bộ', nAll.status === 200 && nAll.json.items.length === own(uidA) && nAll.json.requested === own(uidA), `${nAll.json?.items?.length}/${own(uidA)}`);
+  check('Luyện bộ: số quá lớn / không phải số → 400', (await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 201 })).status === 400 && (await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 'abc' })).status === 400);
   const first = pr.json.items[0];
   const lockedChoice = await a.call('POST', '/quiz/check', { itemId: Number(first.id), choice: 0 });
   const done = await a.call('POST', '/study/finish', { course: 'csdl', answers: pr.json.items.map((i, n) => ({ itemId: Number(i.id), choice: n === 0 ? lockedChoice.json.key : (lockedChoice.json.key + 1) % 4, hintUsed: false })) });

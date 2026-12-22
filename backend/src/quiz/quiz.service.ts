@@ -196,7 +196,7 @@ export class QuizService {
           ${chapter === undefined ? '' : chapter === '' ? 'AND q.topic_id IS NULL' : 'AND t.name = $3'}
         GROUP BY q.id, t.name
         ORDER BY (COUNT(a.id) = 0) DESC, ((ARRAY_AGG(a.correct ORDER BY a.created_at DESC))[1] IS FALSE) DESC, MAX(a.created_at) ASC NULLS FIRST, random()
-        LIMIT ${Math.max(1, Math.min(20, Math.floor(count)))}`,
+        LIMIT ${Math.max(1, Math.min(200, Math.floor(count)))}`,
       chapter ? [userId, courseId, chapter] : [userId, courseId],
     );
     return rows.map(out);
@@ -332,7 +332,7 @@ export class QuizService {
   }
 
   private parseAnswers(raw: unknown): Answer[] {
-    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 20) throw new BadRequestException('Cần từ 1 đến 20 câu trả lời.');
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 200) throw new BadRequestException('Cần từ 1 đến 200 câu trả lời.');
     const answers = (raw as { itemId?: unknown; choice?: unknown; hintUsed?: unknown; seconds?: unknown }[]).map((a) => ({
       itemId: Number(a?.itemId),
       choice: Number(a?.choice),
