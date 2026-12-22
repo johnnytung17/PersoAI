@@ -178,3 +178,20 @@ test('reviewed questions (after a scan) go through the same checks', () => {
     assert.equal(typeof checkReviewed(bad), 'string', JSON.stringify(bad));
   }
 });
+
+test('workbook numbering "2.5.", roman-numeral lines in the stem, and a fifth option A–E that must not be glued to D', () => {
+  const lines = [
+    '2.5. Đặc điểm của hiệu ứng cảm ứng:', 'A. Chỉ xuất hiện trong các hợp chất không no', 'B. Tắt dần theo mạch C', 'C. Không tắt dần theo mạch C', 'D. a và b', 'Đáp án: B',
+    '2.7. Trong những nhóm thế sau, nhóm thế nào có cả 2 hiệu ứng -I và +M?', 'I) -CN', 'II) -NO₂', 'III) -OH', 'IV) -NH₂', 'A. III', 'B. II', 'C. I và II', 'D. IV', 'E. III và IV', 'Đáp án: E',
+    '2.10. Trong những nhóm thế sau, nhóm thế nào có hiệu ứng -M?', 'I) -CN', 'II) -OCH₃', 'A. I', 'B. II', 'C. III', 'D. IV', 'E. I và IV',
+    '2.11. Nhóm thế nào có hiệu ứng -I trong số này?', 'I) -CN', 'II) -NO₂', 'A. III', 'B. II', 'C. I và II', 'D. IV', 'Đáp án: C',
+  ];
+  const r = parseBankLines(lines);
+  assert.deepEqual(r.questions.map((q) => q.label), ['2.5', '2.11']);
+  assert.deepEqual(r.questions.map((q) => q.key), [1, 2]);
+  assert.equal(r.questions[1].stem, 'Nhóm thế nào có hiệu ứng -I trong số này? I) -CN II) -NO₂');
+  assert.deepEqual(r.questions[1].options, ['III', 'II', 'I và II', 'IV']);
+  assert.deepEqual(r.errors.map((e) => e.message.split(':')[0]), ['Câu 2.7', 'Câu 2.10']); // "2.10", not "2.1"
+  assert.match(r.errors[0].message, /5 lựa chọn/);
+  assert.equal(r.questions[0].options[3], 'a và b'); // option D of 2.5 untouched
+});

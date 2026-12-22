@@ -187,7 +187,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged }: {
     image: (
       <>
         <p>Chụp hoặc chọn tối đa {MAX_SCAN_IMAGES} ảnh JPG, PNG, WebP (một đề trải dài nhiều ảnh cũng được). PDF quét ảnh cũng đọc được.</p>
-        <p>Đề cần ghi rõ “Câu N.”, bốn lựa chọn A–D và đáp án (ngay dưới câu hoặc bảng đáp án cuối đề). Câu không ghi đáp án sẽ bị bỏ, AI không tự giải.</p>
+        <p>Mỗi câu cần số thứ tự (“Câu 3.”, “2.5.”), đúng 4 lựa chọn A–D (hoặc a–d) và đáp án: ghi thành chữ, bảng đáp án cuối đề, hoặc khoanh/tích đúng một lựa chọn. Câu không có đáp án hoặc có 5 lựa chọn sẽ bị bỏ, AI không tự giải.</p>
         <p className="mt-1">AI đọc xong, bạn xem và sửa lại các câu rồi mới bấm Lưu. Ảnh được gửi tới Claude (Anthropic) để đọc chữ và không được lưu lại. Tối đa 10 lần quét mỗi 24 giờ.</p>
       </>
     ),

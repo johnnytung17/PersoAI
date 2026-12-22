@@ -10,7 +10,8 @@ export const MAX_PROVIDED_PER_COURSE = 500;
 
 export type BankQuestion = { stem: string; options: string[]; key: number; hint: string | null; whyCorrect: string | null; whyWrong: string[] | null; topic: string | null };
 export type BankRowError = { row: number; message: string };
-export type BankParse = { questions: (BankQuestion & { row: number })[]; errors: BankRowError[] };
+/** `label` is the question number as written ("2.10"), used in messages where `row` (a number, "2.1") would lose the zero. */
+export type BankParse = { questions: (BankQuestion & { row: number; label?: string })[]; errors: BankRowError[] };
 
 const LETTERS = 'ABCD';
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -171,16 +172,17 @@ export function parseBank(content: string, filename: string): BankParse {
  * Nothing is guessed: a question without an answer in the file is rejected, never answered by AI.
  */
 
-const QUESTION_START = /^(?:(?:câu|cau|question|q)\s*)(\d{1,3})\s*[.):\-–]\s*(.*)$|^(\d{1,3})\s*[.)]\s+(\S.*)$/i;
-const OPTION = /^\(?([A-Da-d])\s*[.):]\s*(.*)$/;
-const ANSWER = /^(?:đáp\s*án(?:\s*đúng)?|dap\s*an(?:\s*dung)?|answer|key|đ\/a)\s*[:\-–=]?\s*\(?([A-Da-d])\)?\s*(?:[.)]|$|\s)/i;
+// The number may be dotted (\"2.5.\", as in a workbook with chapter numbers): it is kept as the question's label in error messages.
+const QUESTION_START = /^(?:(?:câu|cau|question|q)\s*)(\d{1,3}(?:\.\d{1,3})?)\s*[.):\-–]\s*(.*)$|^(\d{1,3}(?:\.\d{1,3})?)\s*[.)]\s+(\S.*)$/i;
+const OPTION = /^\(?([A-Ea-e])\s*[.):]\s*(.*)$/;
+const ANSWER = /^(?:đáp\s*án(?:\s*đúng)?|dap\s*an(?:\s*dung)?|answer|key|đ\/a)\s*[:\-–=]?\s*\(?([A-Ea-e])\)?\s*(?:[.)]|$|\s)/i;
 const TABLE_HEAD = /^(?:bảng\s*)?(?:đáp\s*án|dap\s*an|answers?)\s*:?\s*$/i;
 const PAIR = /(\d{1,3})\s*[-.):=]?\s*([A-Da-d])(?![A-Za-zÀ-ỹ])/g;
 const WHY = /^(?:giải\s*thích|giai\s*thich|explanation)\s*[:\-–]\s*(.*)$/i;
 const HINT = /^(?:gợi\s*ý|goi\s*y|hint)\s*[:\-–]\s*(.*)$/i;
 const NOISE = /^(?:\d{1,4}|trang\s*\d+|page\s*\d+|\d+\s*\/\s*\d+)$/i;
 
-type Draft = { num: number; stem: string; options: string[]; key: number; why: string; hint: string; field: 'stem' | 'opt' | 'why' | 'hint'; answered: boolean };
+type Draft = { num: number; label: string; stem: string; options: string[]; key: number; why: string; hint: string; field: 'stem' | 'opt' | 'why' | 'hint'; answered: boolean; extra: boolean };
 
 /** Splits "A. x B. y C. z D. w" written on one line; returns null when the line is not that. */
 function splitInline(line: string): string[] | null {
@@ -233,7 +235,7 @@ export function parseBankLines(lines: string[]): BankParse {
     const a = ANSWER.exec(line);
     // "A." right after the stem of a question is an option, not a new numbered question.
     if (q && !(cur && cur.field === 'opt' && OPTION.test(line) && !/^(?:câu|cau|question|q)/i.test(line))) {
-      cur = { num: Number(q[1] ?? q[3]), stem: (q[2] ?? q[4] ?? '').trim(), options: [], key: -1, why: '', hint: '', field: 'stem', answered: false };
+      cur = { num: Number(q[1] ?? q[3]), label: q[1] ?? q[3], stem: (q[2] ?? q[4] ?? '').trim(), options: [], key: -1, why: '', hint: '', field: 'stem', answered: false, extra: false };
       drafts.push(cur);
       continue;
     }
@@ -263,6 +265,10 @@ export function parseBankLines(lines: string[]): BankParse {
       continue;
     }
     const o = OPTION.exec(line);
+    if (o && o[1].toUpperCase() === 'E' && cur.options.length === 4 && cur.field === 'opt') {
+      cur.extra = true; // a fifth option: the question is rejected below, and E must not be glued to option D
+      continue;
+    }
     if (o && o[1].toUpperCase() === LETTERS[cur.options.length] && cur.field !== 'why') {
       cur.options.push(o[2]);
       cur.field = 'opt';
@@ -282,13 +288,17 @@ export function parseBankLines(lines: string[]): BankParse {
   const errors: BankRowError[] = [];
   const seen = new Set<string>();
   for (const d of drafts) {
+    if (d.extra) {
+      errors.push({ row: 0, message: `Câu ${d.label}: có 5 lựa chọn (A–E); hiện chỉ nhận câu có đúng 4 lựa chọn A–D.` });
+      continue;
+    }
     const key = d.answered ? d.key : table.has(d.num) ? table.get(d.num)! : -1;
     const checked = check({ stem: d.stem, options: d.options, key: key >= 0 ? LETTERS[key] : '', hint: d.hint, why: d.why });
-    if (typeof checked === 'string') errors.push({ row: 0, message: `Câu ${d.num}: ${key < 0 && d.options.length === 4 ? 'không tìm thấy đáp án trong file.' : checked}` });
-    else if (seen.has(fold(checked.stem))) errors.push({ row: 0, message: `Câu ${d.num}: trùng với một câu phía trên trong file.` });
+    if (typeof checked === 'string') errors.push({ row: 0, message: `Câu ${d.label}: ${key < 0 && d.options.length === 4 ? 'không tìm thấy đáp án trong file.' : checked}` });
+    else if (seen.has(fold(checked.stem))) errors.push({ row: 0, message: `Câu ${d.label}: trùng với một câu phía trên trong file.` });
     else {
       seen.add(fold(checked.stem));
-      questions.push({ ...checked, row: d.num });
+      questions.push({ ...checked, row: d.num, label: d.label });
     }
   }
   return { questions, errors };

@@ -149,9 +149,9 @@ export class StudyService {
     return this.saveQuestions(uid, course, questions, errors, true);
   }
 
-  private async saveQuestions(uid: string, course: string, questions: (BankQuestion & { row: number })[], errors: BankRowError[], text: boolean) {
+  private async saveQuestions(uid: string, course: string, questions: (BankQuestion & { row: number; label?: string })[], errors: BankRowError[], text: boolean) {
     const parsed = { questions, errors };
-    const err = (row: number, message: string) => (text ? { row: 0, message: `Câu ${row}: ${message}` } : { row, message });
+    const err = (row: number | string, message: string) => (text ? { row: 0, message: `Câu ${row}: ${message}` } : { row: Number(row), message });
     const known = await this.topics(uid, course);
     const topicOf = new Map(known.map((t) => [topicKey(t.name), t.id]));
     const added = await this.db.tx(async (q) => {
@@ -162,11 +162,11 @@ export class StudyService {
       let n = 0;
       for (const it of parsed.questions) {
         if (stems.has(topicKey(it.stem))) {
-          parsed.errors.push(err(it.row, 'Câu này đã có trong bộ câu hỏi của bạn.'));
+          parsed.errors.push(err(it.label ?? it.row, 'Câu này đã có trong bộ câu hỏi của bạn.'));
           continue;
         }
         if (room <= 0) {
-          parsed.errors.push(err(it.row, `Mỗi môn lưu tối đa ${MAX_PROVIDED_PER_COURSE} câu của bạn.`));
+          parsed.errors.push(err(it.label ?? it.row, `Mỗi môn lưu tối đa ${MAX_PROVIDED_PER_COURSE} câu của bạn.`));
           continue;
         }
         await q(

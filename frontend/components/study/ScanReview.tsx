@@ -19,7 +19,7 @@ export function ScanReview({ initial, errors, warnings, busy, onSave, onCancel }
   return (
     <div className="mt-4">
       <p className="text-sm font-semibold text-ink-900">AI đọc được {initial.length} câu. Hãy kiểm tra trước khi lưu.</p>
-      <p className="mt-1 text-xs text-ink-500">AI có thể đọc nhầm chữ hoặc công thức. Sửa trực tiếp, chọn lại đáp án đúng nếu cần, hoặc bỏ câu bạn không muốn lưu. Đáp án chỉ lấy khi ảnh có ghi, AI không tự giải.</p>
+      <p className="mt-1 text-xs text-ink-500">AI có thể đọc nhầm chữ hoặc công thức. Sửa trực tiếp, chọn lại đáp án đúng nếu cần, hoặc bỏ câu bạn không muốn lưu. Đáp án chỉ lấy từ chữ ghi trong ảnh hoặc dấu khoanh/tích của bạn, AI không tự giải; nếu dấu đó là câu bạn tự chọn chứ chưa phải đáp án đúng thì hãy sửa lại.</p>
       {warnings.map((w) => (
         <p key={w} className="mt-1 text-xs text-ink-500">
           {w}
