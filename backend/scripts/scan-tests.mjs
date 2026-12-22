@@ -1,0 +1,160 @@
+// Question bank from photos/scanned PDFs: POST /study/bank/scan (read, nothing saved) and /study/bank/save (confirmed questions).
+// Run after `npm run build`:  node scripts/scan-tests.mjs
+// Starts its own backend (:4101) and a fake ai-service (:5101) — no Claude calls, no cost. Needs PostgreSQL in Docker `persoai-postgres`.
+// Registers two throwaway accounts (scan-test-*@example.test) and deletes them (and everything they own) at the end.
+import { execFileSync, spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+
+const PORT = 4101;
+const AI_PORT = 5101;
+const API = `http://localhost:${PORT}`;
+const STAMP = Date.now();
+const PASSWORD = 'matkhau-thu-123';
+const root = fileURLToPath(new URL('..', import.meta.url));
+let pass = 0;
+let fail = 0;
+const check = (name, ok, detail = '') => {
+  ok ? pass++ : fail++;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && detail ? `  — ${detail}` : ''}`);
+};
+const psql = (sql) => execFileSync('docker', ['exec', 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', 'persoai', '-At', '-c', sql], { encoding: 'utf8' }).trim();
+
+const LINES = [
+  'Câu 1. Khoá chính dùng để làm gì?', 'A. Định danh duy nhất mỗi dòng', 'B. Sắp xếp các dòng', 'C. Nối hai bảng', 'D. Mã hoá dữ liệu', 'Đáp án: A',
+  'Câu 2. Lệnh nào lấy dữ liệu từ bảng?', 'A. INSERT', 'B. SELECT', 'C. DELETE', 'D. DROP', // no answer in the picture
+  'Câu 3. Lệnh nào xoá hẳn một bảng?', 'A. INSERT', 'B. SELECT', 'C. DELETE', 'D. DROP', 'Đáp án: D',
+];
+const seen = [];
+const fake = createServer((req, res) => {
+  let raw = '';
+  req.on('data', (c) => (raw += c));
+  req.on('end', () => {
+    const send = (status, body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (req.url !== '/study/ocr') return send(404, {});
+    const body = JSON.parse(raw);
+    seen.push(body);
+    if (body.files[0].filename === 'blank.png') return send(422, { detail: { code: 'no_result', message: 'Không đọc được đề trắc nghiệm trong ảnh.' } });
+    if (body.files[0].filename === 'budget.png') return send(429, { detail: { code: 'budget_exceeded', message: 'x' } });
+    send(200, { lines: LINES, warnings: ['x.pdf: 1 trang quét được đọc bằng AI'], llm: { model: 'fake-1', tokensIn: 1200, tokensOut: 150, costUsd: 0.001 } });
+  });
+});
+
+function client() {
+  let cookie = '';
+  return {
+    async call(method, path, body) {
+      const res = await fetch(`${API}/api${path}`, { method, headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined });
+      const set = (res.headers.getSetCookie?.() ?? []).find((c) => c.startsWith('persoai_session='));
+      if (set) cookie = set.split(';')[0];
+      return { status: res.status, json: await res.json().catch(() => null) };
+    },
+  };
+}
+const file = (filename = 'good.png') => ({ filename, contentB64: Buffer.from('fake image bytes').toString('base64') });
+
+async function waitUp(child) {
+  for (let i = 0; i < 60; i++) {
+    if (child.exitCode !== null) throw new Error('backend thoát sớm');
+    try {
+      if ((await fetch(`${API}/api/health`)).ok) return;
+    } catch {
+      /* not yet */
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error('backend không lên');
+}
+
+async function main() {
+  await new Promise((r) => fake.listen(AI_PORT, r));
+  const backend = spawn(process.execPath, ['dist/main.js'], {
+    cwd: root,
+    env: { ...process.env, PORT: String(PORT), PY_URL: `http://localhost:${AI_PORT}`, DEMO_TODAY: '2026-11-05', DATABASE_URL: process.env.DATABASE_URL || 'postgresql://persoai:persoai@localhost:5432/persoai', PUBLIC_GATE: 'off' },
+    stdio: 'ignore',
+  });
+  try {
+    await waitUp(backend);
+    await body();
+  } finally {
+    backend.kill();
+    fake.close();
+    psql(`DELETE FROM app_user WHERE email LIKE 'scan-test-${STAMP}-%@example.test'`);
+    check('Đã xoá tài khoản thử', psql(`SELECT COUNT(*) FROM app_user WHERE email LIKE 'scan-test-${STAMP}-%@example.test'`) === '0');
+    console.log(`\nTổng: ${pass} đạt, ${fail} lỗi.`);
+    process.exitCode = fail ? 1 : 0;
+  }
+}
+
+async function body() {
+  const none = client();
+  const a = client();
+  const b = client();
+  const ra = await a.call('POST', '/auth/register', { email: `scan-test-${STAMP}-a@example.test`, password: PASSWORD, displayName: 'Thử A', consent: true });
+  const rb = await b.call('POST', '/auth/register', { email: `scan-test-${STAMP}-b@example.test`, password: PASSWORD, displayName: 'Thử B', consent: true });
+  check('Tạo 2 tài khoản thử', ra.status === 201 && rb.status === 201);
+  const uidA = ra.json.user.id;
+  const uidB = rb.json.user.id;
+  const own = (uid) => Number(psql(`SELECT COUNT(*) FROM quiz_item WHERE user_id = '${uid}' AND origin = 'provided'`));
+
+  check('Chưa đăng nhập: scan → 401', (await none.call('POST', '/study/bank/scan', { course: 'csdl', files: [file()] })).status === 401);
+  check('Chưa đăng nhập: save → 401', (await none.call('POST', '/study/bank/save', { course: 'csdl', questions: [] })).status === 401);
+  check('Scan không có file → 400', (await a.call('POST', '/study/bank/scan', { course: 'csdl', files: [] })).status === 400);
+  check('Scan 7 file → 400', (await a.call('POST', '/study/bank/scan', { course: 'csdl', files: Array(7).fill(file()) })).status === 400);
+  check('Scan file thiếu nội dung → 400', (await a.call('POST', '/study/bank/scan', { course: 'csdl', files: [{ filename: 'a.png' }] })).status === 400);
+  check('Chưa gọi AI khi dữ liệu sai', seen.length === 0);
+
+  const s = await a.call('POST', '/study/bank/scan', { course: 'csdl', files: [file('good.png'), file('page2.jpg')] });
+  check('Scan → 200', s.status === 200, JSON.stringify(s.json));
+  check('Đọc được 2 câu có đáp án, câu 2 (không có đáp án) bị loại và báo theo số câu', s.json?.questions?.length === 2 && s.json.errors.length === 1 && /^Câu 2: /.test(s.json.errors[0].message) && !/Câu 0/.test(s.json.errors[0].message), JSON.stringify(s.json?.errors));
+  check('Câu đọc được có đáp án đúng (A, D)', s.json?.questions?.map((q) => q.key).join() === '0,3');
+  check('Scan chưa lưu gì', own(uidA) === 0);
+  check('Chuyển nguyên các file cho ai-service', seen[0]?.files?.length === 2 && seen[0].files[0].filename === 'good.png' && seen[0].files[0].content_b64 === file().contentB64);
+  check('Ghi vào llm_call_log (bank_ocr)', psql(`SELECT COUNT(*) FROM llm_call_log WHERE user_id = '${uidA}' AND purpose = 'bank_ocr'`) === '1');
+  check('Trả về cảnh báo và số lượt quét còn lại', s.json?.warnings?.length === 1 && s.json.scansLeft === 9);
+
+  const edited = s.json.questions.map((q, i) => ({ ...q, stem: i === 0 ? 'Khoá chính dùng để làm gì trong một bảng?' : q.stem }));
+  const save = await a.call('POST', '/study/bank/save', { course: 'csdl', questions: edited });
+  check('Save 2 câu đã sửa → 200, added = 2', save.status === 200 && save.json.added === 2 && save.json.total === 2, JSON.stringify(save.json));
+  check('Lưu đúng nội dung đã sửa, origin provided, của A', psql(`SELECT COUNT(*) FROM quiz_item WHERE user_id = '${uidA}' AND origin = 'provided' AND stem = 'Khoá chính dùng để làm gì trong một bảng?'`) === '1');
+  check('Không lưu chữ thừa gửi kèm (duplicate)', !psql(`SELECT options::text FROM quiz_item WHERE user_id = '${uidA}' LIMIT 1`).includes('duplicate'));
+
+  const again = await a.call('POST', '/study/bank/scan', { course: 'csdl', files: [file()] });
+  check('Scan lại: câu đã lưu nguyên văn được đánh dấu duplicate (câu đã sửa thì không)', again.json?.questions?.map((q) => q.duplicate).join() === 'false,true', JSON.stringify(again.json?.questions?.map((q) => q.duplicate)));
+  const dup = await a.call('POST', '/study/bank/save', { course: 'csdl', questions: again.json.questions });
+  check('Save lại: câu trùng bị từ chối, câu khác nguyên văn (đã sửa trước đó) được thêm', dup.json?.added === 1 && dup.json.rejected === 1 && /đã có trong bộ/.test(dup.json.errors[0].message) && own(uidA) === 3, JSON.stringify(dup.json));
+
+  const bad = await a.call('POST', '/study/bank/save', {
+    course: 'csdl',
+    questions: [
+      { stem: 'Câu hợp lệ thứ nhất này', options: ['a1', 'b1', 'c1', 'd1'], key: 1 },
+      { stem: 'Đáp án ngoài khoảng A–D', options: ['a2', 'b2', 'c2', 'd2'], key: 9 },
+      { stem: 'Thiếu một lựa chọn', options: ['a3', 'b3', 'c3'], key: 0 },
+      { stem: 'Hai lựa chọn giống nhau', options: ['x', 'x', 'y', 'z'], key: 0 },
+      'không phải đối tượng',
+      null,
+    ],
+  });
+  check('Save: câu hợp lệ vẫn được lưu, câu sai bị từ chối kèm số câu', bad.json?.added === 1 && bad.json.rejected === 5 && bad.json.errors.every((e) => /^Câu \d+:/.test(e.message)), JSON.stringify(bad.json));
+  check('Save rỗng → 400', (await a.call('POST', '/study/bank/save', { course: 'csdl', questions: [] })).status === 400);
+  check('Save 201 câu → 400', (await a.call('POST', '/study/bank/save', { course: 'csdl', questions: Array(201).fill({}) })).status === 400);
+  check('Dữ liệu của B không bị đụng', own(uidB) === 0);
+
+  const blank = await b.call('POST', '/study/bank/scan', { course: 'csdl', files: [file('blank.png')] });
+  check('AI không đọc được → 422 kèm lời nhắn', blank.status === 422 && /Không đọc được/.test(blank.json?.message ?? ''), JSON.stringify(blank.json));
+  const budget = await b.call('POST', '/study/bank/scan', { course: 'csdl', files: [file('budget.png')] });
+  check('Hết hạn mức LLM → 429', budget.status === 429);
+  check('Lần quét lỗi không bị tính vào lượt', psql(`SELECT COUNT(*) FROM llm_call_log WHERE user_id = '${uidB}' AND purpose = 'bank_ocr'`) === '0');
+
+  psql(`INSERT INTO llm_call_log (user_id, purpose, model, tokens_in, tokens_out, cost_usd) SELECT '${uidB}', 'bank_ocr', 'fake-1', 1, 1, 0 FROM generate_series(1, 10)`);
+  const limited = await b.call('POST', '/study/bank/scan', { course: 'csdl', files: [file()] });
+  check('Quá 10 lần/24 giờ → 429 và không gọi AI', limited.status === 429 && seen.length === 4, `${limited.status} seen=${seen.length}`);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

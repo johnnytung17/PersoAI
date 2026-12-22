@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { parseBank, parseBankLines, parseCsv, MAX_BANK_ROWS } = require('../dist/study/question-bank.js');
+const { parseBank, parseBankLines, parseCsv, checkReviewed, MAX_BANK_ROWS } = require('../dist/study/question-bank.js');
 
 const HEAD = 'Câu hỏi,A,B,C,D,Đáp án,Giải thích,Gợi ý,Chủ đề';
 
@@ -166,4 +166,15 @@ test('template: nothing recognisable and too many questions', () => {
   assert.match(parseBankLines(['Chỉ là một đoạn văn bình thường', 'không có câu hỏi nào']).errors[0].message, /Không thấy câu hỏi/);
   const many = Array.from({ length: MAX_BANK_ROWS + 1 }, (_, i) => `Câu ${(i % 99) + 1}. Câu hỏi số ${i} có nội dung\nA. a\nB. b\nC. c\nD. d\nĐáp án: A`).join('\n').split('\n');
   assert.match(parseBankLines(many).errors[0].message, /tối đa/);
+});
+
+test('reviewed questions (after a scan) go through the same checks', () => {
+  const ok = checkReviewed({ stem: 'Khoá chính dùng để làm gì?', options: ['Định danh dòng', 'Sắp xếp', 'Nối bảng', 'Mã hoá'], key: 0, whyCorrect: 'Không trùng', topic: 'Khoá', junk: 'x' });
+  assert.equal(typeof ok, 'object');
+  assert.equal(ok.key, 0);
+  assert.equal(ok.whyCorrect, 'Không trùng');
+  assert.equal(checkReviewed({ stem: 'Khoá chính dùng để làm gì?', options: ['a', 'b', 'c', 'd'], key: 'C' }).key, 2);
+  for (const bad of [null, 'x', { stem: 'Ngắn', options: ['a', 'b', 'c', 'd'], key: 0 }, { stem: 'Câu đủ dài để hợp lệ', options: ['a', 'b', 'c'], key: 0 }, { stem: 'Câu đủ dài để hợp lệ', options: ['a', 'a', 'c', 'd'], key: 0 }, { stem: 'Câu đủ dài để hợp lệ', options: ['a', 'b', 'c', 'd'], key: 7 }, { stem: 'Câu đủ dài để hợp lệ', options: ['a', 'b', 'c', 'd'] }]) {
+    assert.equal(typeof checkReviewed(bad), 'string', JSON.stringify(bad));
+  }
 });

@@ -93,6 +93,13 @@ function check(raw: Raw): BankQuestion | string {
   };
 }
 
+/** One question the student reviewed on screen ({ stem, options, key, hint?, whyCorrect?, topic? }): the same checks as an uploaded file. */
+export function checkReviewed(input: unknown): BankQuestion | string {
+  if (!input || typeof input !== 'object') return 'Câu hỏi không hợp lệ.';
+  const r = input as Record<string, unknown>;
+  return check({ stem: r.stem, options: r.options, key: r.key, hint: r.hint, why: r.whyCorrect, topic: r.topic });
+}
+
 function fromCsv(content: string): { raws: { row: number; raw: Raw }[]; errors: BankRowError[] } {
   const text = content.replace(/^\uFEFF/, '');
   const firstLine = text.split(/\r?\n/, 1)[0] ?? '';

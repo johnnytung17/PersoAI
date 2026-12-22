@@ -5,12 +5,17 @@ import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
 import { InsightsService, SKILLS } from '../insights/insights.service';
 import { QuizItemOut, QuizService } from '../quiz/quiz.service';
-import { BankParse, MAX_BANK_CHARS, MAX_PROVIDED_PER_COURSE, parseBank, parseBankLines } from './question-bank';
+import { BankParse, BankQuestion, BankRowError, MAX_BANK_CHARS, MAX_BANK_ROWS, MAX_PROVIDED_PER_COURSE, checkReviewed, parseBank, parseBankLines } from './question-bank';
 
 /** Quizzes a student may generate in 24 hours (the LLM cost cap is shared by every account). */
 export const QUIZ_PER_DAY = 20;
 /** Documents used in one quiz: each new one needs one LLM call to find its topics. */
 const MAX_DOCS = 5;
+/** Photo/scan reads per student in 24 hours: each one is a vision call. */
+export const SCANS_PER_DAY = 10;
+const SCAN_MAX_FILES = 6;
+const SCAN_MAX_B64 = 14_000_000; // per file, base64 characters (a 10 MB scanned PDF; photos are shrunk by the browser first)
+const SCAN_MAX_TOTAL_B64 = 24_000_000;
 
 type Llm = { model: string; tokensIn: number; tokensOut: number; costUsd: number };
 type Doc = { id: number; name: string };
@@ -94,6 +99,58 @@ export class StudyService {
         text = true;
       } else parsed = parseBank(body.content, filename);
     }
+    return this.saveQuestions(uid, course, parsed.questions, parsed.errors, text);
+  }
+
+  /**
+   * Reads photos or a scanned PDF of a question bank and returns what it found, saving nothing: the student checks the
+   * questions on screen first (POST bank/save). The model only copies the text; answers it was not shown are never guessed.
+   * body: { course, files: [{ filename, contentB64 }] }
+   */
+  async scanBank(uid: string, body: { course?: unknown; files?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    const files = Array.isArray(body.files) ? body.files : [];
+    if (!files.length) throw new BadRequestException('Chưa chọn ảnh hoặc file quét.');
+    if (files.length > SCAN_MAX_FILES) throw new BadRequestException(`Mỗi lần quét tối đa ${SCAN_MAX_FILES} ảnh.`);
+    const sent = files.map((f: { filename?: unknown; contentB64?: unknown }) => {
+      if (typeof f?.filename !== 'string' || typeof f?.contentB64 !== 'string' || !f.contentB64) throw new BadRequestException('Có file không có nội dung.');
+      if (f.contentB64.length > SCAN_MAX_B64) throw new BadRequestException(`${f.filename.slice(0, 80)} quá lớn.`);
+      return { filename: f.filename.slice(0, 255), content_b64: f.contentB64 };
+    });
+    if (sent.reduce((n, f) => n + f.content_b64.length, 0) > SCAN_MAX_TOTAL_B64) throw new BadRequestException('Các file quá lớn so với một lần quét. Hãy quét ít ảnh hơn.');
+    const [used] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM llm_call_log WHERE user_id = $1 AND purpose = 'bank_ocr' AND created_at > now() - interval '24 hours'`, [uid]);
+    if (Number(used.n) >= SCANS_PER_DAY) throw new HttpException(`Bạn đã quét ${SCANS_PER_DAY} lần trong 24 giờ qua. Hãy lưu các câu đã quét hoặc quay lại sau.`, 429);
+    const got = await this.ai<{ lines: string[]; warnings: string[] }>(uid, 'bank_ocr', '/study/ocr', { files: sent });
+    const parsed = parseBankLines(got.lines);
+    if (parsed.questions.length > MAX_BANK_ROWS) throw new BadRequestException(`Đọc được hơn ${MAX_BANK_ROWS} câu; hãy quét từng phần nhỏ hơn.`);
+    const have = await this.db.query<{ stem: string }>(`SELECT stem FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired'`, [uid, course]);
+    const stems = new Set(have.map((h) => topicKey(h.stem)));
+    return {
+      questions: parsed.questions.map((q) => ({ ...q, duplicate: stems.has(topicKey(q.stem)) })),
+      errors: parsed.errors.map((e) => ({ row: 0, message: e.row > 0 && !/^Câu \d+/.test(e.message) ? `Câu ${e.row}: ${e.message}` : e.message })).slice(0, 50),
+      warnings: got.warnings,
+      scansLeft: SCANS_PER_DAY - Number(used.n) - 1,
+    };
+  }
+
+  /** Saves the questions the student confirmed after a scan. Every question is checked again: the browser is not trusted. */
+  async saveScanned(uid: string, body: { course?: unknown; questions?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    const list = Array.isArray(body.questions) ? body.questions : [];
+    if (!list.length) throw new BadRequestException('Chưa có câu nào để lưu.');
+    if (list.length > MAX_BANK_ROWS) throw new BadRequestException(`Mỗi lần lưu tối đa ${MAX_BANK_ROWS} câu.`);
+    const questions: (BankQuestion & { row: number })[] = [];
+    const errors: BankRowError[] = [];
+    list.forEach((raw, i) => {
+      const q = checkReviewed(raw);
+      if (typeof q === 'string') errors.push({ row: 0, message: `Câu ${i + 1}: ${q}` });
+      else questions.push({ ...q, row: i + 1 });
+    });
+    return this.saveQuestions(uid, course, questions, errors, true);
+  }
+
+  private async saveQuestions(uid: string, course: string, questions: (BankQuestion & { row: number })[], errors: BankRowError[], text: boolean) {
+    const parsed = { questions, errors };
     const err = (row: number, message: string) => (text ? { row: 0, message: `Câu ${row}: ${message}` } : { row, message });
     const known = await this.topics(uid, course);
     const topicOf = new Map(known.map((t) => [topicKey(t.name), t.id]));

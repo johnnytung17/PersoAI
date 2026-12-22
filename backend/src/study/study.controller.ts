@@ -31,6 +31,20 @@ export class StudyController {
     return this.study.uploadBank(uid, body ?? {});
   }
 
+  /** Photos or a scanned PDF of a question bank → the questions found, not saved yet. */
+  @Post('bank/scan')
+  @HttpCode(200)
+  scanBank(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.study.scanBank(uid, body ?? {});
+  }
+
+  /** Saves the questions the student checked after a scan. */
+  @Post('bank/save')
+  @HttpCode(200)
+  saveScanned(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.study.saveScanned(uid, body ?? {});
+  }
+
   @Delete('bank')
   deleteBank(@CurrentUser() uid: string, @Query('course') course?: string) {
     return this.study.deleteBank(uid, course);
