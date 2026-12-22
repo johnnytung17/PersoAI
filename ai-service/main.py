@@ -30,7 +30,7 @@ from rag.text import content_tokens
 from base_corpus import base_documents
 from rag.pages import PageStore
 from study import quiz as quiz_gen
-from study import doctext, ocr, smalltalk
+from study import doctext, evidence, ocr, smalltalk
 from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
@@ -496,3 +496,29 @@ async def study_quiz(req: QuizRequest) -> Dict:
         src = it["source"]
         src["page"] = find_page(src["quote"], src["pages"], _page_texts(req.owner, req.course, src["doc"]))
     return {"items": items, "dropped": dropped, "llm": usage.public()}
+
+
+class EvidenceRequest(BaseModel):
+    owner: str
+    course: str
+    course_name: str = Field("", max_length=120)
+    stem: str = Field(..., min_length=1, max_length=2000)
+    options: List[str] = Field(..., min_length=2, max_length=5)
+    key: int = Field(..., ge=0, le=4)
+
+
+@app.post("/study/evidence")
+async def study_evidence(req: EvidenceRequest) -> Dict:
+    """The passage of the student's course documents that proves (or contradicts) a question's answer. Only NestJS calls it."""
+    if req.key >= len(req.options):
+        raise HTTPException(422, {"code": "no_result", "message": "Đáp án không hợp lệ."})
+    provider = _quiz_llm()
+    rag = state["rag"]
+    # torch: main thread (see /qa). The answer is part of the query: many stems ("Đặc điểm của …:") say little on their own.
+    ranked = rag.retrieve(f"{req.stem} {req.options[req.key]}"[:500], req.owner, req.course).ranked
+    chunks = [rag.chunks[i] for i, _ in ranked if rag.chunks[i].kind != "own_work"]
+    out, usage = await _study_call(evidence.find, provider, req.course_name, req.stem, req.options, req.key, chunks)
+    src = out.get("source")
+    if src:  # PyMuPDF: main thread
+        src["page"] = find_page(src["quote"], src["pages"], _page_texts(req.owner, req.course, src["doc"]))
+    return {**out, "llm": usage.public()}
