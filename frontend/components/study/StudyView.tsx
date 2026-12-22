@@ -1,9 +1,9 @@
 "use client";
 
-import { FileText, RotateCcw, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import { ChevronDown, FileText, Info, RotateCcw, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LEVEL, type Insights, type SkillStat, type TopicLevel } from "@/components/insights/InsightsPanel";
+import { type Insights, type SkillStat, type TopicLevel } from "@/components/insights/InsightsPanel";
 import { CourseOverview, SkillList } from "@/components/today/CoachPanel";
 import { PracticePanel } from "@/components/today/PracticePanel";
 import { QuizRunner, QuizSummary, type QuizResult } from "@/components/today/QuizRunner";
@@ -39,6 +39,7 @@ export function StudyView() {
   const [error, setError] = useState<string | null>(null);
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [sqlOpen, setSqlOpen] = useState(false);
+  const [howOpen, setHowOpen] = useState(false);
   const [results, setResults] = useState<QuizResult[] | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -287,36 +288,97 @@ export function StudyView() {
       </section>
 
       <section aria-labelledby="topic-progress" className="card p-5 sm:p-6">
-        <h2 id="topic-progress" className="text-base font-semibold text-ink-900">
-          Điểm mạnh và phần cần ôn
-        </h2>
-        <p className="mt-1 text-sm text-ink-500">Tính từ câu trả lời của bạn trong 28 ngày ({data.insights.window.label}), không do AI đánh giá.</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="topic-progress" className="text-base font-semibold text-ink-900">
+              Điểm mạnh và phần cần ôn
+            </h2>
+            <p className="mt-1 text-sm text-ink-500">28 ngày gần đây ({data.insights.window.label}), tính từ câu trả lời của bạn, không do AI đánh giá.</p>
+          </div>
+          <button type="button" className="inline-flex items-center gap-1 text-sm text-indigo-600 hover:underline" aria-expanded={howOpen} onClick={() => setHowOpen((v) => !v)}>
+            <Info className="h-4 w-4" aria-hidden /> Cách tính
+          </button>
+        </div>
+        {howOpen && (
+          <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-ink-700">
+            Làm tốt: đúng từ 80%. Cần ôn thêm: dưới 50%, có câu sai 3 lần, hoặc từ 2 câu chờ làm lại khi chưa đạt 80%. Cần ít nhất 3 câu để đánh giá.
+          </p>
+        )}
         {topics.length === 0 ? (
           <p className="mt-4 text-sm text-ink-700">Chưa có chủ đề nào. Hãy tạo câu hỏi đầu tiên: các chủ đề trong tài liệu sẽ hiện ở đây.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-line">
-            {topics.map((t) => (
-              <TopicRow key={t.topic} t={t} busy={busy} disabled={busy !== null || outOfQuota} onPractice={(id) => void generate(`t${id}`, { topicIds: [id] })} />
-            ))}
-          </ul>
+          <TopicGroups topics={topics} busy={busy} disabled={busy !== null || outOfQuota} onPractice={(id) => void generate(`t${id}`, { topicIds: [id] })} />
         )}
-        <p className="mt-3 text-xs text-ink-500">Làm tốt: đúng từ 80%. Cần ôn thêm: dưới 50%, có câu sai 3 lần, hoặc từ 2 câu chờ làm lại khi chưa đạt 80%. Cần ít nhất 3 câu để đánh giá.</p>
         {data.documents.length > 0 && (
-          <div className="mt-6 border-t border-line pt-4">
-            <h3 className="text-sm font-semibold text-ink-900">Theo kỹ năng</h3>
+          <details className="group mt-2 border-t border-line">
+            <summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-semibold text-ink-900 [&::-webkit-details-marker]:hidden">
+              Theo kỹ năng
+              <ChevronDown className="ml-auto h-4 w-4 text-ink-500 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
             <SkillList
               skills={data.insights.skills ?? []}
               busy={busy}
               disabled={busy !== null || outOfQuota || !picked.length}
               onPractice={(skill) => void generate(skill, { documentIds: picked, skill })}
             />
-            <p className="mt-1 text-xs text-ink-500">Câu hỏi lấy từ các tài liệu đang chọn. Nhãn kỹ năng do AI gắn khi soạn câu hỏi; câu cũ chưa có nhãn nên không được tính.</p>
-          </div>
+            <p className="mt-1 pb-2 text-xs text-ink-500">Câu hỏi lấy từ các tài liệu đang chọn. Nhãn kỹ năng do AI gắn khi soạn câu hỏi; câu cũ chưa có nhãn nên không được tính.</p>
+          </details>
         )}
       </section>
     </div>
       <CourseOverview />
     </div>
+  );
+}
+
+const GROUPS: { level: TopicLevel; label: string; dot: string }[] = [
+  { level: "weak", label: "Cần ôn thêm", dot: "bg-rose-500" },
+  { level: "untested", label: "Chưa luyện", dot: "bg-indigo-600" },
+  { level: "insufficient", label: "Chưa đủ dữ liệu", dot: "bg-slate-400" },
+  { level: "ok", label: "Ổn", dot: "bg-slate-500" },
+  { level: "strong", label: "Làm tốt", dot: "bg-emerald-500" },
+];
+const GROUP_LIMIT = 5;
+
+function TopicGroups({ topics, busy, disabled, onPractice }: { topics: Topic[]; busy: string | null; disabled: boolean; onPractice: (id: number) => void }) {
+  const [all, setAll] = useState<Record<string, boolean>>({});
+  const groups = GROUPS.map((g) => ({ ...g, items: topics.filter((t) => t.level === g.level) })).filter((g) => g.items.length > 0);
+  const firstOpen = groups.find((g) => g.level === "weak" || g.level === "untested")?.level ?? groups[0]?.level;
+  return (
+    <>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {groups.map((g) => (
+          <span key={g.level} className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs text-ink-700">
+            {g.items.length} {g.label.toLowerCase()}
+          </span>
+        ))}
+      </div>
+      <div className="mt-2">
+        {groups.map((g) => {
+          const shown = all[g.level] ? g.items : g.items.slice(0, GROUP_LIMIT);
+          return (
+            <details key={g.level} open={g.level === firstOpen} className="group border-t border-line">
+              <summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-semibold text-ink-900 [&::-webkit-details-marker]:hidden">
+                <span className={`h-2 w-2 rounded-full ${g.dot}`} aria-hidden />
+                {g.label}
+                <span className="text-xs font-normal text-ink-500">{g.items.length} chủ đề</span>
+                <ChevronDown className="ml-auto h-4 w-4 text-ink-500 transition-transform group-open:rotate-180" aria-hidden />
+              </summary>
+              <ul className="pb-2 pl-4">
+                {shown.map((t) => (
+                  <TopicRow key={t.topic} t={t} busy={busy} disabled={disabled} onPractice={onPractice} />
+                ))}
+              </ul>
+              {g.items.length > GROUP_LIMIT && !all[g.level] && (
+                <button type="button" className="mb-3 ml-4 text-sm text-indigo-600 hover:underline" onClick={() => setAll((a) => ({ ...a, [g.level]: true }))}>
+                  Xem thêm {g.items.length - GROUP_LIMIT} chủ đề
+                </button>
+              )}
+            </details>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -328,11 +390,10 @@ function TopicRow({ t, busy, disabled, onPractice }: { t: Topic; busy: string | 
     t.retest.escalated > 0 && `${t.retest.escalated} câu sai 3 lần`,
   ].filter(Boolean);
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2">
       <div className="min-w-0 flex-1 basis-52">
         <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-900">
           {t.topic}
-          <span className={`pill ${LEVEL[t.level].cls}`}>{LEVEL[t.level].label}</span>
           {t.trend === "up" && (
             <span className="inline-flex items-center gap-1 text-xs text-emerald-700">
               <TrendingUp className="h-3.5 w-3.5" aria-hidden />
