@@ -4,15 +4,25 @@ import { BadGatewayException, BadRequestException, HttpException, Injectable, Lo
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
 import { InsightsService, SKILLS } from '../insights/insights.service';
-import { QuizItemOut, QuizService } from '../quiz/quiz.service';
-import { BankParse, MAX_BANK_CHARS, MAX_PROVIDED_PER_COURSE, parseBank, parseBankLines } from './question-bank';
+import { QuizItemOut, QuizService, QuizSource } from '../quiz/quiz.service';
+import type { QueryResultRow } from 'pg';
+import { BankParse, BankQuestion, BankRowError, MAX_BANK_CHARS, MAX_BANK_ROWS, MAX_PROVIDED_PER_COURSE, checkReviewed, parseBank, parseBankLines, chapterFromLabel } from './question-bank';
 
 /** Quizzes a student may generate in 24 hours (the LLM cost cap is shared by every account). */
 export const QUIZ_PER_DAY = 20;
+/** Passages looked up for answered questions in 24 hours: one small LLM call each. */
+export const EVIDENCE_PER_DAY = 200;
 /** Documents used in one quiz: each new one needs one LLM call to find its topics. */
 const MAX_DOCS = 5;
+/** Photo/scan reads per student in 24 hours: each one is a vision call. */
+export const SCANS_PER_DAY = 10;
+const SCAN_MAX_FILES = 6;
+const SCAN_MAX_B64 = 14_000_000; // per file, base64 characters (a 10 MB scanned PDF; photos are shrunk by the browser first)
+const SCAN_MAX_TOTAL_B64 = 24_000_000;
 
 type Llm = { model: string; tokensIn: number; tokensOut: number; costUsd: number };
+const PRACTICE_MAX = 200; // one round: the most answers a session accepts
+type ChapterPlan = { mode: 'number' | 'name' | 'none'; name: string | null };
 type Doc = { id: number; name: string };
 type Generated = {
   topic: string;
@@ -25,6 +35,8 @@ type Generated = {
   whyWrong: string[];
   source: { doc: string; pages: string; page: number | null; quote: string };
 };
+
+export type EvidenceOut = { verdict: 'supports' | 'contradicts' | 'none' | 'no_documents'; explanation: string; source: QuizSource | null };
 
 const topicKey = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -66,6 +78,7 @@ export class StudyService {
       quota: { used, max: QUIZ_PER_DAY },
       maxDocuments: MAX_DOCS,
       provided: await this.providedCount(uid, course),
+      chapters: await this.bankChapters(uid, course),
     };
   }
 
@@ -75,7 +88,7 @@ export class StudyService {
    * Saves the questions of an uploaded CSV/JSON file as the student's own (origin 'provided', never shown to others).
    * Valid rows are saved even when other rows are wrong; the wrong ones come back with their row number.
    */
-  async uploadBank(uid: string, body: { course?: unknown; filename?: unknown; content?: unknown; contentB64?: unknown }) {
+  async uploadBank(uid: string, body: { course?: unknown; filename?: unknown; content?: unknown; contentB64?: unknown; chapterMode?: unknown; chapterName?: unknown }) {
     const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
     const filename = typeof body.filename === 'string' ? body.filename : '';
     let parsed: BankParse;
@@ -94,9 +107,59 @@ export class StudyService {
         text = true;
       } else parsed = parseBank(body.content, filename);
     }
-    const err = (row: number, message: string) => (text ? { row: 0, message: `Câu ${row}: ${message}` } : { row, message });
-    const known = await this.topics(uid, course);
-    const topicOf = new Map(known.map((t) => [topicKey(t.name), t.id]));
+    return this.saveQuestions(uid, course, parsed.questions, parsed.errors, text, this.chapterPlan(body));
+  }
+
+  /**
+   * Reads photos or a scanned PDF of a question bank and returns what it found, saving nothing: the student checks the
+   * questions on screen first (POST bank/save). The model only copies the text; answers it was not shown are never guessed.
+   * body: { course, files: [{ filename, contentB64 }] }
+   */
+  async scanBank(uid: string, body: { course?: unknown; files?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    const files = Array.isArray(body.files) ? body.files : [];
+    if (!files.length) throw new BadRequestException('Chưa chọn ảnh hoặc file quét.');
+    if (files.length > SCAN_MAX_FILES) throw new BadRequestException(`Mỗi lần quét tối đa ${SCAN_MAX_FILES} ảnh.`);
+    const sent = files.map((f: { filename?: unknown; contentB64?: unknown }) => {
+      if (typeof f?.filename !== 'string' || typeof f?.contentB64 !== 'string' || !f.contentB64) throw new BadRequestException('Có file không có nội dung.');
+      if (f.contentB64.length > SCAN_MAX_B64) throw new BadRequestException(`${f.filename.slice(0, 80)} quá lớn.`);
+      return { filename: f.filename.slice(0, 255), content_b64: f.contentB64 };
+    });
+    if (sent.reduce((n, f) => n + f.content_b64.length, 0) > SCAN_MAX_TOTAL_B64) throw new BadRequestException('Các file quá lớn so với một lần quét. Hãy quét ít ảnh hơn.');
+    const [used] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM llm_call_log WHERE user_id = $1 AND purpose = 'bank_ocr' AND created_at > now() - interval '24 hours'`, [uid]);
+    if (Number(used.n) >= SCANS_PER_DAY) throw new HttpException(`Bạn đã quét ${SCANS_PER_DAY} lần trong 24 giờ qua. Hãy lưu các câu đã quét hoặc quay lại sau.`, 429);
+    const got = await this.ai<{ lines: string[]; warnings: string[] }>(uid, 'bank_ocr', '/study/ocr', { files: sent });
+    const parsed = parseBankLines(got.lines);
+    if (parsed.questions.length > MAX_BANK_ROWS) throw new BadRequestException(`Đọc được hơn ${MAX_BANK_ROWS} câu; hãy quét từng phần nhỏ hơn.`);
+    const have = await this.db.query<{ stem: string }>(`SELECT stem FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired'`, [uid, course]);
+    const stems = new Set(have.map((h) => topicKey(h.stem)));
+    return {
+      questions: parsed.questions.map((q) => ({ ...q, duplicate: stems.has(topicKey(q.stem)) })),
+      errors: parsed.errors.map((e) => ({ row: 0, message: e.row > 0 && !/^Câu \d+/.test(e.message) ? `Câu ${e.row}: ${e.message}` : e.message })).slice(0, 50),
+      warnings: got.warnings,
+      scansLeft: SCANS_PER_DAY - Number(used.n) - 1,
+    };
+  }
+
+  /** Saves the questions the student confirmed after a scan. Every question is checked again: the browser is not trusted. */
+  async saveScanned(uid: string, body: { course?: unknown; questions?: unknown; chapterMode?: unknown; chapterName?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    const list = Array.isArray(body.questions) ? body.questions : [];
+    if (!list.length) throw new BadRequestException('Chưa có câu nào để lưu.');
+    if (list.length > MAX_BANK_ROWS) throw new BadRequestException(`Mỗi lần lưu tối đa ${MAX_BANK_ROWS} câu.`);
+    const questions: (BankQuestion & { row: number; label?: string })[] = [];
+    const errors: BankRowError[] = [];
+    list.forEach((raw, i) => {
+      const q = checkReviewed(raw);
+      if (typeof q === 'string') errors.push({ row: 0, message: `Câu ${i + 1}: ${q}` });
+      else questions.push({ ...q, row: i + 1, label: typeof (raw as { label?: unknown })?.label === 'string' ? (raw as { label: string }).label.slice(0, 12) : undefined });
+    });
+    return this.saveQuestions(uid, course, questions, errors, true, this.chapterPlan(body));
+  }
+
+  private async saveQuestions(uid: string, course: string, questions: (BankQuestion & { row: number; label?: string })[], errors: BankRowError[], text: boolean, plan: ChapterPlan = { mode: 'none', name: null }) {
+    const parsed = { questions, errors };
+    const err = (row: number | string, message: string) => (text ? { row: 0, message: `Câu ${row}: ${message}` } : { row: Number(row), message });
     const added = await this.db.tx(async (q) => {
       await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`bank:${uid}`]);
       const have = await q<{ stem: string }>(`SELECT stem FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired'`, [uid, course]);
@@ -105,17 +168,19 @@ export class StudyService {
       let n = 0;
       for (const it of parsed.questions) {
         if (stems.has(topicKey(it.stem))) {
-          parsed.errors.push(err(it.row, 'Câu này đã có trong bộ câu hỏi của bạn.'));
+          parsed.errors.push(err(it.label ?? it.row, 'Câu này đã có trong bộ câu hỏi của bạn.'));
           continue;
         }
         if (room <= 0) {
-          parsed.errors.push(err(it.row, `Mỗi môn lưu tối đa ${MAX_PROVIDED_PER_COURSE} câu của bạn.`));
+          parsed.errors.push(err(it.label ?? it.row, `Mỗi môn lưu tối đa ${MAX_PROVIDED_PER_COURSE} câu của bạn.`));
           continue;
         }
+        // A topic named in the file wins; otherwise the student's choice: the chapter from the number ("2.5" → Chương 2), one name for all, or none.
+        const chapter = it.topic ?? (plan.mode === 'number' ? chapterFromLabel(it.label) : plan.mode === 'name' ? plan.name : null);
         await q(
           `INSERT INTO quiz_item (user_id, course_id, topic_id, origin, stem, options, key, hint, why_correct, why_wrong, status)
            VALUES ($1, $2, $3, 'provided', $4, $5, $6, $7, $8, $9, 'active')`,
-          [uid, course, it.topic ? topicOf.get(topicKey(it.topic)) ?? null : null, it.stem, JSON.stringify(it.options), it.key, it.hint, it.whyCorrect, it.whyWrong ? JSON.stringify(it.whyWrong) : null],
+          [uid, course, chapter ? await this.topicId(q, uid, course, chapter) : null, it.stem, JSON.stringify(it.options), it.key, it.hint, it.whyCorrect, it.whyWrong ? JSON.stringify(it.whyWrong) : null],
         );
         stems.add(topicKey(it.stem));
         room--;
@@ -127,11 +192,115 @@ export class StudyService {
     return { added, rejected: parsed.errors.length, errors: parsed.errors.slice(0, 50), total: await this.providedCount(uid, course) };
   }
 
+  /** How the student wants new questions grouped: chapterMode 'number' | 'name' (+ chapterName) | 'none'. */
+  private chapterPlan(body: { chapterMode?: unknown; chapterName?: unknown }): ChapterPlan {
+    const mode = body.chapterMode === undefined || body.chapterMode === null ? 'none' : body.chapterMode;
+    if (mode !== 'number' && mode !== 'name' && mode !== 'none') throw new BadRequestException('Cách phân chương không hợp lệ.');
+    if (mode !== 'name') return { mode, name: null };
+    const name = this.chapterName(body.chapterName);
+    if (!name) throw new BadRequestException('Hãy nhập tên chương.');
+    return { mode, name };
+  }
+
+  private chapterName(v: unknown): string | null {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== 'string') throw new BadRequestException('Tên chương không hợp lệ.');
+    const name = v.replace(/\s+/g, ' ').trim();
+    if (name.length > 60) throw new BadRequestException('Tên chương tối đa 60 ký tự.');
+    return name || null;
+  }
+
+  /** The student's topic of that name for the course (a chapter is a topic of their own), created if missing. */
+  private async topicId(q: <R extends QueryResultRow>(sql: string, params?: unknown[]) => Promise<R[]>, uid: string, course: string, name: string): Promise<number> {
+    const rows = await q<{ id: number; name: string }>('SELECT id, name FROM topic WHERE course_id = $1 AND (owner_id IS NULL OR owner_id = $2) ORDER BY (owner_id IS NULL), id', [course, uid]);
+    const found = rows.find((t) => topicKey(t.name) === topicKey(name));
+    if (found) return found.id;
+    const [row] = await q<{ id: number }>(`INSERT INTO topic (course_id, owner_id, name, source) VALUES ($1, $2, $3, 'confirmed') RETURNING id`, [course, uid, name]);
+    return row.id;
+  }
+
+  /** Chapters of the uploaded bank with their question counts (name null = no chapter). */
+  private async bankChapters(uid: string, course: string): Promise<{ name: string | null; n: number }[]> {
+    const rows = await this.db.query<{ name: string | null; n: string }>(
+      `SELECT t.name, COUNT(*) AS n FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
+        WHERE q.user_id = $1 AND q.course_id = $2 AND q.origin = 'provided' AND q.status <> 'retired' GROUP BY t.name ORDER BY (t.name IS NULL), t.name`,
+      [uid, course],
+    );
+    const num = (n: string | null) => Number(/\d+/.exec(n ?? '')?.[0] ?? Infinity);
+    return rows.map((r) => ({ name: r.name, n: Number(r.n) })).sort((a, b) => (a.name === null ? 1 : b.name === null ? -1 : num(a.name) - num(b.name) || a.name.localeCompare(b.name, 'vi')));
+  }
+
+  /** Puts every question that has no chapter into one chapter (for questions uploaded before chapters existed). */
+  async setChapterForUnassigned(uid: string, body: { course?: unknown; chapterName?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    const name = this.chapterName(body.chapterName);
+    if (!name) throw new BadRequestException('Hãy nhập tên chương.');
+    const changed = await this.db.tx(async (q) => {
+      const id = await this.topicId(q, uid, course, name);
+      const r = await q(`UPDATE quiz_item SET topic_id = $3 WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired' AND topic_id IS NULL RETURNING id`, [uid, course, id]);
+      return r.length;
+    });
+    return { changed, chapters: await this.bankChapters(uid, course) };
+  }
+
   /** Removes every question the student uploaded for a course (their answers to them go with them). */
   async deleteBank(uid: string, courseId?: string) {
     const course = await this.data.resolveCourse(uid, courseId);
     const gone = await this.db.query(`DELETE FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' RETURNING id`, [uid, course]);
     return { deleted: gone.length, total: 0 };
+  }
+
+  /** The student's own questions of a course, with how they did on each. The key is included: these are the student's own uploads. */
+  async listBank(uid: string, courseId?: string) {
+    const course = await this.data.resolveCourse(uid, courseId);
+    const rows = await this.db.query<{ id: number; stem: string; options: string[]; key: number; topic: string | null; attempts: string; correct: string; last_ok: boolean | null }>(
+      `SELECT q.id, q.stem, q.options, q.key, t.name AS topic, COUNT(a.id) AS attempts, COUNT(a.id) FILTER (WHERE a.correct) AS correct,
+              (ARRAY_AGG(a.correct ORDER BY a.created_at DESC))[1] AS last_ok
+         FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id LEFT JOIN quiz_attempt a ON a.item_id = q.id
+        WHERE q.user_id = $1 AND q.course_id = $2 AND q.origin = 'provided' AND q.status <> 'retired'
+        GROUP BY q.id, t.name ORDER BY q.id LIMIT ${MAX_PROVIDED_PER_COURSE}`,
+      [uid, course],
+    );
+    return { chapters: await this.bankChapters(uid, course), items: rows.map((r) => ({ id: r.id, stem: r.stem, options: r.options, key: r.key, topic: r.topic, attempts: Number(r.attempts), correct: Number(r.correct), lastCorrect: r.last_ok })) };
+  }
+
+  /** Practice round from the uploaded bank (any number of questions, or all of them). Like new AI questions, it waits until today's reviews are done. */
+  async practiceBank(uid: string, body: { course?: unknown; count?: unknown; chapter?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    // A number of questions (1–200), or 'all' for every question of the selection.
+    const count = body.count === undefined ? 5 : body.count === 'all' ? PRACTICE_MAX : Number(body.count);
+    if (!Number.isInteger(count) || count < 1 || count > PRACTICE_MAX) throw new BadRequestException(`Số câu phải từ 1 đến ${PRACTICE_MAX}.`);
+    if ((await this.providedCount(uid, course)) === 0) throw new BadRequestException('Bộ câu hỏi của bạn đang trống. Hãy tải file lên trước.');
+    await this.quiz.assertReviewsDone(uid, course);
+    // One chapter (its name), questions without a chapter ('' ), or all of them (absent).
+    const chapter = body.chapter === undefined || body.chapter === null ? undefined : typeof body.chapter === 'string' ? body.chapter.trim() : (() => { throw new BadRequestException('Chương không hợp lệ.'); })();
+    const items = await this.quiz.practiceBank(uid, course, count, chapter);
+    if (!items.length) throw new BadRequestException('Chương này chưa có câu nào.');
+    return { items, requested: body.count === 'all' ? items.length : count };
+  }
+
+  /** Edit one uploaded question (text, options, correct option). Checked like an upload; it may not duplicate another of the student's questions. */
+  async updateBankItem(uid: string, id: number, body: { stem?: unknown; options?: unknown; key?: unknown; chapter?: unknown }) {
+    const [row] = await this.db.query<{ course_id: string; hint: string | null; why_correct: string | null }>(`SELECT course_id, hint, why_correct FROM quiz_item WHERE id = $1 AND user_id = $2 AND origin = 'provided' AND status <> 'retired'`, [id, uid]);
+    if (!row) throw new NotFoundException('Không tìm thấy câu hỏi.');
+    const q = checkReviewed({ stem: body.stem, options: body.options, key: body.key });
+    if (typeof q === 'string') throw new BadRequestException(q);
+    const others = await this.db.query<{ stem: string }>(`SELECT stem FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired' AND id <> $3`, [uid, row.course_id, id]);
+    if (others.some((o) => topicKey(o.stem) === topicKey(q.stem))) throw new BadRequestException('Câu này đã có trong bộ câu hỏi của bạn.');
+    // The old explanations belong to the old wording and options, so they are dropped.
+    // chapter: absent = unchanged, '' or null = none, text = that chapter.
+    const chapter = body.chapter === undefined ? undefined : this.chapterName(body.chapter);
+    await this.db.tx(async (t) => {
+      const topic = chapter === undefined ? undefined : chapter ? await this.topicId(t, uid, row.course_id, chapter) : null;
+      await t(`UPDATE quiz_item SET stem = $3, options = $4, key = $5, why_correct = NULL, why_wrong = NULL, source = NULL${topic === undefined ? '' : ', topic_id = $6'} WHERE id = $1 AND user_id = $2`, [id, uid, q.stem, JSON.stringify(q.options), q.key, ...(topic === undefined ? [] : [topic])]);
+    });
+    return { id, stem: q.stem, options: q.options, key: q.key };
+  }
+
+  async deleteBankItem(uid: string, id: number) {
+    const gone = await this.db.query<{ course_id: string }>(`DELETE FROM quiz_item WHERE id = $1 AND user_id = $2 AND origin = 'provided' RETURNING course_id`, [id, uid]);
+    if (!gone.length) throw new NotFoundException('Không tìm thấy câu hỏi.');
+    return { deleted: 1, total: await this.providedCount(uid, gone[0].course_id) };
   }
 
   private async providedCount(uid: string, course: string): Promise<number> {
@@ -153,6 +322,50 @@ export class StudyService {
       [uid],
     );
     return Number(r.n);
+  }
+
+  /* ---------------- Evidence for one answered question ---------------- */
+
+  /**
+   * The passage of the student's documents behind the answer of a question that has no source (uploaded or reviewed).
+   * Only for a question already answered today, because the passage gives the key away. A supporting passage is kept on
+   * the student's own question; "none" and "contradicts" are not kept, so a later upload can still change the result.
+   */
+  async evidence(uid: string, rawId: unknown): Promise<EvidenceOut> {
+    const id = Number(rawId);
+    if (!Number.isInteger(id)) throw new BadRequestException('Thiếu câu hỏi.');
+    const [item] = await this.db.query<{ user_id: string | null; course_id: string; stem: string; options: string[]; key: number; why_correct: string | null; source: QuizSource | null }>(
+      `SELECT q.user_id, q.course_id, q.stem, q.options, q.key, q.why_correct, q.source FROM quiz_item q
+        WHERE q.id = $1 AND (q.user_id IS NULL OR q.user_id = $2)
+          AND EXISTS (SELECT 1 FROM quiz_check c WHERE c.item_id = q.id AND c.user_id = $2 AND c.day = $3::date)`,
+      [id, uid, today()],
+    );
+    if (!item) throw new NotFoundException('Không tìm thấy câu hỏi đã trả lời.');
+    if (item.source) return { verdict: 'supports', explanation: item.why_correct ?? '', source: item.source };
+    const docs = await this.docs(uid, item.course_id);
+    if (!docs.length) return { verdict: 'no_documents', explanation: '', source: null };
+    const [used] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM llm_call_log WHERE user_id = $1 AND purpose = 'quiz_evidence' AND created_at > now() - interval '24 hours'`, [uid]);
+    if (Number(used.n) >= EVIDENCE_PER_DAY) throw new HttpException(`Bạn đã tìm dẫn chứng ${EVIDENCE_PER_DAY} lần trong 24 giờ qua. Hãy quay lại sau.`, 429);
+
+    const out = await this.ai<{ verdict: 'supports' | 'contradicts' | 'none'; explanation?: string; source?: Generated['source'] }>(uid, 'quiz_evidence', '/study/evidence', {
+      owner: uid,
+      course: item.course_id,
+      course_name: await this.courseName(item.course_id),
+      stem: item.stem,
+      options: item.options,
+      key: item.key,
+    });
+    if (out.verdict === 'none' || !out.source) return { verdict: 'none', explanation: '', source: null };
+    const { doc, pages, page, quote } = out.source;
+    const source: QuizSource = { documentId: docs.find((d) => d.name === doc)?.id ?? null, doc, pages, page, quote };
+    if (out.verdict === 'supports' && item.user_id === uid) {
+      // Not saved when the question was edited while the passage was being looked for.
+      await this.db.query(
+        `UPDATE quiz_item SET source = $3, why_correct = COALESCE(why_correct, $4) WHERE id = $1 AND user_id = $2 AND stem = $5 AND key = $6`,
+        [id, uid, JSON.stringify(source), out.explanation || null, item.stem, item.key],
+      );
+    }
+    return { verdict: out.verdict, explanation: out.explanation ?? '', source };
   }
 
   /* ---------------- Generate ---------------- */

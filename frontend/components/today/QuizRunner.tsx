@@ -9,6 +9,10 @@ import type { QuizItem } from "@/lib/mock";
 export type QuizResult = { id: string; topic: string; correct: boolean; flagged: boolean; choice: number; hintUsed: boolean };
 type Feedback = { choice: number; correct: boolean; key: number; whyCorrect: string; whyWrong: string | null; locked?: boolean; source?: SourceRef | null };
 
+type Evidence = { id: string; loading: boolean; verdict?: "supports" | "contradicts" | "none" | "no_documents"; explanation?: string; source?: SourceRef | null; error?: string };
+
+const where = (s: SourceRef & { pages?: string }) => [s.doc, s.page ? `trang ${s.page}` : s.pages?.replace(/^tr\./, "trang ")].filter(Boolean).join(" · ");
+
 /** Sample items carry their key and are graded here; real items are graded by the server, which locks the first answer. */
 async function grade(item: QuizItem, choice: number): Promise<{ data: Feedback | null; error: string | null }> {
   if (item.key !== undefined) {
@@ -39,6 +43,7 @@ export function QuizRunner({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<SourceRef | null>(null);
+  const [evidence, setEvidence] = useState<Evidence | null>(null);
   const item = items[index];
   const correct = feedback?.correct ?? false;
 
@@ -54,6 +59,15 @@ export function QuizRunner({
     setFeedback(data);
     setAnswered(true);
     setResults((r) => [...r, { id: item.id, topic: item.topic, correct: data.correct, flagged: false, choice: data.choice, hintUsed: hint }]);
+    if (!data.source && item.key === undefined) void findEvidence(item.id);
+  }
+
+  /** Questions without a source (uploaded, reviewed): look the answer up in the course documents, without holding up the student. */
+  async function findEvidence(id: string) {
+    setEvidence({ id, loading: true });
+    const { data, error: err } = await apiOrError<Omit<Evidence, "id" | "loading">>("/study/evidence", { method: "POST", body: { itemId: Number(id) } });
+    // A late reply for an earlier question is dropped.
+    setEvidence((e) => (e?.id === id ? { id, loading: false, ...(data ?? { error: err ?? "Chưa tìm được dẫn chứng lúc này." }) } : e));
   }
 
   function next() {
@@ -66,6 +80,7 @@ export function QuizRunner({
     setChoice(null);
     setAnswered(false);
     setFeedback(null);
+    setEvidence(null);
     setHint(false);
     setFlagged(false);
   }
@@ -84,7 +99,7 @@ export function QuizRunner({
       </div>
 
       <fieldset className="mt-5" disabled={answered}>
-        <legend className="text-lg font-semibold text-ink-900">{item.stem}</legend>
+        <legend className="whitespace-pre-line text-lg font-semibold text-ink-900">{item.stem}</legend>
         <div className="mt-4 space-y-2">
           {item.options.map((o, i) => {
             const isKey = answered && i === feedback?.key;
@@ -122,10 +137,12 @@ export function QuizRunner({
       {answered && (
         <div className={`mt-4 rounded-lg border-l-4 px-4 py-3 text-sm ${correct ? "border-emerald-600 bg-emerald-50" : "border-rose-600 bg-rose-50"}`} role="status">
           <p className="font-semibold text-ink-900">{correct ? "Đúng" : "Chưa đúng"}</p>
-          <p className="mt-1 text-ink-700">
-            <span className="font-semibold">Vì sao đúng: </span>
-            {feedback?.whyCorrect}
-          </p>
+          {feedback?.whyCorrect && (
+            <p className="mt-1 text-ink-700">
+              <span className="font-semibold">Vì sao đúng: </span>
+              {feedback.whyCorrect}
+            </p>
+          )}
           {!correct && feedback?.whyWrong && (
             <p className="mt-1 text-ink-700">
               <span className="font-semibold">Vì sao lựa chọn của bạn sai: </span>
@@ -134,18 +151,35 @@ export function QuizRunner({
           )}
           {feedback?.locked && <p className="mt-1 text-xs text-ink-500">Câu này đã được trả lời trước đó hôm nay; hệ thống giữ câu trả lời đầu tiên.</p>}
           {feedback?.source ? (
+            <Citation source={feedback.source} onOpen={setSource} />
+          ) : evidence?.id === item.id ? (
             <div className="mt-2 border-t border-line pt-2">
-              <p className="text-xs text-ink-500">Trích từ tài liệu</p>
-              <p className="mt-0.5 italic text-ink-700">“{feedback.source.quote}”</p>
-              <button type="button" className="focus-ring mt-1 rounded text-left text-xs font-semibold text-indigo-700 hover:underline" onClick={() => setSource(feedback.source!)}>
-                Xem {item.source}
-              </button>
+              {evidence.loading ? (
+                <p className="text-xs text-ink-500">Đang tìm dẫn chứng trong tài liệu môn…</p>
+              ) : evidence.source ? (
+                <>
+                  {evidence.verdict === "contradicts" && (
+                    <p className="rounded bg-amber-50 px-2 py-1 font-semibold text-amber-800">Tài liệu có vẻ không khớp với đáp án của câu hỏi. Bạn nên kiểm tra lại đáp án.</p>
+                  )}
+                  {evidence.explanation && (
+                    <p className="mt-1 text-ink-700">
+                      <span className="font-semibold">AI giải thích theo đoạn trích: </span>
+                      {evidence.explanation}
+                    </p>
+                  )}
+                  <Citation source={evidence.source} onOpen={setSource} />
+                </>
+              ) : (
+                <p className="text-xs text-ink-500">
+                  {evidence.error ?? (evidence.verdict === "no_documents" ? "Môn này chưa có tài liệu để trích dẫn. Hãy tải tài liệu môn lên." : "Chưa tìm được đoạn nào trong tài liệu môn chứng minh đáp án này.")}
+                </p>
+              )}
             </div>
-          ) : (
+          ) : item.key !== undefined ? (
             <p className="mt-2 text-xs text-ink-500">
               Đọc lại: <span className="font-semibold text-indigo-700">{item.source}</span>
             </p>
-          )}
+          ) : null}
         </div>
       )}
 
@@ -181,6 +215,19 @@ export function QuizRunner({
         )}
       </div>
       <SourceModal source={source} onClose={() => setSource(null)} />
+    </div>
+  );
+}
+
+/** The quoted passage with its document and page; the button opens the page itself. */
+function Citation({ source, onOpen }: { source: SourceRef; onOpen: (s: SourceRef) => void }) {
+  return (
+    <div className="mt-2 border-t border-line pt-2">
+      <p className="text-xs text-ink-500">Trích từ tài liệu</p>
+      <p className="mt-0.5 italic text-ink-700">“{source.quote}”</p>
+      <button type="button" className="focus-ring mt-1 rounded text-left text-xs font-semibold text-indigo-700 hover:underline" onClick={() => onOpen(source)}>
+        Xem {where(source)}
+      </button>
     </div>
   );
 }

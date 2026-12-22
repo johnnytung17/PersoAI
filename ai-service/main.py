@@ -30,7 +30,7 @@ from rag.text import content_tokens
 from base_corpus import base_documents
 from rag.pages import PageStore
 from study import quiz as quiz_gen
-from study import doctext, smalltalk
+from study import doctext, ocr, smalltalk
 from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
@@ -375,6 +375,76 @@ async def study_text(req: DocTextRequest) -> Dict:
     except (UnsupportedFormat, IngestError) as e:  # NoTextError is an IngestError
         raise HTTPException(422, {"code": "no_result", "message": str(e)})
     return {"lines": lines, "warnings": warnings}
+
+
+class OcrFile(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=255)
+    content_b64: str = Field(..., max_length=MAX_FILE_BYTES * 4 // 3 + 16)
+
+
+class OcrRequest(BaseModel):
+    files: List[OcrFile] = Field(..., min_length=1, max_length=ocr.MAX_IMAGES)
+
+
+@app.post("/study/ocr")
+async def study_ocr(req: OcrRequest) -> Dict:
+    """Photos (JPG/PNG/WebP) or a scanned PDF of a question bank → lines for the parser in NestJS. Only pages without text go to the model."""
+    llm = state.get("llm")
+    if not llm:
+        raise HTTPException(503, {"code": "llm_disabled", "message": "Chưa cấu hình ANTHROPIC_API_KEY."})
+    try:
+        lines, warnings, usage = await asyncio.to_thread(_ocr_files, llm["quiz"], req.files)
+    except (UnsupportedFormat, IngestError) as e:
+        raise HTTPException(422, {"code": "no_result", "message": str(e)})
+    except BudgetExceeded:
+        raise HTTPException(429, {"code": "budget_exceeded", "message": "Tạm hết hạn mức LLM."})
+    except LLMRefusal:
+        raise HTTPException(422, {"code": "model_refusal", "message": "Mô hình từ chối đọc ảnh này."})
+    except Exception as e:
+        logging.getLogger("main").warning("ocr: %s: %s", type(e).__name__, e)
+        raise HTTPException(502, {"code": "llm_error", "message": f"Lỗi gọi LLM: {type(e).__name__}"})
+    return {"lines": lines, "warnings": warnings, "llm": usage.public()}
+
+
+def _ocr_files(provider, files: List[OcrFile]):
+    """Typed pages keep their own text; photos and scanned pages are copied by the model. Order of the files is kept."""
+    parts: List[Any] = []  # ("lines", [...]) or ("image", (media_type, b64))
+    warnings: List[str] = []
+    for f in files:
+        try:
+            data = base64.b64decode(f.content_b64, validate=True)
+        except (binascii.Error, ValueError):
+            raise IngestError(f"{f.filename}: nội dung file không hợp lệ")
+        if len(data) > MAX_FILE_BYTES:
+            raise IngestError(f"{f.filename}: file lớn hơn {MAX_FILE_BYTES // (1024 * 1024)} MB")
+        try:
+            if data[:5] == b"%PDF-":
+                texts, scans = ocr.pdf_parts(data)
+                pages = sorted([(n, "lines", ls) for n, ls in texts] + [(n, "image", im) for n, im in scans], key=lambda x: x[0])
+                parts += [(kind, v) for _, kind, v in pages]
+                if scans:
+                    warnings.append(f"{f.filename}: {len(scans)} trang quét được đọc bằng AI")
+            else:
+                parts.append(("image", ocr.image_of(data)))
+        except IngestError as e:
+            raise IngestError(f"{f.filename}: {e}")
+    images = [v for kind, v in parts if kind == "image"]
+    if len(images) > ocr.MAX_IMAGES:
+        raise IngestError(f"tối đa {ocr.MAX_IMAGES} ảnh hoặc trang quét mỗi lần")
+    copied, usage = ocr.transcribe(provider, images)
+    lines: List[str] = []
+    if images and any(k == "lines" for k, _ in parts):
+        # typed pages and copied pages are joined in order: the copy is one block placed where the first image was
+        placed = False
+        for kind, v in parts:
+            if kind == "lines":
+                lines += [t for t in (doctext._tidy(x) for x in v) if t]
+            elif not placed:
+                lines += copied
+                placed = True
+    else:
+        lines = copied if images else [t for kind, v in parts for t in (doctext._tidy(x) for x in v) if t]
+    return lines, warnings, usage
 
 
 def _readable_chunks(owner: str, course: str) -> List[Any]:

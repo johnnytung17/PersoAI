@@ -45,7 +45,7 @@ const VN = `AT TIME ZONE 'Asia/Ho_Chi_Minh'`;
 function out(r: ItemRow): QuizItemOut {
   return {
     id: String(r.id),
-    topic: r.topic ?? 'Khái niệm',
+    topic: r.topic ?? (r.origin === 'provided' ? 'Chưa phân chương' : 'Khái niệm'),
     stem: r.stem,
     options: r.options,
     hint: r.hint ?? '',
@@ -182,6 +182,26 @@ export class QuizService {
   }
 
   /** New questions wait until today's reviews are done (at most 10 a day, so the student is never stuck on a long list). */
+  /**
+   * Practice from the student's own uploaded bank: questions never answered first, then the ones last answered wrong,
+   * then the longest not seen; ties are broken at random so two rounds differ.
+   */
+  async practiceBank(userId: string, courseId: string, count: number, chapter?: string): Promise<QuizItemOut[]> {
+    const rows = await this.db.query<ItemRow>(
+      `${ITEM_SELECT}
+         FROM quiz_item q
+         LEFT JOIN topic t ON t.id = q.topic_id
+         LEFT JOIN quiz_attempt a ON a.item_id = q.id
+        WHERE q.user_id = $1 AND q.course_id = $2 AND q.origin = 'provided' AND q.status = 'active'
+          ${chapter === undefined ? '' : chapter === '' ? 'AND q.topic_id IS NULL' : 'AND t.name = $3'}
+        GROUP BY q.id, t.name
+        ORDER BY (COUNT(a.id) = 0) DESC, ((ARRAY_AGG(a.correct ORDER BY a.created_at DESC))[1] IS FALSE) DESC, MAX(a.created_at) ASC NULLS FIRST, random()
+        LIMIT ${Math.max(1, Math.min(200, Math.floor(count)))}`,
+      chapter ? [userId, courseId, chapter] : [userId, courseId],
+    );
+    return rows.map(out);
+  }
+
   async assertReviewsDone(userId: string, courseId: string): Promise<void> {
     const due = await this.redoItems(userId, courseId);
     if (!due.length) return;
@@ -225,12 +245,13 @@ export class QuizService {
   async check(userId: string, body: { itemId?: unknown; choice?: unknown }): Promise<QuizCheckOut> {
     const itemId = Number(body.itemId);
     const choice = Number(body.choice);
-    if (!Number.isInteger(itemId) || !Number.isInteger(choice) || choice < 0 || choice > 3) throw new BadRequestException('Câu trả lời không hợp lệ.');
-    const [item] = await this.db.query<{ key: number; why_correct: string | null; why_wrong: string[] | null; source: QuizSource | null }>(
-      `SELECT key, why_correct, why_wrong, source FROM quiz_item WHERE id = $1 AND status = 'active' AND (user_id IS NULL OR user_id = $2)`,
+    if (!Number.isInteger(itemId) || !Number.isInteger(choice) || choice < 0 || choice > 4) throw new BadRequestException('Câu trả lời không hợp lệ.');
+    const [item] = await this.db.query<{ n: number; key: number; why_correct: string | null; why_wrong: string[] | null; source: QuizSource | null }>(
+      `SELECT key, why_correct, why_wrong, source, jsonb_array_length(options) AS n FROM quiz_item WHERE id = $1 AND status = 'active' AND (user_id IS NULL OR user_id = $2)`,
       [itemId, userId],
     );
     if (!item) throw new NotFoundException('Không tìm thấy câu hỏi.');
+    if (choice >= item.n) throw new BadRequestException('Câu trả lời không hợp lệ.'); // a 4-option question has no E
     const day = today();
     await this.db.query(`INSERT INTO quiz_check (user_id, item_id, day, choice) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [userId, itemId, day, choice]);
     const [locked] = await this.db.query<{ choice: number }>(`SELECT choice FROM quiz_check WHERE user_id = $1 AND item_id = $2 AND day = $3`, [userId, itemId, day]);
@@ -311,25 +332,27 @@ export class QuizService {
   }
 
   private parseAnswers(raw: unknown): Answer[] {
-    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 20) throw new BadRequestException('Cần từ 1 đến 20 câu trả lời.');
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 200) throw new BadRequestException('Cần từ 1 đến 200 câu trả lời.');
     const answers = (raw as { itemId?: unknown; choice?: unknown; hintUsed?: unknown; seconds?: unknown }[]).map((a) => ({
       itemId: Number(a?.itemId),
       choice: Number(a?.choice),
       hintUsed: a?.hintUsed === true,
       seconds: Number.isFinite(Number(a?.seconds)) ? Math.max(0, Math.min(3600, Math.round(Number(a.seconds)))) : null,
     }));
-    if (answers.some((a) => !Number.isInteger(a.itemId) || !Number.isInteger(a.choice) || a.choice < 0 || a.choice > 3)) throw new BadRequestException('Câu trả lời không hợp lệ.');
+    if (answers.some((a) => !Number.isInteger(a.itemId) || !Number.isInteger(a.choice) || a.choice < 0 || a.choice > 4)) throw new BadRequestException('Câu trả lời không hợp lệ.');
     if (new Set(answers.map((a) => a.itemId)).size !== answers.length) throw new BadRequestException('Một câu không được trả lời hai lần.');
     return answers;
   }
 
   /** Answer keys of the questions (400 if one is missing). An answer locked in through check() today replaces what the browser sends now. */
   private async gradeKeys(userId: string, answers: Answer[], course?: string): Promise<Map<number, number>> {
-    const keys = await this.db.query<{ id: number; key: number }>(
-      `SELECT id, key FROM quiz_item WHERE id = ANY($1) AND status = 'active' AND (user_id IS NULL OR user_id = $2) AND ($3::text IS NULL OR course_id = $3)`,
+    const keys = await this.db.query<{ id: number; key: number; n: number }>(
+      `SELECT id, key, jsonb_array_length(options) AS n FROM quiz_item WHERE id = ANY($1) AND status = 'active' AND (user_id IS NULL OR user_id = $2) AND ($3::text IS NULL OR course_id = $3)`,
       [answers.map((a) => a.itemId), userId, course ?? null],
     );
     if (keys.length !== answers.length) throw new BadRequestException('Có câu hỏi không tồn tại.');
+    const optionsOf = new Map(keys.map((k) => [k.id, k.n]));
+    if (answers.some((a) => a.choice >= (optionsOf.get(a.itemId) ?? 4))) throw new BadRequestException('Câu trả lời không hợp lệ.');
     const lockedRows = await this.db.query<{ item_id: number; choice: number }>(
       `SELECT item_id, choice FROM quiz_check WHERE user_id = $1 AND day = $2 AND item_id = ANY($3)`,
       [userId, today(), answers.map((a) => a.itemId)],
