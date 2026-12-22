@@ -44,7 +44,7 @@ export function ScanReview({ initial, errors, warnings, busy, onSave, onCancel }
                 <label className="sr-only" htmlFor={`scan-stem-${i}`}>
                   Câu {i + 1}
                 </label>
-                <textarea id={`scan-stem-${i}`} rows={2} maxLength={600} className="w-full resize-y rounded-lg border border-slate-300 p-2 text-sm" value={q.stem} onChange={(e) => patch(i, { stem: e.target.value })} />
+                <textarea id={`scan-stem-${i}`} rows={Math.min(8, Math.max(2, q.stem.split("\n").length))} maxLength={600} className="w-full resize-y rounded-lg border border-slate-300 p-2 text-sm" value={q.stem} onChange={(e) => patch(i, { stem: e.target.value })} />
                 {q.duplicate && <p className="mt-1 text-xs text-amber-700">Câu này đã có trong bộ câu hỏi của bạn.</p>}
                 <div className="mt-2 space-y-1.5">
                   {q.options.map((o, k) => (

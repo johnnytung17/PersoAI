@@ -192,7 +192,7 @@ test('workbook numbering "2.5.", roman-numeral lines in the stem, and questions 
   assert.deepEqual(r.questions.map((q) => q.options.length), [4, 5, 4]);
   assert.equal(r.questions[1].options[4], 'III và IV'); // E is its own option, not glued to D
   assert.equal(r.questions[1].options[3], 'IV');
-  assert.equal(r.questions[2].stem, 'Nhóm thế nào có hiệu ứng -I trong số này? I) -CN II) -NO₂');
+  assert.equal(r.questions[2].stem, 'Nhóm thế nào có hiệu ứng -I trong số này?\nI) -CN\nII) -NO₂'); // I) II) keep their own lines
   assert.equal(r.errors.length, 1); // 2.10 has five options but no answer: never guessed
   assert.match(r.errors[0].message, /^Câu 2\.10: không tìm thấy đáp án/);
 });
@@ -217,4 +217,12 @@ test('reviewed questions accept 5 options too', () => {
   assert.equal(checkReviewed({ stem: 'Câu năm lựa chọn đã xem lại', options: ['a', 'b', 'c', 'd', 'e'], key: 4 }).key, 4);
   assert.equal(typeof checkReviewed({ stem: 'Câu bốn lựa chọn đáp án E', options: ['a', 'b', 'c', 'd'], key: 4 }), 'string');
   assert.equal(typeof checkReviewed({ stem: 'Câu sáu lựa chọn không hợp lệ', options: ['a', 'b', 'c', 'd', 'e', 'f'], key: 0 }), 'string');
+});
+
+test('stem: I) II) III) stay on separate lines, a wrapped sentence still joins; CSV line breaks are kept', () => {
+  const r = parseBankLines(['Câu 1. Trong những nhóm thế sau, nhóm thế nào', 'có hiệu ứng -I?', 'I) -CN', 'II) -NO₂', 'III) C₆H₅O⁻', 'IV) -CH₃', 'A. III', 'B. II', 'C. I và II', 'D. IV', 'Đáp án: C']);
+  assert.equal(r.questions[0].stem, 'Trong những nhóm thế sau, nhóm thế nào có hiệu ứng -I?\nI) -CN\nII) -NO₂\nIII) C₆H₅O⁻\nIV) -CH₃');
+  const csv = 'Câu hỏi,A,B,C,D,Đáp án\n"Chọn nhóm đúng:\nI) -CN\nII) -OH",a,b,c,d,A';
+  assert.equal(parseBank(csv, 'q.csv').questions[0].stem, 'Chọn nhóm đúng:\nI) -CN\nII) -OH');
+  assert.equal(checkReviewed({ stem: 'Dòng một  \n\n  dòng hai', options: ['a', 'b', 'c', 'd'], key: 0 }).stem, 'Dòng một\ndòng hai');
 });

@@ -65,10 +65,20 @@ export function parseCsv(text: string, delimiter: string): string[][] {
 
 type Raw = { stem?: unknown; options?: unknown; key?: unknown; hint?: unknown; why?: unknown; whyWrong?: unknown; topic?: unknown };
 
+/** Text with its line breaks kept (a stem may list I) … II) … on separate lines); spaces inside each line are collapsed. */
+function multiline(v: unknown): string {
+  if (typeof v !== 'string') return typeof v === 'number' ? String(v) : '';
+  return v
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
 /** One question or its first error. */
 function check(raw: Raw): BankQuestion | string {
   const text = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : typeof v === 'number' ? String(v) : '');
-  const stem = text(raw.stem);
+  const stem = multiline(raw.stem);
   if (stem.length < 8) return 'Câu hỏi quá ngắn hoặc để trống.';
   if (stem.length > 600) return 'Câu hỏi dài quá 600 ký tự.';
   if (!Array.isArray(raw.options) || raw.options.length < MIN_OPTIONS || raw.options.length > MAX_OPTIONS) return 'Cần 4 lựa chọn A–D (hoặc 5 lựa chọn A–E).';
@@ -182,6 +192,8 @@ const TABLE_HEAD = /^(?:bảng\s*)?(?:đáp\s*án|dap\s*an|answers?)\s*:?\s*$/i;
 const PAIR = /(\d{1,3})\s*[-.):=]?\s*([A-Ea-e])(?![A-Za-zÀ-ỹ])/g;
 const WHY = /^(?:giải\s*thích|giai\s*thich|explanation)\s*[:\-–]\s*(.*)$/i;
 const HINT = /^(?:gợi\s*ý|goi\s*y|hint)\s*[:\-–]\s*(.*)$/i;
+// A sub-statement of the stem: "I) -CN", "II. -NO2", "(III) …", or a bullet.
+const SUB_ITEM = /^(?:\(?(?:[IVX]{1,5}|[ivx]{1,5})\s*[.):]\s+\S|[-•–]\s+\S)/;
 const NOISE = /^(?:\d{1,4}|trang\s*\d+|page\s*\d+|\d+\s*\/\s*\d+)$/i;
 
 type Draft = { num: number; label: string; stem: string; options: string[]; key: number; why: string; hint: string; field: 'stem' | 'opt' | 'why' | 'hint'; answered: boolean };
@@ -273,7 +285,7 @@ export function parseBankLines(lines: string[]): BankParse {
       continue;
     }
     // A wrapped line continues whatever came before it.
-    if (cur.field === 'stem') cur.stem += ' ' + line;
+    if (cur.field === 'stem') cur.stem += (SUB_ITEM.test(line) ? '\n' : ' ') + line; // I) … II) … stay on their own lines; a wrapped line joins the previous one
     else if (cur.field === 'opt' && cur.options.length) cur.options[cur.options.length - 1] += ' ' + line;
     else if (cur.field === 'why') cur.why += (cur.why ? ' ' : '') + line;
     else if (cur.field === 'hint') cur.hint += ' ' + line;

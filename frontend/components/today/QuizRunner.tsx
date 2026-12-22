@@ -84,7 +84,7 @@ export function QuizRunner({
       </div>
 
       <fieldset className="mt-5" disabled={answered}>
-        <legend className="text-lg font-semibold text-ink-900">{item.stem}</legend>
+        <legend className="whitespace-pre-line text-lg font-semibold text-ink-900">{item.stem}</legend>
         <div className="mt-4 space-y-2">
           {item.options.map((o, i) => {
             const isKey = answered && i === feedback?.key;
