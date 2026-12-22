@@ -99,6 +99,13 @@ export class StudyController {
     return this.quiz.finishPractice(uid, course, body?.answers);
   }
 
+  /** The passage of the student's documents behind an answered question that has no source. */
+  @Post('evidence')
+  @HttpCode(200)
+  evidence(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.study.evidence(uid, body?.itemId);
+  }
+
   /** Report a faulty generated question: it is never asked again and its answers stop counting. */
   @Post('flag')
   @HttpCode(200)

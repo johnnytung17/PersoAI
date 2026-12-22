@@ -45,7 +45,7 @@ const VN = `AT TIME ZONE 'Asia/Ho_Chi_Minh'`;
 function out(r: ItemRow): QuizItemOut {
   return {
     id: String(r.id),
-    topic: r.topic ?? 'Khái niệm',
+    topic: r.topic ?? (r.origin === 'provided' ? 'Chưa phân chương' : 'Khái niệm'),
     stem: r.stem,
     options: r.options,
     hint: r.hint ?? '',

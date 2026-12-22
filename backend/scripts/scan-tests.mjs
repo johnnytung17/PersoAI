@@ -156,6 +156,12 @@ async function body() {
   check('Finish: chọn E ở câu 4 lựa chọn bị từ chối (400)', fin.status === 400, `${fin.status} ${JSON.stringify(fin.json)}`);
 
 
+  // ---- browser preflight: the page edits a question with PATCH and removes one with DELETE, so CORS must allow them
+  for (const method of ['PATCH', 'DELETE', 'POST', 'GET']) {
+    const pre = await fetch(`${API}/api/study/bank/1`, { method: 'OPTIONS', headers: { Origin: 'http://localhost:3000', 'Access-Control-Request-Method': method, 'Access-Control-Request-Headers': 'content-type' } });
+    check(`CORS preflight cho ${method} /study/bank/:id`, pre.status < 300 && (pre.headers.get('access-control-allow-methods') ?? '').split(',').map((m) => m.trim()).includes(method), `${pre.status} ${pre.headers.get('access-control-allow-methods')}`);
+  }
+
   // ---- practice from the bank, list, edit, delete
   const list = await a.call('GET', '/study/bank?course=csdl');
   check('Danh sách bộ câu hỏi của A: đủ câu, có đáp án và thống kê', list.status === 200 && list.json.items.length === own(uidA) && list.json.items.every((i) => i.attempts === 0 && Array.isArray(i.options)), JSON.stringify(list.json)?.slice(0, 200));

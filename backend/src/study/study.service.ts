@@ -4,12 +4,14 @@ import { BadGatewayException, BadRequestException, HttpException, Injectable, Lo
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
 import { InsightsService, SKILLS } from '../insights/insights.service';
-import { QuizItemOut, QuizService } from '../quiz/quiz.service';
+import { QuizItemOut, QuizService, QuizSource } from '../quiz/quiz.service';
 import type { QueryResultRow } from 'pg';
 import { BankParse, BankQuestion, BankRowError, MAX_BANK_CHARS, MAX_BANK_ROWS, MAX_PROVIDED_PER_COURSE, checkReviewed, parseBank, parseBankLines, chapterFromLabel } from './question-bank';
 
 /** Quizzes a student may generate in 24 hours (the LLM cost cap is shared by every account). */
 export const QUIZ_PER_DAY = 20;
+/** Passages looked up for answered questions in 24 hours: one small LLM call each. */
+export const EVIDENCE_PER_DAY = 200;
 /** Documents used in one quiz: each new one needs one LLM call to find its topics. */
 const MAX_DOCS = 5;
 /** Photo/scan reads per student in 24 hours: each one is a vision call. */
@@ -33,6 +35,8 @@ type Generated = {
   whyWrong: string[];
   source: { doc: string; pages: string; page: number | null; quote: string };
 };
+
+export type EvidenceOut = { verdict: 'supports' | 'contradicts' | 'none' | 'no_documents'; explanation: string; source: QuizSource | null };
 
 const topicKey = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -288,7 +292,7 @@ export class StudyService {
     const chapter = body.chapter === undefined ? undefined : this.chapterName(body.chapter);
     await this.db.tx(async (t) => {
       const topic = chapter === undefined ? undefined : chapter ? await this.topicId(t, uid, row.course_id, chapter) : null;
-      await t(`UPDATE quiz_item SET stem = $3, options = $4, key = $5, why_correct = NULL, why_wrong = NULL${topic === undefined ? '' : ', topic_id = $6'} WHERE id = $1 AND user_id = $2`, [id, uid, q.stem, JSON.stringify(q.options), q.key, ...(topic === undefined ? [] : [topic])]);
+      await t(`UPDATE quiz_item SET stem = $3, options = $4, key = $5, why_correct = NULL, why_wrong = NULL, source = NULL${topic === undefined ? '' : ', topic_id = $6'} WHERE id = $1 AND user_id = $2`, [id, uid, q.stem, JSON.stringify(q.options), q.key, ...(topic === undefined ? [] : [topic])]);
     });
     return { id, stem: q.stem, options: q.options, key: q.key };
   }
@@ -318,6 +322,50 @@ export class StudyService {
       [uid],
     );
     return Number(r.n);
+  }
+
+  /* ---------------- Evidence for one answered question ---------------- */
+
+  /**
+   * The passage of the student's documents behind the answer of a question that has no source (uploaded or reviewed).
+   * Only for a question already answered today, because the passage gives the key away. A supporting passage is kept on
+   * the student's own question; "none" and "contradicts" are not kept, so a later upload can still change the result.
+   */
+  async evidence(uid: string, rawId: unknown): Promise<EvidenceOut> {
+    const id = Number(rawId);
+    if (!Number.isInteger(id)) throw new BadRequestException('Thiếu câu hỏi.');
+    const [item] = await this.db.query<{ user_id: string | null; course_id: string; stem: string; options: string[]; key: number; why_correct: string | null; source: QuizSource | null }>(
+      `SELECT q.user_id, q.course_id, q.stem, q.options, q.key, q.why_correct, q.source FROM quiz_item q
+        WHERE q.id = $1 AND (q.user_id IS NULL OR q.user_id = $2)
+          AND EXISTS (SELECT 1 FROM quiz_check c WHERE c.item_id = q.id AND c.user_id = $2 AND c.day = $3::date)`,
+      [id, uid, today()],
+    );
+    if (!item) throw new NotFoundException('Không tìm thấy câu hỏi đã trả lời.');
+    if (item.source) return { verdict: 'supports', explanation: item.why_correct ?? '', source: item.source };
+    const docs = await this.docs(uid, item.course_id);
+    if (!docs.length) return { verdict: 'no_documents', explanation: '', source: null };
+    const [used] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM llm_call_log WHERE user_id = $1 AND purpose = 'quiz_evidence' AND created_at > now() - interval '24 hours'`, [uid]);
+    if (Number(used.n) >= EVIDENCE_PER_DAY) throw new HttpException(`Bạn đã tìm dẫn chứng ${EVIDENCE_PER_DAY} lần trong 24 giờ qua. Hãy quay lại sau.`, 429);
+
+    const out = await this.ai<{ verdict: 'supports' | 'contradicts' | 'none'; explanation?: string; source?: Generated['source'] }>(uid, 'quiz_evidence', '/study/evidence', {
+      owner: uid,
+      course: item.course_id,
+      course_name: await this.courseName(item.course_id),
+      stem: item.stem,
+      options: item.options,
+      key: item.key,
+    });
+    if (out.verdict === 'none' || !out.source) return { verdict: 'none', explanation: '', source: null };
+    const { doc, pages, page, quote } = out.source;
+    const source: QuizSource = { documentId: docs.find((d) => d.name === doc)?.id ?? null, doc, pages, page, quote };
+    if (out.verdict === 'supports' && item.user_id === uid) {
+      // Not saved when the question was edited while the passage was being looked for.
+      await this.db.query(
+        `UPDATE quiz_item SET source = $3, why_correct = COALESCE(why_correct, $4) WHERE id = $1 AND user_id = $2 AND stem = $5 AND key = $6`,
+        [id, uid, JSON.stringify(source), out.explanation || null, item.stem, item.key],
+      );
+    }
+    return { verdict: out.verdict, explanation: out.explanation ?? '', source };
   }
 
   /* ---------------- Generate ---------------- */
