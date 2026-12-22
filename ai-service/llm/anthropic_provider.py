@@ -13,7 +13,7 @@ import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .base import LLMResponse
 
@@ -108,13 +108,17 @@ class AnthropicProvider:
             client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment
         self.client = client
 
-    def complete(self, system: str, user: str, *, json_mode: bool = True, max_tokens: int = 600) -> LLMResponse:
+    def complete(self, system: str, user: str, *, json_mode: bool = True, max_tokens: int = 600, images: Optional[List[Tuple[str, str]]] = None) -> LLMResponse:
+        """`images`: (media_type, base64) pairs placed before the text, e.g. photographed questions (study/ocr.py)."""
         self.tracker.check()
+        content: Any = user
+        if images:
+            content = [{"type": "image", "source": {"type": "base64", "media_type": mt, "data": b64}} for mt, b64 in images] + [{"type": "text", "text": user}]
         kwargs: Dict[str, Any] = dict(
             model=self.model,
             max_tokens=max(max_tokens, MIN_MAX_TOKENS),
             system=system,
-            messages=[{"role": "user", "content": user}],
+            messages=[{"role": "user", "content": content}],
         )
         if self.effort:
             kwargs["output_config"] = {"effort": self.effort}
