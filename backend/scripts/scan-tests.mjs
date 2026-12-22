@@ -155,6 +155,42 @@ async function body() {
   const fin = await a.call('POST', '/study/finish', { course: 'csdl', answers: [{ itemId: fiveId, choice: 2, hintUsed: false, seconds: 5 }, { itemId: fourId, choice: 4, hintUsed: false, seconds: 5 }] });
   check('Finish: chọn E ở câu 4 lựa chọn bị từ chối (400)', fin.status === 400, `${fin.status} ${JSON.stringify(fin.json)}`);
 
+
+  // ---- practice from the bank, list, edit, delete
+  const list = await a.call('GET', '/study/bank?course=csdl');
+  check('Danh sách bộ câu hỏi của A: đủ câu, có đáp án và thống kê', list.status === 200 && list.json.items.length === own(uidA) && list.json.items.every((i) => i.attempts === 0 && Array.isArray(i.options)), JSON.stringify(list.json)?.slice(0, 200));
+  check('Danh sách của B rỗng (không thấy câu của A)', (await b.call('GET', '/study/bank?course=csdl')).json?.items?.length === 0);
+  check('Chưa đăng nhập: danh sách → 401', (await none.call('GET', '/study/bank?course=csdl')).status === 401);
+
+  check('Luyện bộ: số câu sai → 400', (await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 7 })).status === 400);
+  check('Luyện bộ khi bộ trống (B) → 400', (await b.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 })).status === 400);
+  check('Chưa đăng nhập: luyện bộ → 401', (await none.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 })).status === 401);
+  const pr = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 });
+  check('Luyện bộ 5 câu → 200, đủ 5 câu khác nhau, không lộ đáp án', pr.status === 200 && pr.json.items.length === 5 && new Set(pr.json.items.map((i) => i.id)).size === 5 && pr.json.items.every((i) => !('key' in i)), JSON.stringify(pr.json)?.slice(0, 200));
+  const first = pr.json.items[0];
+  const lockedChoice = await a.call('POST', '/quiz/check', { itemId: Number(first.id), choice: 0 });
+  const done = await a.call('POST', '/study/finish', { course: 'csdl', answers: pr.json.items.map((i, n) => ({ itemId: Number(i.id), choice: n === 0 ? lockedChoice.json.key : (lockedChoice.json.key + 1) % 4, hintUsed: false })) });
+  check('Làm xong bài luyện bộ → lưu kết quả', done.status === 200, `${done.status} ${JSON.stringify(done.json)}`);
+  const after = (await a.call('GET', '/study/bank?course=csdl')).json.items;
+  check('Danh sách có thống kê sau khi làm: 5 câu có lượt làm', after.filter((i) => i.attempts > 0).length === 5);
+  const pr2 = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 });
+  const tried = new Set(after.filter((i) => i.attempts > 0).map((i) => String(i.id)));
+  const untriedLeft = after.filter((i) => i.attempts === 0).length;
+  check('Vòng sau ưu tiên câu chưa làm', pr2.json.items.filter((i) => !tried.has(i.id)).length === Math.min(5, untriedLeft), `${untriedLeft} câu chưa làm`);
+
+  const target = after.find((i) => i.options.length === 4 && i.attempts === 0) ?? after[0];
+  const edit = await a.call('PATCH', `/study/bank/${target.id}`, { stem: 'Đề đã được sửa lại cho rõ hơn', options: ['p1', 'p2', 'p3', 'p4', 'p5'], key: 4 });
+  check('Sửa câu (thành 5 lựa chọn, đáp án E) → 200', edit.status === 200 && edit.json.key === 4 && edit.json.options.length === 5, JSON.stringify(edit.json));
+  check('Sửa với nội dung sai → 400', (await a.call('PATCH', `/study/bank/${target.id}`, { stem: 'Ngắn', options: ['a', 'b', 'c', 'd'], key: 0 })).status === 400);
+  check('Sửa thành câu trùng câu khác → 400', (await a.call('PATCH', `/study/bank/${target.id}`, { stem: after.find((i) => i.id !== target.id).stem, options: ['a', 'b', 'c', 'd'], key: 0 })).status === 400);
+  check('B không sửa được câu của A → 404', (await b.call('PATCH', `/study/bank/${target.id}`, { stem: 'Đề của người khác bị sửa', options: ['a', 'b', 'c', 'd'], key: 0 })).status === 404);
+  check('B không xoá được câu của A → 404', (await b.call('DELETE', `/study/bank/${target.id}`)).status === 404);
+  check('Mã câu không phải số → 400', (await a.call('PATCH', '/study/bank/abc', {})).status === 400);
+  const before = own(uidA);
+  const del = await a.call('DELETE', `/study/bank/${target.id}`);
+  check('Xoá một câu → còn n-1 câu', del.status === 200 && del.json.total === before - 1 && own(uidA) === before - 1, JSON.stringify(del.json));
+  check('Xoá lại câu đã xoá → 404', (await a.call('DELETE', `/study/bank/${target.id}`)).status === 404);
+
   const blank = await b.call('POST', '/study/bank/scan', { course: 'csdl', files: [file('blank.png')] });
   check('AI không đọc được → 422 kèm lời nhắn', blank.status === 422 && /Không đọc được/.test(blank.json?.message ?? ''), JSON.stringify(blank.json));
   const budget = await b.call('POST', '/study/bank/scan', { course: 'csdl', files: [file('budget.png')] });

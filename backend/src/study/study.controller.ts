@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '../auth/auth.guard';
 import { DataService } from '../data/data.service';
 import { QuizService } from '../quiz/quiz.service';
@@ -43,6 +43,35 @@ export class StudyController {
   @HttpCode(200)
   saveScanned(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
     return this.study.saveScanned(uid, body ?? {});
+  }
+
+  /** The student's own questions with how they did on each. */
+  @Get('bank')
+  listBank(@CurrentUser() uid: string, @Query('course') course?: string) {
+    return this.study.listBank(uid, course);
+  }
+
+  /** A practice round (5 or 10 questions) from the uploaded bank. */
+  @Post('bank/practice')
+  @HttpCode(200)
+  practiceBank(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.study.practiceBank(uid, body ?? {});
+  }
+
+  @Patch('bank/:id')
+  updateBankItem(@CurrentUser() uid: string, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.study.updateBankItem(uid, this.itemId(id), body ?? {});
+  }
+
+  @Delete('bank/:id')
+  deleteBankItem(@CurrentUser() uid: string, @Param('id') id: string) {
+    return this.study.deleteBankItem(uid, this.itemId(id));
+  }
+
+  private itemId(raw: string): number {
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id < 1) throw new BadRequestException('Mã câu hỏi không hợp lệ.');
+    return id;
   }
 
   @Delete('bank')

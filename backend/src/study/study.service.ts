@@ -191,6 +191,50 @@ export class StudyService {
     return { deleted: gone.length, total: 0 };
   }
 
+  /** The student's own questions of a course, with how they did on each. The key is included: these are the student's own uploads. */
+  async listBank(uid: string, courseId?: string) {
+    const course = await this.data.resolveCourse(uid, courseId);
+    const rows = await this.db.query<{ id: number; stem: string; options: string[]; key: number; topic: string | null; attempts: string; correct: string; last_ok: boolean | null }>(
+      `SELECT q.id, q.stem, q.options, q.key, t.name AS topic, COUNT(a.id) AS attempts, COUNT(a.id) FILTER (WHERE a.correct) AS correct,
+              (ARRAY_AGG(a.correct ORDER BY a.created_at DESC))[1] AS last_ok
+         FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id LEFT JOIN quiz_attempt a ON a.item_id = q.id
+        WHERE q.user_id = $1 AND q.course_id = $2 AND q.origin = 'provided' AND q.status <> 'retired'
+        GROUP BY q.id, t.name ORDER BY q.id LIMIT ${MAX_PROVIDED_PER_COURSE}`,
+      [uid, course],
+    );
+    return { items: rows.map((r) => ({ id: r.id, stem: r.stem, options: r.options, key: r.key, topic: r.topic, attempts: Number(r.attempts), correct: Number(r.correct), lastCorrect: r.last_ok })) };
+  }
+
+  /** Practice round from the uploaded bank (5 or 10 questions). Like new AI questions, it waits until today's reviews are done. */
+  async practiceBank(uid: string, body: { course?: unknown; count?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    const count = body.count === undefined ? 5 : Number(body.count);
+    if (![5, 10].includes(count)) throw new BadRequestException('Số câu phải là 5 hoặc 10.');
+    if ((await this.providedCount(uid, course)) === 0) throw new BadRequestException('Bộ câu hỏi của bạn đang trống. Hãy tải file lên trước.');
+    await this.quiz.assertReviewsDone(uid, course);
+    const items = await this.quiz.practiceBank(uid, course, count);
+    return { items, requested: count };
+  }
+
+  /** Edit one uploaded question (text, options, correct option). Checked like an upload; it may not duplicate another of the student's questions. */
+  async updateBankItem(uid: string, id: number, body: { stem?: unknown; options?: unknown; key?: unknown }) {
+    const [row] = await this.db.query<{ course_id: string; hint: string | null; why_correct: string | null }>(`SELECT course_id, hint, why_correct FROM quiz_item WHERE id = $1 AND user_id = $2 AND origin = 'provided' AND status <> 'retired'`, [id, uid]);
+    if (!row) throw new NotFoundException('Không tìm thấy câu hỏi.');
+    const q = checkReviewed({ stem: body.stem, options: body.options, key: body.key });
+    if (typeof q === 'string') throw new BadRequestException(q);
+    const others = await this.db.query<{ stem: string }>(`SELECT stem FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired' AND id <> $3`, [uid, row.course_id, id]);
+    if (others.some((o) => topicKey(o.stem) === topicKey(q.stem))) throw new BadRequestException('Câu này đã có trong bộ câu hỏi của bạn.');
+    // The old explanations belong to the old wording and options, so they are dropped.
+    await this.db.query(`UPDATE quiz_item SET stem = $3, options = $4, key = $5, why_correct = NULL, why_wrong = NULL WHERE id = $1 AND user_id = $2`, [id, uid, q.stem, JSON.stringify(q.options), q.key]);
+    return { id, stem: q.stem, options: q.options, key: q.key };
+  }
+
+  async deleteBankItem(uid: string, id: number) {
+    const gone = await this.db.query<{ course_id: string }>(`DELETE FROM quiz_item WHERE id = $1 AND user_id = $2 AND origin = 'provided' RETURNING course_id`, [id, uid]);
+    if (!gone.length) throw new NotFoundException('Không tìm thấy câu hỏi.');
+    return { deleted: 1, total: await this.providedCount(uid, gone[0].course_id) };
+  }
+
   private async providedCount(uid: string, course: string): Promise<number> {
     const [r] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired'`, [uid, course]);
     return Number(r.n);

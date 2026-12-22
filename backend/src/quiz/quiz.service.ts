@@ -182,6 +182,25 @@ export class QuizService {
   }
 
   /** New questions wait until today's reviews are done (at most 10 a day, so the student is never stuck on a long list). */
+  /**
+   * Practice from the student's own uploaded bank: questions never answered first, then the ones last answered wrong,
+   * then the longest not seen; ties are broken at random so two rounds differ.
+   */
+  async practiceBank(userId: string, courseId: string, count: number): Promise<QuizItemOut[]> {
+    const rows = await this.db.query<ItemRow>(
+      `${ITEM_SELECT}
+         FROM quiz_item q
+         LEFT JOIN topic t ON t.id = q.topic_id
+         LEFT JOIN quiz_attempt a ON a.item_id = q.id
+        WHERE q.user_id = $1 AND q.course_id = $2 AND q.origin = 'provided' AND q.status = 'active'
+        GROUP BY q.id, t.name
+        ORDER BY (COUNT(a.id) = 0) DESC, ((ARRAY_AGG(a.correct ORDER BY a.created_at DESC))[1] IS FALSE) DESC, MAX(a.created_at) ASC NULLS FIRST, random()
+        LIMIT ${Math.max(1, Math.min(20, Math.floor(count)))}`,
+      [userId, courseId],
+    );
+    return rows.map(out);
+  }
+
   async assertReviewsDone(userId: string, courseId: string): Promise<void> {
     const due = await this.redoItems(userId, courseId);
     if (!due.length) return;

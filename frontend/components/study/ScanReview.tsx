@@ -2,10 +2,9 @@
 
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
+import { QuestionFields } from "@/components/study/QuestionFields";
 
 export type ScannedQuestion = { stem: string; options: string[]; key: number; hint: string | null; whyCorrect: string | null; topic: string | null; duplicate: boolean };
-
-const LETTERS = ["A", "B", "C", "D", "E"];
 
 /**
  * Questions the AI read from photos or a scanned PDF, shown for checking before they are saved. The model can misread a
@@ -41,27 +40,8 @@ export function ScanReview({ initial, errors, warnings, busy, onSave, onCancel }
             <div className="flex items-start gap-2">
               <input type="checkbox" className="mt-1.5 h-4 w-4 accent-indigo-600" checked={q.keep} onChange={(e) => patch(i, { keep: e.target.checked })} aria-label={`Lưu câu ${i + 1}`} />
               <div className="min-w-0 flex-1">
-                <label className="sr-only" htmlFor={`scan-stem-${i}`}>
-                  Câu {i + 1}
-                </label>
-                <textarea id={`scan-stem-${i}`} rows={Math.min(8, Math.max(2, q.stem.split("\n").length))} maxLength={600} className="w-full resize-y rounded-lg border border-slate-300 p-2 text-sm" value={q.stem} onChange={(e) => patch(i, { stem: e.target.value })} />
+                <QuestionFields id={`scan-${i}`} label={`câu ${i + 1}`} value={q} onChange={(v) => patch(i, v)} />
                 {q.duplicate && <p className="mt-1 text-xs text-amber-700">Câu này đã có trong bộ câu hỏi của bạn.</p>}
-                <div className="mt-2 space-y-1.5">
-                  {q.options.map((o, k) => (
-                    <div key={k} className="flex items-center gap-2">
-                      <input type="radio" name={`scan-key-${i}`} className="h-4 w-4 accent-indigo-600" checked={q.key === k} onChange={() => patch(i, { key: k })} aria-label={`Đáp án đúng của câu ${i + 1} là ${LETTERS[k]}`} />
-                      <span className="w-4 text-xs font-semibold text-ink-700">{LETTERS[k]}</span>
-                      <input
-                        type="text"
-                        maxLength={300}
-                        className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1 text-sm"
-                        value={o}
-                        aria-label={`Lựa chọn ${LETTERS[k]} của câu ${i + 1}`}
-                        onChange={(e) => patch(i, { options: q.options.map((x, j) => (j === k ? e.target.value : x)) })}
-                      />
-                    </div>
-                  ))}
-                </div>
               </div>
               <button type="button" className="shrink-0 rounded-lg p-1.5 text-ink-500 hover:bg-slate-100" aria-label={`Bỏ câu ${i + 1}`} onClick={() => setItems((all) => all.filter((_, j) => j !== i))}>
                 <Trash2 className="h-4 w-4" aria-hidden />

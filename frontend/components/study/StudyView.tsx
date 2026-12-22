@@ -87,6 +87,20 @@ export function StudyView() {
     open({ items, note: items.length < requested ? `Tạo được ${items.length}/${requested} câu: các câu không có bằng chứng rõ trong tài liệu đã bị loại.` : null });
   }
 
+  // A round from the questions the student uploaded (5 or 10): the ones never answered come first.
+  async function practiceBank(n: 5 | 10): Promise<string | null> {
+    const course = courseId;
+    setBusy("bank");
+    setError(null);
+    const r = await apiOrError<{ items: QuizItem[]; requested: number }>("/study/bank/practice", { method: "POST", body: { course, count: n } });
+    setBusy(null);
+    if (current.current !== course) return null;
+    if (!r.data) return r.error ?? "Chưa tạo được bài luyện.";
+    const { items, requested } = r.data;
+    open({ items, note: items.length < requested ? `Bộ câu hỏi của bạn có ${items.length} câu nên bài luyện chỉ có ${items.length} câu.` : null });
+    return null;
+  }
+
   // Reviews due today; `all` mixes every course in one round.
   async function redo(all = false) {
     const course = courseId;
@@ -224,7 +238,7 @@ export function StudyView() {
           </button>
         </section>
       )}
-      <QuestionBankPanel course={courseId} courseName={course?.name ?? ""} provided={data.provided} onChanged={() => void load(courseId)} />
+      <QuestionBankPanel course={courseId} courseName={course?.name ?? ""} provided={data.provided} onChanged={() => void load(courseId)} onPractice={practiceBank} practicing={busy === "bank"} />
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <section aria-labelledby="make-quiz" className="card p-5 sm:p-6">
         <h2 id="make-quiz" className="text-base font-semibold text-ink-900">

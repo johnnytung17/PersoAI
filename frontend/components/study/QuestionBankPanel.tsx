@@ -3,6 +3,7 @@
 import { CircleHelp, Download, FileText, Trash2, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
+import { BankList } from "@/components/study/BankList";
 import { ScanReview, type ScannedQuestion } from "@/components/study/ScanReview";
 
 type ScanResult = { questions: ScannedQuestion[]; errors: { message: string }[]; warnings: string[]; scansLeft: number };
@@ -51,7 +52,7 @@ async function shrink(file: File): Promise<string> {
 }
 
 /** Upload a CSV/JSON question bank: these questions are used first in end-of-session quizzes, AI only fills what is missing. */
-export function QuestionBankPanel({ course, courseName, provided, onChanged }: { course: string; courseName: string; provided: number; onChanged: () => void }) {
+export function QuestionBankPanel({ course, courseName, provided, onChanged, onPractice, practicing }: { course: string; courseName: string; provided: number; onChanged: () => void; onPractice: (count: 5 | 10) => Promise<string | null>; practicing: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<UploadResult | null>(null);
@@ -61,6 +62,9 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged }: {
   const [dragging, setDragging] = useState(false);
   const [uploads, setUploads] = useState<{ name: string; added: number; rejected: number }[]>([]);
 
+  const [listOpen, setListOpen] = useState(false);
+  const [practiceError, setPracticeError] = useState<string | null>(null);
+  const [practiceCount, setPracticeCount] = useState<5 | 10>(5);
   const [scan, setScan] = useState<(ScanResult & { label: string }) | null>(null);
   const [scannable, setScannable] = useState<File | null>(null); // a PDF the server found no text in
 
@@ -97,6 +101,11 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged }: {
     setUploads((u) => [...u, { name: scan.label, added: r.data!.added, rejected: r.data!.rejected }]);
     setScan(null);
     onChanged();
+  }
+
+  async function startPractice() {
+    setPracticeError(null);
+    setPracticeError(await onPractice(practiceCount));
   }
 
   async function pickMany(list: FileList | null | undefined) {
@@ -278,6 +287,31 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged }: {
           ))}
         </ul>
       )}
+
+      {provided > 0 && !scan && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button type="button" className="btn-primary" disabled={busy || practicing} onClick={() => void startPractice()}>
+            {practicing ? "Đang chuẩn bị…" : "Luyện ngay"}
+          </button>
+          <label className="sr-only" htmlFor="practice-count">
+            Số câu luyện
+          </label>
+          <select id="practice-count" className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm" value={practiceCount} onChange={(e) => setPracticeCount(Number(e.target.value) === 10 ? 10 : 5)}>
+            <option value={5}>5 câu</option>
+            <option value={10}>10 câu</option>
+          </select>
+          <button type="button" className="ml-auto inline-flex items-center gap-1 whitespace-nowrap text-sm text-indigo-600 hover:underline" aria-expanded={listOpen} onClick={() => setListOpen((v) => !v)}>
+            {listOpen ? "Ẩn danh sách" : `Xem danh sách (${provided})`}
+          </button>
+        </div>
+      )}
+      {practiceError && (
+        <p className="mt-2 text-sm text-rose-700" role="alert">
+          {practiceError}
+        </p>
+      )}
+      {provided > 0 && !scan && listOpen && <BankList course={course} version={provided} onChanged={onChanged} />}
+      {provided > 0 && !scan && <p className="mt-2 text-xs text-ink-500">Luyện ưu tiên câu chưa làm, rồi câu lần gần nhất sai. Câu bạn làm sai được nhắc lại sau 1, 3, 7, 16 ngày.</p>}
 
       {scan && <ScanReview initial={scan.questions} errors={scan.errors.map((e) => e.message)} warnings={scan.warnings} busy={busy} onSave={(q) => void saveScan(q)} onCancel={() => setScan(null)} />}
 
