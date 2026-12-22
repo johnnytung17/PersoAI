@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, ChevronRight, Circle, Lock } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/ui/Toast";
 import Link from "next/link";
@@ -13,7 +13,7 @@ import { CoachPanel } from "./CoachPanel";
 import { PracticePanel } from "./PracticePanel";
 import { QuizRunner, QuizSummary, type QuizResult } from "./QuizRunner";
 import { StudyCorner, TaskStudyCorner } from "./StudyCorner";
-import { LogStep, OtherTasks, TaskBanner, TodayCourses, useToday } from "./TaskCard";
+import { LogStep, OtherTasks, ProgressBar, TaskBanner, TodayCourses, useToday } from "./TaskCard";
 
 type StepState = "todo" | "done";
 type Saved = { state?: Partial<Record<SessionStepKey, StepState>>; current?: SessionStepKey; retestResults?: QuizResult[] | null; quizResults?: QuizResult[] | null };
@@ -43,7 +43,7 @@ export function TodayView() {
   // Wrong quiz answers from an earlier day (real data only): the student must redo them before any new content, so a Redo step
   // comes first and the other steps stay locked until it is done. Otherwise the 4 steps of the Figma design: study, practice, log, quiz.
   const [retestLive, setRetestLive] = useState<QuizItem[] | null>(null); // null = not loaded yet
-  const [quizLive, setQuizLive] = useState<{ items: QuizItem[]; canGenerate: boolean; want?: number } | null>(null);
+  const [quizLive, setQuizLive] = useState<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number } | null>(null);
   const [making, setMaking] = useState(false);
   const openTask = useRef(task.id); // a quiz written for a task that is no longer open is not shown
   openTask.current = task.id;
@@ -60,17 +60,10 @@ export function TodayView() {
   const [practice, setPractice] = useState({ passed: 0, total: 5 });
 
   const contentRef = useRef<HTMLElement>(null);
-  const stripRef = useRef<HTMLElement>(null);
 
   const storeKey = real && today.hasTask && user.email ? `persoai.session.${user.email}.${task.id}` : null;
   const [hydrated, setHydrated] = useState<string | null>(null);
 
-  // Keep the open step's button within view of the horizontal step bar (narrow screen).
-  useEffect(() => {
-    const strip = stripRef.current;
-    const active = strip?.querySelector<HTMLElement>('[aria-current="step"]');
-    if (strip && active) strip.scrollTo({ left: active.offsetLeft - 16, behavior: "smooth" });
-  }, [current]);
   const retestPending = hasRetest && state.retest === "todo";
 
   // Load the redo queue and the end-of-session questions of the open task (the server decides what blocks; see QuizService).
@@ -81,10 +74,16 @@ export function TodayView() {
       return;
     }
     let alive = true;
-    Promise.all([api<{ items: QuizItem[] }>(`/quiz/retest?task=${task.id}`), api<{ items: QuizItem[]; canGenerate: boolean; want?: number }>(`/quiz/session?task=${task.id}`)]).then(([r, s]) => {
+    Promise.all([api<{ items: QuizItem[] }>(`/quiz/retest?task=${task.id}`), api<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; finished?: QuizResult[] | null }>(`/quiz/session?task=${task.id}`)]).then(([r, s]) => {
       if (!alive) return;
       setRetestLive(r?.items ?? []);
       setQuizLive(s ?? { items: [], canGenerate: false });
+      // Already finished (on another device, or the browser data was cleared): show the saved result, not a new quiz.
+      const finished = s?.finished;
+      if (finished) {
+        setQuizResults((prev) => prev ?? finished);
+        setState((st) => ({ ...st, quiz: "done" }));
+      }
       // Wrong answers stay queued after a redo, so only jump back to Redo when it was not already done in this session.
       if (r?.items.length && readSaved(storeKey)?.state?.retest !== "done") setCurrent("retest");
     });
@@ -92,7 +91,6 @@ export function TodayView() {
       alive = false;
     };
   }, [real, today.hasTask, task.id]);
-  const doneCount = steps.filter((s) => state[s.key] !== "todo").length;
   const stepIndex = Math.max(0, steps.findIndex((s) => s.key === current));
 
   // The step list changes when the real data arrives; make sure the open step still exists in it.
@@ -120,7 +118,7 @@ export function TodayView() {
     }
     const saved = readSaved(storeKey);
     const restored = { retest: "todo", study: "todo", practice: "todo", log: "todo", quiz: "todo", ...(saved?.state ?? {}) } as Record<SessionStepKey, StepState>;
-    if (task.status === "Đã xong") restored.log = "done";
+    if (task.status === "Xong") restored.log = "done";
     setState(restored);
     setRetestResults(saved?.retestResults ?? null);
     setQuizResults(saved?.quizResults ?? null);
@@ -187,20 +185,50 @@ export function TodayView() {
   }
 
   const stepMeta = steps[stepIndex];
+  // A redo opens by itself, so the page only narrows to the questions once the student has started answering.
+  const [redoing, setRedoing] = useState(false);
+  // The offer to write more questions is only for before the first answer.
+  const [startedTask, setStartedTask] = useState<string | null>(null);
+  const logged = state.log !== "todo" || task.status !== "Chưa làm";
+  // "Xem lại" on a finished task's card; until then the card is folded and the lesson stays out of the way.
+  const [reviewTask, setReviewTask] = useState<string | null>(null);
+  const quizCount = (real ? quizLive?.items.length : quizItems.length) ?? 0;
+  const quizPending = !quizResults && quizCount > 0;
+  const folded = task.status === "Xong" && !quizPending && reviewTask !== task.id;
+  const focus = (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
+  // Answers given today are kept per task, so switching steps or reloading does not lose them.
+  const quizKey = (kind: string) => (storeKey ? `${storeKey}.${kind}.${today.dateLabel}` : undefined);
+
+  const courseName = (real ? today.courseName : null) ?? course.name;
+  // "Tuần 1 · 1/4 nhiệm vụ xong" from the server; absent when there is no plan.
+  const week = /(\d+)\/(\d+) nhiệm vụ/.exec(weekLabel);
+  const greeting = (
+    <header>
+      <h1 className="page-title">{user.name ? `Chào ${user.name} 👋` : "Hôm nay"}</h1>
+      <p className="mt-0.5 text-sm text-ink-500">
+        {(real ? today.dateLabel : null) ?? todayLabel} · {weekLabel.split(" · ")[0]}
+      </p>
+      {week && Number(week[2]) > 0 && (
+        <div className="mt-2 flex items-center gap-2 text-xs font-semibold text-ink-500">
+          <span>
+            Tuần này {week[1]}/{week[2]} nhiệm vụ
+          </span>
+          <ProgressBar className="w-40" done={Number(week[1])} total={Number(week[2])} label="Tiến độ tuần" color="bg-emerald-600" />
+        </div>
+      )}
+    </header>
+  );
 
   if (today.status === "loading" || (real && today.hasTask && retestLive === null)) return <p className="text-sm text-ink-500">Đang tải buổi học…</p>;
   // Real data but nothing to do today: say why instead of showing a sample task.
   if (real && !today.hasTask)
     return (
       <div>
-        <div className="mb-6">
-          <h1 className="page-title">Hôm nay</h1>
-          <p className="mt-1 text-[15px] text-ink-500">
-            {today.dateLabel ?? todayLabel} · {today.courseName ?? "Chưa có kế hoạch"} · {weekLabel}
-          </p>
-        </div>
-        <TodayCourses courses={today.courses} courseId={today.courseId} />
-        <CoachPanel />
+        <CoachPanel header={greeting}>
+          <div className="mb-3 empty:hidden">
+            <TodayCourses courses={today.courses} courseId={today.courseId} />
+          </div>
+        </CoachPanel>
         <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
           <h2 className="text-xl font-semibold text-ink-900">{today.hasPlan ? "Hôm nay bạn không có nhiệm vụ" : "Chưa có kế hoạch đang áp dụng"}</h2>
           <p className="max-w-xl text-sm text-ink-500">
@@ -222,115 +250,64 @@ export function TodayView() {
 
   return (
     <div>
-      {/* "Hôm nay" and the task card sit side by side, both boxed; they stack on narrow screens. */}
-      <div className="mb-5 grid items-stretch gap-3 lg:grid-cols-2">
-        <header className="card flex flex-col justify-center p-4 sm:px-5">
-          <h1 className="page-title">Hôm nay</h1>
-          <p className="mt-1 text-[15px] text-ink-500">
-            {(real ? today.dateLabel : null) ?? todayLabel} · {(real ? today.courseName : null) ?? course.name} · {weekLabel}
+      {focus ? (
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-3">
+          <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => (current === "retest" ? setRedoing(false) : goTo(retestPending ? "retest" : "study"))}>
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            Thoát bài
+          </button>
+          <p className="ml-auto min-w-0 text-sm text-ink-500 [overflow-wrap:anywhere]">
+            {task.title} · {stepMeta.label}
           </p>
-        </header>
-        <TaskBanner task={task} done={doneCount} total={steps.length} courseName={real ? today.courseName : null} />
-      </div>
+        </div>
+      ) : (
+        (() => {
+          const card = (
+            <>
+              {real && today.courses.length > 1 && (
+                <div className="mb-3">
+                  <TodayCourses courses={today.courses} courseId={today.courseId} />
+                </div>
+              )}
+              <div className="mb-3">
+                <TaskBanner
+                  task={task}
+                  courseName={courseName}
+                  quizPending={quizPending}
+                  review={reviewTask === task.id}
+                  onReview={(open) => setReviewTask(open ? task.id : null)}
+                  score={quizResults ? `${quizResults.filter((r) => r.correct).length}/${quizResults.length}` : null}
+                  onPick={(key) => goTo(key as SessionStepKey)}
+                  steps={steps.map((s) => ({
+                    key: s.key,
+                    label:
+                      s.key === "retest" ? `Làm lại ${retestLive?.length ?? 0} câu` : s.key === "study" ? "Đọc tài liệu" : s.key === "practice" ? `Thực hành ${practice.passed}/${practice.total}` : s.key === "log" ? "Ghi nhật ký" : quizCount ? `Luyện ${quizCount} câu` : "Bài luyện",
+                    done: state[s.key] !== "todo",
+                    active: s.key === current,
+                    locked: retestPending && s.key !== "retest",
+                  }))}
+                />
+              </div>
+            </>
+          );
+          return real ? (
+            <CoachPanel shownTask={{ title: task.title, courseId: today.courseId }} header={greeting}>
+              {card}
+            </CoachPanel>
+          ) : (
+            <>
+              <div className="mb-3">{greeting}</div>
+              {card}
+            </>
+          );
+        })()
+      )}
 
-      {real && <TodayCourses courses={today.courses} courseId={today.courseId} />}
-      {real && <CoachPanel />}
-
-      {/* Mobile/tablet: horizontal step bar so the lesson content sits right below the task card. */}
-      <nav ref={stripRef} aria-label="Các bước (thu gọn)" className="scrollbar-thin -mx-4 mt-5 overflow-x-auto px-4 sm:-mx-6 sm:px-6 lg:hidden">
-        <ol className="flex w-max gap-2 pb-1">
-          {steps.map((s, i) => {
-            const st = state[s.key];
-            const active = s.key === current;
-            return (
-              <li key={s.key}>
-                <button
-                  type="button"
-                  onClick={() => goTo(s.key)}
-                  aria-current={active ? "step" : undefined}
-                  className={`focus-ring inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-sm font-semibold transition-colors ${
-                    active ? "border-indigo-600 bg-indigo-600 text-white" : "border-line-strong text-ink-700"
-                  }`}
-                >
-                  {st === "done" ? (
-                    <CheckCircle2 className={`h-4 w-4 ${active ? "text-white" : "text-emerald-600"}`} aria-label="Đã xong" />
-
-                  ) : (
-                    <span aria-hidden>{i + 1}.</span>
-                  )}
-                  {s.label}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="hidden space-y-6 lg:sticky lg:top-24 lg:block lg:self-start">
-          <nav aria-label="Các bước của buổi học">
-            <p className="label-eyebrow mb-2 px-2">Buổi học</p>
-            <ol className="space-y-0.5">
-              {steps.map((s, i) => {
-                const st = state[s.key];
-                const active = s.key === current;
-                const locked = retestPending && s.key !== "retest";
-                return (
-                  <li key={s.key}>
-                    <button
-                      type="button"
-                      onClick={() => goTo(s.key)}
-                      aria-current={active ? "step" : undefined}
-                      className={`focus-ring relative flex w-full items-start gap-3 rounded-lg py-2.5 pl-4 pr-3 text-left transition-colors ${
-                        active ? "bg-indigo-50" : "hover:bg-slate-50"
-                      }`}
-                    >
-                      {active && <span className="absolute inset-y-1 left-0 w-1 rounded-r bg-indigo-600" aria-hidden />}
-                      <span className="mt-0.5 shrink-0">
-                        {st === "done" ? (
-                          <CheckCircle2 className="h-5 w-5 text-emerald-600" aria-label="Đã xong" />
-                        ) : locked ? (
-                          <Lock className="h-5 w-5 text-ink-400" aria-label="Chờ làm lại" />
-                        ) : (
-                          <Circle className="h-5 w-5 text-ink-400" aria-label="Chưa làm" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className={`block text-sm font-semibold ${active ? "text-indigo-700" : "text-ink-900"}`}>
-                          {i + 1}. {s.label}
-                        </span>
-                        <span className="block text-xs text-ink-500">
-                          {s.key === "retest" ? `${retestLive?.length ?? 0} câu chờ · ${s.hint}` : s.key === "practice" ? `Đạt ${practice.passed}/${practice.total} bài` : s.key === "study" && real ? "Việc cần làm và tài liệu" : s.hint}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-          </nav>
-          <div data-other-tasks className="border-t border-line pt-4">
-            <OtherTasks others={others} live={live} reload={reload} />
-          </div>
-        </aside>
-
+      <div className="mt-5">
         <section ref={contentRef} aria-labelledby="step-heading" className="min-w-0 scroll-mt-20">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-4">
-            <div>
-              <p className="text-sm text-ink-500">
-                Bước {stepIndex + 1}/{steps.length}
-              </p>
-              <h2 id="step-heading" className="text-xl font-semibold text-ink-900">
-                {stepMeta.label}
-              </h2>
-            </div>
-            {stepIndex < steps.length - 1 && current !== "retest" && (
-              <button type="button" className="btn-ghost" onClick={() => goTo(steps[stepIndex + 1].key)}>
-                Bước tiếp
-                <ChevronRight className="h-4 w-4" aria-hidden />
-              </button>
-            )}
-          </div>
+          <h2 id="step-heading" className="sr-only">
+            {stepMeta.label}
+          </h2>
 
           {retestPending && current !== "retest" && (
             <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm" role="status">
@@ -353,10 +330,10 @@ export function TodayView() {
               </div>
             ) : (
               <div className="max-w-2xl">
-                <p className="mb-5 text-sm text-ink-500">
-                  Bạn cần làm lại các câu sai của buổi trước rồi mới học được nội dung mới. Câu đúng không còn chặn buổi học và được hỏi lại sau 3, 7, 16 ngày ở trang Luyện tập; câu sai lại vẫn chờ ở buổi sau, và sai lần thứ 3 thì thôi chặn.
-                </p>
+                <p className="mb-4 text-sm text-ink-500">Làm lại các câu sai của buổi trước rồi mới học nội dung mới.</p>
                 <QuizRunner
+                  saveKey={quizKey("retest")}
+                  onStart={() => setRedoing(true)}
                   items={retestLive ?? []}
                   finishLabel="Hoàn tất làm lại"
                   onFinish={async (r) => {
@@ -380,7 +357,7 @@ export function TodayView() {
               </div>
             ))}
 
-          {current === "study" && (
+          {current === "study" && !folded && (
             <div className="space-y-5">
               {real ? <TaskStudyCorner task={task} courseId={today.courseId} /> : <StudyCorner />}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -419,6 +396,7 @@ export function TodayView() {
                   onSaved={(status) => {
                     setTask((t) => ({ ...t, status }));
                     complete("log");
+                    if (live) void reload(); // the week's count and the finished card come from the server
                   }}
                 />
               )}
@@ -429,7 +407,17 @@ export function TodayView() {
             (quizResults ? (
               <div className="max-w-2xl space-y-4">
                 <QuizSummary results={quizResults} />
-                <p className="text-sm text-ink-500">Buổi học đã xong. Kết quả được tính vào báo cáo tuần.</p>
+                {logged ? (
+                  <p className="text-sm text-ink-500">Buổi học đã xong. Kết quả được tính vào báo cáo tuần.</p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <button type="button" className="btn-primary" onClick={() => goTo("log")}>
+                      Ghi nhật ký
+                      <ChevronRight className="h-4 w-4" aria-hidden />
+                    </button>
+                    <span className="text-sm text-ink-500">Còn bước ghi nhật ký để xong buổi học.</span>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="max-w-2xl">
@@ -438,7 +426,9 @@ export function TodayView() {
                     <p className="text-sm text-ink-700">
                       {real && quizLive === null
                         ? "Đang tải câu hỏi…"
-                        : quizLive?.canGenerate
+                        : quizLive?.queued
+                          ? `${quizLive.queued} câu của môn này đang chờ làm lại, sẽ được hỏi trước buổi học kế tiếp.`
+                          : quizLive?.canGenerate
                           ? "Môn này chưa có câu hỏi luyện tập. AI có thể soạn câu hỏi từ tài liệu của nhiệm vụ này."
                           : "Môn này chưa có câu hỏi và chưa có tài liệu để soạn câu hỏi. Bạn đã xong buổi học hôm nay."}
                     </p>
@@ -450,7 +440,7 @@ export function TodayView() {
                   </div>
                 ) : (
                   <>
-                    {real && quizLive?.canGenerate && quizLive.want !== undefined && quizLive.items.length < quizLive.want && (
+                    {real && startedTask !== task.id && quizLive?.canGenerate && quizLive.want !== undefined && quizLive.items.length < quizLive.want && (
                       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-slate-50 px-4 py-3 text-sm text-ink-700">
                         <span>
                           Mới có {quizLive.items.length}/{quizLive.want} câu cho nhiệm vụ này. AI có thể soạn thêm {quizLive.want - quizLive.items.length} câu từ tài liệu (nên bấm trước khi bắt đầu làm).
@@ -460,10 +450,9 @@ export function TodayView() {
                         </button>
                       </div>
                     )}
-                    <p className="mb-5 text-sm text-ink-500">
-                      {(real ? quizLive?.items.length : quizItems.length) ?? 0} câu cuối buổi. Trả lời trước, xem giải thích sau. Câu sai sẽ phải làm lại trước buổi học của ngày hôm sau.
-                    </p>
                     <QuizRunner
+                      saveKey={quizKey("quiz")}
+                      onStart={() => setStartedTask(task.id)}
                       items={real ? quizLive?.items ?? [] : quizItems}
                       onFinish={async (r) => {
                         setQuizResults(r);
@@ -477,9 +466,11 @@ export function TodayView() {
             ))}
         </section>
 
-        <div data-other-tasks className="border-t border-line pt-4 lg:hidden">
-          <OtherTasks others={others} live={live} reload={reload} />
-        </div>
+        {!focus && (
+          <div data-other-tasks className="mt-6 border-t border-line pt-4">
+            <OtherTasks others={others} live={live} reload={reload} />
+          </div>
+        )}
       </div>
     </div>
   );
