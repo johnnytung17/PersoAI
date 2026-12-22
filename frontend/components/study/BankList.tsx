@@ -10,10 +10,11 @@ const LETTERS = ["A", "B", "C", "D", "E"];
 const PAGE = 20;
 
 /** The student's own uploaded questions: see how they did on each, edit one, or delete one. `version` changes when the bank changes elsewhere. */
-export function BankList({ course, version, onChanged }: { course: string; version: number; onChanged: () => void }) {
+export function BankList({ course, version, chapters, onChanged }: { course: string; version: number; chapters: { name: string | null; n: number }[]; onChanged: () => void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ id: number; draft: QuestionDraft } | null>(null);
+  const [editing, setEditing] = useState<{ id: number; draft: QuestionDraft; chapter: string } | null>(null);
+  const [bulk, setBulk] = useState("");
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState(PAGE);
 
@@ -30,12 +31,24 @@ export function BankList({ course, version, onChanged }: { course: string; versi
   async function save() {
     if (!editing) return;
     setBusy(true);
-    const r = await apiOrError(`/study/bank/${editing.id}`, { method: "PATCH", body: editing.draft });
+    const r = await apiOrError(`/study/bank/${editing.id}`, { method: "PATCH", body: { ...editing.draft, chapter: editing.chapter } });
     setBusy(false);
     if (r.error) return setError(r.error);
     setEditing(null);
     setError(null);
     await load();
+    onChanged();
+  }
+
+  async function setAll() {
+    setBusy(true);
+    const r = await apiOrError("/study/bank/chapter", { method: "POST", body: { course, chapterName: bulk } });
+    setBusy(false);
+    if (r.error) return setError(r.error);
+    setBulk("");
+    setError(null);
+    await load();
+    onChanged();
   }
 
   async function remove(row: Row) {
@@ -58,12 +71,30 @@ export function BankList({ course, version, onChanged }: { course: string; versi
           {error}
         </p>
       )}
+      <datalist id="bank-chapters">
+        {chapters.filter((c) => c.name).map((c) => (
+          <option key={c.name} value={c.name!} />
+        ))}
+      </datalist>
+      {chapters.some((c) => c.name === null) && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm">
+          <span className="text-ink-700">{chapters.find((c) => c.name === null)!.n} câu chưa có chương. Đặt cùng một chương:</span>
+          <input list="bank-chapters" type="text" maxLength={60} placeholder="Ví dụ: Chương 2" aria-label="Tên chương cho các câu chưa có chương" className="min-w-0 flex-1 basis-40 rounded-lg border border-slate-300 bg-white px-2 py-1" value={bulk} onChange={(e) => setBulk(e.target.value)} />
+          <button type="button" className="btn-ghost px-3 py-1.5 text-sm" disabled={busy || !bulk.trim()} onClick={() => void setAll()}>
+            Áp dụng
+          </button>
+        </div>
+      )}
       <ul className="divide-y divide-slate-200 border-t border-slate-200">
         {rows.slice(0, shown).map((r, i) => (
           <li key={r.id} className="py-3">
             {editing?.id === r.id ? (
               <div>
-                <QuestionFields id={`bank-${r.id}`} label={`câu ${i + 1}`} value={editing.draft} onChange={(draft) => setEditing({ id: r.id, draft })} />
+                <QuestionFields id={`bank-${r.id}`} label={`câu ${i + 1}`} value={editing.draft} onChange={(draft) => setEditing({ ...editing, draft })} />
+                <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-ink-700">Chương</span>
+                  <input list="bank-chapters" type="text" maxLength={60} placeholder="Chưa phân chương" className="min-w-0 flex-1 basis-40 rounded-lg border border-slate-300 px-2 py-1" value={editing.chapter} onChange={(e) => setEditing({ ...editing, chapter: e.target.value })} />
+                </label>
                 <p className="mt-2 text-xs text-ink-500">Giải thích cũ (nếu có) sẽ bị bỏ khi bạn sửa nội dung.</p>
                 <div className="mt-2 flex gap-2">
                   <button type="button" className="btn-primary px-3 py-1.5 text-sm" disabled={busy} onClick={() => void save()}>
@@ -80,11 +111,12 @@ export function BankList({ course, version, onChanged }: { course: string; versi
                 <div className="min-w-0 flex-1">
                   <p className="whitespace-pre-line break-words text-sm text-ink-900">{r.stem}</p>
                   <p className="mt-1 text-xs text-ink-500">
+                    {r.topic && <span className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 font-medium text-ink-700">{r.topic}</span>}
                     Đáp án {LETTERS[r.key]} · {r.options.length} lựa chọn ·{" "}
                     {r.attempts === 0 ? "chưa làm" : `đúng ${r.correct}/${r.attempts} lần${r.lastCorrect === false ? " · lần gần nhất sai" : ""}`}
                   </p>
                 </div>
-                <button type="button" className="shrink-0 rounded-lg p-1.5 text-ink-500 hover:bg-slate-100" aria-label={`Sửa câu ${i + 1}`} disabled={busy} onClick={() => setEditing({ id: r.id, draft: { stem: r.stem, options: r.options, key: r.key } })}>
+                <button type="button" className="shrink-0 rounded-lg p-1.5 text-ink-500 hover:bg-slate-100" aria-label={`Sửa câu ${i + 1}`} disabled={busy} onClick={() => setEditing({ id: r.id, chapter: r.topic ?? "", draft: { stem: r.stem, options: r.options, key: r.key } })}>
                   <Pencil className="h-4 w-4" aria-hidden />
                 </button>
                 <button type="button" className="shrink-0 rounded-lg p-1.5 text-rose-700 hover:bg-rose-50" aria-label={`Xoá câu ${i + 1}`} disabled={busy} onClick={() => void remove(r)}>

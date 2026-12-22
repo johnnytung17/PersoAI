@@ -106,6 +106,12 @@ function check(raw: Raw): BankQuestion | string {
   };
 }
 
+/** "2.5" or "2.10." is question 5 of chapter 2: the chapter is the number before the first dot. A plain "Câu 7" has no chapter. */
+export function chapterFromLabel(label: unknown): string | null {
+  const m = typeof label === 'string' ? /^\s*(\d{1,3})\s*\.\s*\d/.exec(label) : null;
+  return m ? `Chương ${Number(m[1])}` : null;
+}
+
 /** One question the student reviewed on screen ({ stem, options, key, hint?, whyCorrect?, topic? }): the same checks as an uploaded file. */
 export function checkReviewed(input: unknown): BankQuestion | string {
   if (!input || typeof input !== 'object') return 'Câu hỏi không hợp lệ.';

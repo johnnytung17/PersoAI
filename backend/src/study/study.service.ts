@@ -5,7 +5,8 @@ import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
 import { InsightsService, SKILLS } from '../insights/insights.service';
 import { QuizItemOut, QuizService } from '../quiz/quiz.service';
-import { BankParse, BankQuestion, BankRowError, MAX_BANK_CHARS, MAX_BANK_ROWS, MAX_PROVIDED_PER_COURSE, checkReviewed, parseBank, parseBankLines } from './question-bank';
+import type { QueryResultRow } from 'pg';
+import { BankParse, BankQuestion, BankRowError, MAX_BANK_CHARS, MAX_BANK_ROWS, MAX_PROVIDED_PER_COURSE, checkReviewed, parseBank, parseBankLines, chapterFromLabel } from './question-bank';
 
 /** Quizzes a student may generate in 24 hours (the LLM cost cap is shared by every account). */
 export const QUIZ_PER_DAY = 20;
@@ -18,6 +19,7 @@ const SCAN_MAX_B64 = 14_000_000; // per file, base64 characters (a 10 MB scanned
 const SCAN_MAX_TOTAL_B64 = 24_000_000;
 
 type Llm = { model: string; tokensIn: number; tokensOut: number; costUsd: number };
+type ChapterPlan = { mode: 'number' | 'name' | 'none'; name: string | null };
 type Doc = { id: number; name: string };
 type Generated = {
   topic: string;
@@ -71,6 +73,7 @@ export class StudyService {
       quota: { used, max: QUIZ_PER_DAY },
       maxDocuments: MAX_DOCS,
       provided: await this.providedCount(uid, course),
+      chapters: await this.bankChapters(uid, course),
     };
   }
 
@@ -80,7 +83,7 @@ export class StudyService {
    * Saves the questions of an uploaded CSV/JSON file as the student's own (origin 'provided', never shown to others).
    * Valid rows are saved even when other rows are wrong; the wrong ones come back with their row number.
    */
-  async uploadBank(uid: string, body: { course?: unknown; filename?: unknown; content?: unknown; contentB64?: unknown }) {
+  async uploadBank(uid: string, body: { course?: unknown; filename?: unknown; content?: unknown; contentB64?: unknown; chapterMode?: unknown; chapterName?: unknown }) {
     const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
     const filename = typeof body.filename === 'string' ? body.filename : '';
     let parsed: BankParse;
@@ -99,7 +102,7 @@ export class StudyService {
         text = true;
       } else parsed = parseBank(body.content, filename);
     }
-    return this.saveQuestions(uid, course, parsed.questions, parsed.errors, text);
+    return this.saveQuestions(uid, course, parsed.questions, parsed.errors, text, this.chapterPlan(body));
   }
 
   /**
@@ -134,26 +137,24 @@ export class StudyService {
   }
 
   /** Saves the questions the student confirmed after a scan. Every question is checked again: the browser is not trusted. */
-  async saveScanned(uid: string, body: { course?: unknown; questions?: unknown }) {
+  async saveScanned(uid: string, body: { course?: unknown; questions?: unknown; chapterMode?: unknown; chapterName?: unknown }) {
     const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
     const list = Array.isArray(body.questions) ? body.questions : [];
     if (!list.length) throw new BadRequestException('Chưa có câu nào để lưu.');
     if (list.length > MAX_BANK_ROWS) throw new BadRequestException(`Mỗi lần lưu tối đa ${MAX_BANK_ROWS} câu.`);
-    const questions: (BankQuestion & { row: number })[] = [];
+    const questions: (BankQuestion & { row: number; label?: string })[] = [];
     const errors: BankRowError[] = [];
     list.forEach((raw, i) => {
       const q = checkReviewed(raw);
       if (typeof q === 'string') errors.push({ row: 0, message: `Câu ${i + 1}: ${q}` });
-      else questions.push({ ...q, row: i + 1 });
+      else questions.push({ ...q, row: i + 1, label: typeof (raw as { label?: unknown })?.label === 'string' ? (raw as { label: string }).label.slice(0, 12) : undefined });
     });
-    return this.saveQuestions(uid, course, questions, errors, true);
+    return this.saveQuestions(uid, course, questions, errors, true, this.chapterPlan(body));
   }
 
-  private async saveQuestions(uid: string, course: string, questions: (BankQuestion & { row: number; label?: string })[], errors: BankRowError[], text: boolean) {
+  private async saveQuestions(uid: string, course: string, questions: (BankQuestion & { row: number; label?: string })[], errors: BankRowError[], text: boolean, plan: ChapterPlan = { mode: 'none', name: null }) {
     const parsed = { questions, errors };
     const err = (row: number | string, message: string) => (text ? { row: 0, message: `Câu ${row}: ${message}` } : { row: Number(row), message });
-    const known = await this.topics(uid, course);
-    const topicOf = new Map(known.map((t) => [topicKey(t.name), t.id]));
     const added = await this.db.tx(async (q) => {
       await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`bank:${uid}`]);
       const have = await q<{ stem: string }>(`SELECT stem FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired'`, [uid, course]);
@@ -169,10 +170,12 @@ export class StudyService {
           parsed.errors.push(err(it.label ?? it.row, `Mỗi môn lưu tối đa ${MAX_PROVIDED_PER_COURSE} câu của bạn.`));
           continue;
         }
+        // A topic named in the file wins; otherwise the student's choice: the chapter from the number ("2.5" → Chương 2), one name for all, or none.
+        const chapter = it.topic ?? (plan.mode === 'number' ? chapterFromLabel(it.label) : plan.mode === 'name' ? plan.name : null);
         await q(
           `INSERT INTO quiz_item (user_id, course_id, topic_id, origin, stem, options, key, hint, why_correct, why_wrong, status)
            VALUES ($1, $2, $3, 'provided', $4, $5, $6, $7, $8, $9, 'active')`,
-          [uid, course, it.topic ? topicOf.get(topicKey(it.topic)) ?? null : null, it.stem, JSON.stringify(it.options), it.key, it.hint, it.whyCorrect, it.whyWrong ? JSON.stringify(it.whyWrong) : null],
+          [uid, course, chapter ? await this.topicId(q, uid, course, chapter) : null, it.stem, JSON.stringify(it.options), it.key, it.hint, it.whyCorrect, it.whyWrong ? JSON.stringify(it.whyWrong) : null],
         );
         stems.add(topicKey(it.stem));
         room--;
@@ -182,6 +185,57 @@ export class StudyService {
     });
     parsed.errors.sort((a, b) => a.row - b.row);
     return { added, rejected: parsed.errors.length, errors: parsed.errors.slice(0, 50), total: await this.providedCount(uid, course) };
+  }
+
+  /** How the student wants new questions grouped: chapterMode 'number' | 'name' (+ chapterName) | 'none'. */
+  private chapterPlan(body: { chapterMode?: unknown; chapterName?: unknown }): ChapterPlan {
+    const mode = body.chapterMode === undefined || body.chapterMode === null ? 'none' : body.chapterMode;
+    if (mode !== 'number' && mode !== 'name' && mode !== 'none') throw new BadRequestException('Cách phân chương không hợp lệ.');
+    if (mode !== 'name') return { mode, name: null };
+    const name = this.chapterName(body.chapterName);
+    if (!name) throw new BadRequestException('Hãy nhập tên chương.');
+    return { mode, name };
+  }
+
+  private chapterName(v: unknown): string | null {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== 'string') throw new BadRequestException('Tên chương không hợp lệ.');
+    const name = v.replace(/\s+/g, ' ').trim();
+    if (name.length > 60) throw new BadRequestException('Tên chương tối đa 60 ký tự.');
+    return name || null;
+  }
+
+  /** The student's topic of that name for the course (a chapter is a topic of their own), created if missing. */
+  private async topicId(q: <R extends QueryResultRow>(sql: string, params?: unknown[]) => Promise<R[]>, uid: string, course: string, name: string): Promise<number> {
+    const rows = await q<{ id: number; name: string }>('SELECT id, name FROM topic WHERE course_id = $1 AND (owner_id IS NULL OR owner_id = $2) ORDER BY (owner_id IS NULL), id', [course, uid]);
+    const found = rows.find((t) => topicKey(t.name) === topicKey(name));
+    if (found) return found.id;
+    const [row] = await q<{ id: number }>(`INSERT INTO topic (course_id, owner_id, name, source) VALUES ($1, $2, $3, 'confirmed') RETURNING id`, [course, uid, name]);
+    return row.id;
+  }
+
+  /** Chapters of the uploaded bank with their question counts (name null = no chapter). */
+  private async bankChapters(uid: string, course: string): Promise<{ name: string | null; n: number }[]> {
+    const rows = await this.db.query<{ name: string | null; n: string }>(
+      `SELECT t.name, COUNT(*) AS n FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
+        WHERE q.user_id = $1 AND q.course_id = $2 AND q.origin = 'provided' AND q.status <> 'retired' GROUP BY t.name ORDER BY (t.name IS NULL), t.name`,
+      [uid, course],
+    );
+    const num = (n: string | null) => Number(/\d+/.exec(n ?? '')?.[0] ?? Infinity);
+    return rows.map((r) => ({ name: r.name, n: Number(r.n) })).sort((a, b) => (a.name === null ? 1 : b.name === null ? -1 : num(a.name) - num(b.name) || a.name.localeCompare(b.name, 'vi')));
+  }
+
+  /** Puts every question that has no chapter into one chapter (for questions uploaded before chapters existed). */
+  async setChapterForUnassigned(uid: string, body: { course?: unknown; chapterName?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    const name = this.chapterName(body.chapterName);
+    if (!name) throw new BadRequestException('Hãy nhập tên chương.');
+    const changed = await this.db.tx(async (q) => {
+      const id = await this.topicId(q, uid, course, name);
+      const r = await q(`UPDATE quiz_item SET topic_id = $3 WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired' AND topic_id IS NULL RETURNING id`, [uid, course, id]);
+      return r.length;
+    });
+    return { changed, chapters: await this.bankChapters(uid, course) };
   }
 
   /** Removes every question the student uploaded for a course (their answers to them go with them). */
@@ -202,22 +256,25 @@ export class StudyService {
         GROUP BY q.id, t.name ORDER BY q.id LIMIT ${MAX_PROVIDED_PER_COURSE}`,
       [uid, course],
     );
-    return { items: rows.map((r) => ({ id: r.id, stem: r.stem, options: r.options, key: r.key, topic: r.topic, attempts: Number(r.attempts), correct: Number(r.correct), lastCorrect: r.last_ok })) };
+    return { chapters: await this.bankChapters(uid, course), items: rows.map((r) => ({ id: r.id, stem: r.stem, options: r.options, key: r.key, topic: r.topic, attempts: Number(r.attempts), correct: Number(r.correct), lastCorrect: r.last_ok })) };
   }
 
   /** Practice round from the uploaded bank (5 or 10 questions). Like new AI questions, it waits until today's reviews are done. */
-  async practiceBank(uid: string, body: { course?: unknown; count?: unknown }) {
+  async practiceBank(uid: string, body: { course?: unknown; count?: unknown; chapter?: unknown }) {
     const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
     const count = body.count === undefined ? 5 : Number(body.count);
     if (![5, 10].includes(count)) throw new BadRequestException('Số câu phải là 5 hoặc 10.');
     if ((await this.providedCount(uid, course)) === 0) throw new BadRequestException('Bộ câu hỏi của bạn đang trống. Hãy tải file lên trước.');
     await this.quiz.assertReviewsDone(uid, course);
-    const items = await this.quiz.practiceBank(uid, course, count);
+    // One chapter (its name), questions without a chapter ('' ), or all of them (absent).
+    const chapter = body.chapter === undefined || body.chapter === null ? undefined : typeof body.chapter === 'string' ? body.chapter.trim() : (() => { throw new BadRequestException('Chương không hợp lệ.'); })();
+    const items = await this.quiz.practiceBank(uid, course, count, chapter);
+    if (!items.length) throw new BadRequestException('Chương này chưa có câu nào.');
     return { items, requested: count };
   }
 
   /** Edit one uploaded question (text, options, correct option). Checked like an upload; it may not duplicate another of the student's questions. */
-  async updateBankItem(uid: string, id: number, body: { stem?: unknown; options?: unknown; key?: unknown }) {
+  async updateBankItem(uid: string, id: number, body: { stem?: unknown; options?: unknown; key?: unknown; chapter?: unknown }) {
     const [row] = await this.db.query<{ course_id: string; hint: string | null; why_correct: string | null }>(`SELECT course_id, hint, why_correct FROM quiz_item WHERE id = $1 AND user_id = $2 AND origin = 'provided' AND status <> 'retired'`, [id, uid]);
     if (!row) throw new NotFoundException('Không tìm thấy câu hỏi.');
     const q = checkReviewed({ stem: body.stem, options: body.options, key: body.key });
@@ -225,7 +282,12 @@ export class StudyService {
     const others = await this.db.query<{ stem: string }>(`SELECT stem FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired' AND id <> $3`, [uid, row.course_id, id]);
     if (others.some((o) => topicKey(o.stem) === topicKey(q.stem))) throw new BadRequestException('Câu này đã có trong bộ câu hỏi của bạn.');
     // The old explanations belong to the old wording and options, so they are dropped.
-    await this.db.query(`UPDATE quiz_item SET stem = $3, options = $4, key = $5, why_correct = NULL, why_wrong = NULL WHERE id = $1 AND user_id = $2`, [id, uid, q.stem, JSON.stringify(q.options), q.key]);
+    // chapter: absent = unchanged, '' or null = none, text = that chapter.
+    const chapter = body.chapter === undefined ? undefined : this.chapterName(body.chapter);
+    await this.db.tx(async (t) => {
+      const topic = chapter === undefined ? undefined : chapter ? await this.topicId(t, uid, row.course_id, chapter) : null;
+      await t(`UPDATE quiz_item SET stem = $3, options = $4, key = $5, why_correct = NULL, why_wrong = NULL${topic === undefined ? '' : ', topic_id = $6'} WHERE id = $1 AND user_id = $2`, [id, uid, q.stem, JSON.stringify(q.options), q.key, ...(topic === undefined ? [] : [topic])]);
+    });
     return { id, stem: q.stem, options: q.options, key: q.key };
   }
 

@@ -58,6 +58,13 @@ export class StudyController {
     return this.study.practiceBank(uid, body ?? {});
   }
 
+  /** Puts the questions that have no chapter into one chapter. */
+  @Post('bank/chapter')
+  @HttpCode(200)
+  setChapter(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.study.setChapterForUnassigned(uid, body ?? {});
+  }
+
   @Patch('bank/:id')
   updateBankItem(@CurrentUser() uid: string, @Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.study.updateBankItem(uid, this.itemId(id), body ?? {});

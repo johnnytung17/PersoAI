@@ -3,6 +3,7 @@
 import { CircleHelp, Download, FileText, Trash2, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
+import { ChapterPicker, chapterBody, type ChapterChoice } from "@/components/study/ChapterPicker";
 import { BankList } from "@/components/study/BankList";
 import { ScanReview, type ScannedQuestion } from "@/components/study/ScanReview";
 
@@ -52,7 +53,7 @@ async function shrink(file: File): Promise<string> {
 }
 
 /** Upload a CSV/JSON question bank: these questions are used first in end-of-session quizzes, AI only fills what is missing. */
-export function QuestionBankPanel({ course, courseName, provided, onChanged, onPractice, practicing }: { course: string; courseName: string; provided: number; onChanged: () => void; onPractice: (count: 5 | 10) => Promise<string | null>; practicing: boolean }) {
+export function QuestionBankPanel({ course, courseName, provided, onChanged, onPractice, practicing, chapters }: { course: string; courseName: string; provided: number; onChanged: () => void; onPractice: (count: 5 | 10, chapter?: string) => Promise<string | null>; practicing: boolean; chapters: { name: string | null; n: number }[] }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<UploadResult | null>(null);
@@ -63,6 +64,8 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
   const [uploads, setUploads] = useState<{ name: string; added: number; rejected: number }[]>([]);
 
   const [listOpen, setListOpen] = useState(false);
+  const [chapter, setChapter] = useState<ChapterChoice>({ mode: "none", name: "" });
+  const [practiceChapter, setPracticeChapter] = useState("all"); // "all", "none" (no chapter) or a chapter name
   const [practiceError, setPracticeError] = useState<string | null>(null);
   const [practiceCount, setPracticeCount] = useState<5 | 10>(5);
   const [scan, setScan] = useState<(ScanResult & { label: string }) | null>(null);
@@ -81,6 +84,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
       const r = await apiOrError<ScanResult>("/study/bank/scan", { method: "POST", body: { course, files: sent } });
       if (!r.data) return setError(r.error ?? "Chưa quét được file.");
       if (r.data.questions.length === 0) return setError(r.data.errors[0]?.message ?? "AI không tìm thấy câu hỏi trắc nghiệm nào. Hãy chụp rõ hơn, và đảm bảo mỗi câu có 4–5 lựa chọn cùng đáp án.");
+      if (r.data.questions.some((q) => /^\d+\.\d/.test(q.label ?? ""))) setChapter((c) => (c.mode === "none" ? { ...c, mode: "number" } : c)); // numbers like 2.5 → suggest chapters from them
       setScan({ ...r.data, label: files.length === 1 ? files[0].name : `${files.length} ảnh` });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Chưa quét được file.");
@@ -93,7 +97,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
   async function saveScan(questions: ScannedQuestion[]) {
     if (!scan) return;
     setBusy(true);
-    const body = { course, questions: questions.map((q) => ({ stem: q.stem, options: q.options, key: q.key, hint: q.hint, whyCorrect: q.whyCorrect, topic: q.topic })) };
+    const body = { course, ...chapterBody(chapter), questions: questions.map((q) => ({ stem: q.stem, options: q.options, key: q.key, hint: q.hint, whyCorrect: q.whyCorrect, topic: q.topic, label: q.label })) };
     const r = await apiOrError<UploadResult>("/study/bank/save", { method: "POST", body });
     setBusy(false);
     if (!r.data) return setError(r.error ?? "Chưa lưu được.");
@@ -105,7 +109,8 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
 
   async function startPractice() {
     setPracticeError(null);
-    setPracticeError(await onPractice(practiceCount));
+    const stillThere = practiceChapter === "all" || chapters.some((c) => (c.name ?? "none") === practiceChapter);
+    setPracticeError(await onPractice(practiceCount, !stillThere || practiceChapter === "all" ? undefined : practiceChapter === "none" ? "" : practiceChapter));
   }
 
   async function pickMany(list: FileList | null | undefined) {
@@ -130,7 +135,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
     if (file.size > (binary ? 10_000_000 : 1_000_000)) return setError(binary ? "File lớn hơn 10 MB." : "File lớn hơn 1 MB.");
     setBusy(true);
     // PDF/DOCX go as base64 (the server reads the text); CSV, JSON and TXT go as text.
-    const body = binary ? { course, filename: file.name, contentB64: toBase64(await file.arrayBuffer()) } : { course, filename: file.name, content: await file.text() };
+    const body = { ...chapterBody(chapter), ...(binary ? { course, filename: file.name, contentB64: toBase64(await file.arrayBuffer()) } : { course, filename: file.name, content: await file.text() }) };
     const r = await apiOrError<UploadResult>("/study/bank", { method: "POST", body });
     setBusy(false);
     if (input.current) input.current.value = "";
@@ -253,6 +258,8 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
         </div>
       )}
 
+      <ChapterPicker value={chapter} onChange={setChapter} disabled={busy} />
+
       {provided === 0 && !scan && (
         <div
           onDragOver={(e) => {
@@ -300,6 +307,21 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
             <option value={5}>5 câu</option>
             <option value={10}>10 câu</option>
           </select>
+          {chapters.length > 1 || (chapters.length === 1 && chapters[0].name !== null) ? (
+            <>
+              <label className="sr-only" htmlFor="practice-chapter">
+                Chương
+              </label>
+              <select id="practice-chapter" className="min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm" value={practiceChapter} onChange={(e) => setPracticeChapter(e.target.value)}>
+                <option value="all">Tất cả chương ({provided})</option>
+                {chapters.map((c) => (
+                  <option key={c.name ?? "none"} value={c.name ?? "none"}>
+                    {c.name ?? "Chưa phân chương"} ({c.n})
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : null}
           <button type="button" className="ml-auto inline-flex items-center gap-1 whitespace-nowrap text-sm text-indigo-600 hover:underline" aria-expanded={listOpen} onClick={() => setListOpen((v) => !v)}>
             {listOpen ? "Ẩn danh sách" : `Xem danh sách (${provided})`}
           </button>
@@ -310,7 +332,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
           {practiceError}
         </p>
       )}
-      {provided > 0 && !scan && listOpen && <BankList course={course} version={provided} onChanged={onChanged} />}
+      {provided > 0 && !scan && listOpen && <BankList course={course} version={provided} chapters={chapters} onChanged={onChanged} />}
       {provided > 0 && !scan && <p className="mt-2 text-xs text-ink-500">Luyện ưu tiên câu chưa làm, rồi câu lần gần nhất sai. Câu bạn làm sai được nhắc lại sau 1, 3, 7, 16 ngày.</p>}
 
       {scan && <ScanReview initial={scan.questions} errors={scan.errors.map((e) => e.message)} warnings={scan.warnings} busy={busy} onSave={(q) => void saveScan(q)} onCancel={() => setScan(null)} />}

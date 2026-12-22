@@ -191,6 +191,38 @@ async function body() {
   check('Xoá một câu → còn n-1 câu', del.status === 200 && del.json.total === before - 1 && own(uidA) === before - 1, JSON.stringify(del.json));
   check('Xoá lại câu đã xoá → 404', (await a.call('DELETE', `/study/bank/${target.id}`)).status === 404);
 
+
+  // ---- chapters: from the question number, one name for all, or none; practice by chapter
+  const q5 = (stem, label) => ({ stem, options: ['một', 'hai', 'ba', 'bốn'], key: 1, label });
+  const ch1 = await a.call('POST', '/study/bank/save', { course: 'csdl', chapterMode: 'number', questions: [q5('Chương hai câu năm có đề này', '2.5.'), q5('Chương hai câu mười có đề này', '2.10'), q5('Chương ba câu một có đề này', '3.1'), q5('Câu bảy không có chương nào cả', '7')] });
+  check('Lưu theo số câu → 4 câu', ch1.status === 200 && ch1.json.added === 4, JSON.stringify(ch1.json));
+  const chs = (await a.call('GET', '/study/bank?course=csdl')).json;
+  const names = Object.fromEntries(chs.chapters.map((c) => [c.name ?? '', c.n]));
+  check('Chương lấy từ số đầu: Chương 2 có 2 câu, Chương 3 có 1 câu, câu "7" chưa có chương', names['Chương 2'] === 2 && names['Chương 3'] === 1 && names[''] >= 1, JSON.stringify(chs.chapters));
+  check('Chương xếp theo số, "chưa có chương" ở cuối', chs.chapters[0].name === 'Chương 2' && chs.chapters.at(-1).name === null);
+  check('Chế độ tự đặt tên mà thiếu tên → 400', (await a.call('POST', '/study/bank/save', { course: 'csdl', chapterMode: 'name', questions: [q5('Đề không có tên chương nào', '1')] })).status === 400);
+  check('Chế độ phân chương lạ → 400', (await a.call('POST', '/study/bank/save', { course: 'csdl', chapterMode: 'xyz', questions: [q5('Đề có chế độ lạ nào đó', '1')] })).status === 400);
+  const ch2 = await a.call('POST', '/study/bank/save', { course: 'csdl', chapterMode: 'name', chapterName: '  Hóa   hữu cơ ', questions: [q5('Đề thuộc chương tự đặt tên', '1')] });
+  check('Tự đặt tên chương (khoảng trắng được gọn) → 200', ch2.status === 200 && ch2.json.added === 1);
+  check('Tên chương dài quá → 400', (await a.call('POST', '/study/bank/save', { course: 'csdl', chapterMode: 'name', chapterName: 'x'.repeat(61), questions: [q5('Đề có tên chương quá dài', '1')] })).status === 400);
+  const chapters2 = (await a.call('GET', '/study/bank?course=csdl')).json.chapters;
+  check('Chương tự đặt hiện trong danh sách', chapters2.some((c) => c.name === 'Hóa hữu cơ' && c.n === 1), JSON.stringify(chapters2));
+  const p2 = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 5, chapter: 'Chương 2' });
+  const listAll = (await a.call('GET', '/study/bank?course=csdl')).json.items;
+  check('Luyện theo Chương 2 → chỉ 2 câu của chương đó', p2.status === 200 && p2.json.items.length === 2 && p2.json.items.every((i) => listAll.find((x) => String(x.id) === i.id)?.topic === 'Chương 2'), JSON.stringify(p2.json)?.slice(0, 150));
+  const pn = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 5, chapter: '' });
+  check('Luyện câu chưa có chương → toàn câu không có chương', pn.status === 200 && pn.json.items.every((i) => !listAll.find((x) => String(x.id) === i.id)?.topic));
+  check('Luyện chương không có → 400', (await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 5, chapter: 'Chương 99' })).status === 400);
+  const noCh = listAll.find((x) => !x.topic);
+  const setCh = await a.call('PATCH', `/study/bank/${noCh.id}`, { stem: noCh.stem, options: noCh.options, key: noCh.key, chapter: 'Chương 3' });
+  check('Sửa câu: gán vào Chương 3', setCh.status === 200 && (await a.call('GET', '/study/bank?course=csdl')).json.items.find((x) => x.id === noCh.id).topic === 'Chương 3');
+  const unset = await a.call('PATCH', `/study/bank/${noCh.id}`, { stem: noCh.stem, options: noCh.options, key: noCh.key, chapter: null });
+  check('Sửa câu: bỏ chương', unset.status === 200 && (await a.call('GET', '/study/bank?course=csdl')).json.items.find((x) => x.id === noCh.id).topic === null);
+  const bulk = await a.call('POST', '/study/bank/chapter', { course: 'csdl', chapterName: 'Chương 1' });
+  check('Đặt chương cho các câu chưa có chương → không còn câu nào chưa có chương', bulk.status === 200 && bulk.json.changed >= 1 && bulk.json.chapters.every((c) => c.name !== null), JSON.stringify(bulk.json));
+  check('B không thấy chương của A', (await b.call('GET', '/study/bank?course=csdl')).json.chapters.length === 0);
+  check('Đặt chương thiếu tên → 400', (await a.call('POST', '/study/bank/chapter', { course: 'csdl' })).status === 400);
+
   const blank = await b.call('POST', '/study/bank/scan', { course: 'csdl', files: [file('blank.png')] });
   check('AI không đọc được → 422 kèm lời nhắn', blank.status === 422 && /Không đọc được/.test(blank.json?.message ?? ''), JSON.stringify(blank.json));
   const budget = await b.call('POST', '/study/bank/scan', { course: 'csdl', files: [file('budget.png')] });

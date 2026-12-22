@@ -21,6 +21,7 @@ type Overview = {
   quota: { used: number; max: number };
   maxDocuments: number;
   provided: number;
+  chapters: { name: string | null; n: number }[];
 };
 type Quiz = { items: QuizItem[]; note: string | null; all?: boolean };
 type Topic = Insights["topics"][number];
@@ -88,11 +89,11 @@ export function StudyView() {
   }
 
   // A round from the questions the student uploaded (5 or 10): the ones never answered come first.
-  async function practiceBank(n: 5 | 10): Promise<string | null> {
+  async function practiceBank(n: 5 | 10, chapter?: string): Promise<string | null> {
     const course = courseId;
     setBusy("bank");
     setError(null);
-    const r = await apiOrError<{ items: QuizItem[]; requested: number }>("/study/bank/practice", { method: "POST", body: { course, count: n } });
+    const r = await apiOrError<{ items: QuizItem[]; requested: number }>("/study/bank/practice", { method: "POST", body: { course, count: n, ...(chapter === undefined ? {} : { chapter }) } });
     setBusy(null);
     if (current.current !== course) return null;
     if (!r.data) return r.error ?? "Chưa tạo được bài luyện.";
@@ -238,7 +239,7 @@ export function StudyView() {
           </button>
         </section>
       )}
-      <QuestionBankPanel course={courseId} courseName={course?.name ?? ""} provided={data.provided} onChanged={() => void load(courseId)} onPractice={practiceBank} practicing={busy === "bank"} />
+      <QuestionBankPanel course={courseId} courseName={course?.name ?? ""} provided={data.provided} onChanged={() => void load(courseId)} onPractice={practiceBank} practicing={busy === "bank"} chapters={data.chapters} />
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <section aria-labelledby="make-quiz" className="card p-5 sm:p-6">
         <h2 id="make-quiz" className="text-base font-semibold text-ink-900">
