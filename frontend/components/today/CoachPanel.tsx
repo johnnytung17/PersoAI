@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, ChevronDown, RefreshCw } from "lucide-react";
+import { CalendarClock, ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { LEVEL, type SkillStat } from "@/components/insights/InsightsPanel";
@@ -92,7 +92,7 @@ export function CoachPanel({ shownTask, header, children }: { shownTask?: { titl
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         {header}
         {setup && (
-          <button type="button" className="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-dashed border-indigo-600 bg-indigo-50 px-3 py-1.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100" title={setup.reason} onClick={() => go(setup)}>
+          <button type="button" className="btn-ghost px-2 py-1.5 text-sm" title={setup.reason} onClick={() => go(setup)}>
             <CalendarClock className="h-4 w-4" aria-hidden />
             Chọn giờ rảnh
           </button>
@@ -100,12 +100,10 @@ export function CoachPanel({ shownTask, header, children }: { shownTask?: { titl
       </div>
       {children}
       {main && data && (
-        <section aria-label="Nên làm thêm hôm nay" className="card mb-3 px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <RefreshCw className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
-            <p className="min-w-0 flex-1 basis-48 text-sm text-ink-900 [overflow-wrap:anywhere]">
-              <span className="font-semibold">{main.title}</span>
-              <span className="text-ink-500"> · {main.minutes} phút</span>
+        <section aria-label="Nên làm thêm hôm nay" className="mb-3 px-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="min-w-0 flex-1 basis-48 text-sm text-ink-500 [overflow-wrap:anywhere]">
+              Gợi ý thêm: <span className="text-ink-900">{main.title}</span> · {main.minutes} phút
             </p>
             {action(main, "btn-ghost")}
             {rest.length > 0 && (

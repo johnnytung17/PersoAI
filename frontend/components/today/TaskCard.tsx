@@ -1,6 +1,6 @@
 "use client";
 
-import { AlarmClock, CheckCircle2, FileText, Flag, Lock, NotebookPen, Target } from "lucide-react";
+import { AlarmClock, CheckCircle2, Circle, FileText, Flag, Lock, NotebookPen, Target } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { MakeupDialog } from "./MakeupDialog";
@@ -153,6 +153,7 @@ export function TaskBanner({
   courseName,
   steps,
   onPick,
+  onStart,
   quizPending,
   score,
   review,
@@ -162,6 +163,8 @@ export function TaskBanner({
   courseName?: string | null;
   steps: StepTile[];
   onPick: (key: string) => void;
+  /** The main button: open this step and bring it into view. */
+  onStart: (key: string) => void;
   /** The end-of-session questions are still unanswered. */
   quizPending: boolean;
   /** "7/10" once the questions are answered. */
@@ -172,7 +175,7 @@ export function TaskBanner({
 }) {
   const finished = task.status === "Xong";
   const folded = finished && !quizPending && !review;
-  const done = steps.filter((s) => s.done).length;
+  const next = steps.find((s) => !s.done && !s.locked);
   return (
     <section aria-labelledby="task-heading" className={`rounded-lg border p-4 ${finished ? "border-emerald-200 bg-emerald-50" : "border-indigo-200 bg-indigo-50"}`}>
       {finished ? (
@@ -194,43 +197,49 @@ export function TaskBanner({
           )}
         </div>
       ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-x-1.5 text-xs font-semibold text-ink-500">
-            <span>
-              {courseName ? `${courseName} · ` : ""}
-              {task.minutes} phút{task.status === "Bỏ qua" ? " · Bỏ qua" : ""}
-            </span>
-            {task.material && (
-              <span className="flex min-w-0 max-w-full items-center gap-1 text-indigo-600">
-                <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="truncate">{task.material}</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <div className="min-w-0 flex-1 basis-60">
+            <h2 id="task-heading" className="text-lg font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]">
+              {task.title}
+            </h2>
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-ink-500">
+              <span>
+                {courseName ? `${courseName} · ` : ""}
+                {task.minutes} phút{task.status === "Bỏ qua" ? " · Bỏ qua" : ""}
               </span>
-            )}
-            <span className="ml-auto text-indigo-700">
-              {done}/{steps.length} bước
-            </span>
+              {task.material && (
+                <span className="flex min-w-0 max-w-full items-center gap-1 text-indigo-600">
+                  <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">{task.material}</span>
+                </span>
+              )}
+            </p>
           </div>
-          <h2 id="task-heading" className="mt-1 text-lg font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]">
-            {task.title}
-          </h2>
-          <ProgressBar className="mt-2" done={done} total={steps.length} label="Tiến độ buổi học" />
-        </>
+          {next && (
+            <button type="button" className="btn-primary shrink-0" onClick={() => onStart(next.key)}>
+              {steps.some((s) => s.done) ? "Làm tiếp" : "Bắt đầu"}
+            </button>
+          )}
+        </div>
       )}
       <nav aria-label="Các bước của buổi học" hidden={folded}>
-        <ol className="mt-3 flex flex-wrap gap-2">
+        <ol className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
           {steps.map((s, i) => {
-            const Icon = s.done ? CheckCircle2 : s.locked ? Lock : null;
+            const Icon = s.done ? CheckCircle2 : s.locked ? Lock : Circle;
             return (
-              <li key={s.key} className="min-w-[140px] flex-1">
+              <li key={s.key} className="flex items-center gap-2">
+                {i > 0 && <span className="hidden h-px w-5 bg-line-strong sm:block" aria-hidden />}
                 <button
                   type="button"
                   onClick={() => onPick(s.key)}
                   aria-current={s.active ? "step" : undefined}
-                  className={`focus-ring flex min-h-[40px] w-full items-center gap-2 rounded-lg border bg-white px-3 text-left text-sm ${
-                    s.active ? "border-indigo-600 font-semibold text-ink-900 ring-1 ring-indigo-600" : "border-indigo-200 text-ink-700 hover:border-indigo-600"
-                  }`}
+                  className={`focus-ring flex min-h-[36px] items-center gap-1.5 rounded px-1 text-sm hover:underline ${s.active ? "font-semibold text-indigo-700" : "text-ink-500"}`}
                 >
-                  {Icon ? <Icon className={`h-4 w-4 shrink-0 ${s.done ? "text-emerald-600" : "text-ink-400"}`} aria-label={s.done ? "Đã xong" : "Chờ làm lại"} /> : <span aria-hidden>{i + 1}.</span>}
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${s.done ? "text-emerald-600" : s.active && !s.locked ? "fill-indigo-600 text-indigo-600" : ""}`}
+                    aria-label={s.done ? "Đã xong" : s.locked ? "Chờ làm lại" : undefined}
+                    aria-hidden={s.done || s.locked ? undefined : true}
+                  />
                   {s.label}
                 </button>
               </li>
@@ -314,7 +323,7 @@ function LogFields({
           rows={3}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Ví dụ: còn vướng LEFT JOIN ở bài 4…"
+          placeholder="Hôm nay bạn học được gì, còn điều gì chưa rõ?"
           className="field mt-1.5 resize-none"
         />
       </div>
