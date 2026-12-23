@@ -26,9 +26,11 @@ import { api, apiOrError, validatePlan } from "@/lib/api";
 import { realToday } from "@/lib/clock";
 import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
+import { ProgressBar } from "@/components/today/TaskCard";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FadeUp } from "@/components/ui/FadeUp";
 import { Modal } from "@/components/ui/Modal";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import { plan, planDays, planVersions, type PlanDay, type PlanTask, type PlanVersion } from "@/lib/mock";
 import { PlanWizard } from "./PlanWizard";
@@ -460,19 +462,40 @@ type EditForm = { id: string; title: string; minutes: string; day: string; time:
 type PlanMeta = { id: number | null; version: number; title: string; goal: string; budget: number; deadline?: string | null };
 type PlanResponse = { plan: PlanMeta & { status: string }; days: PlanDay[]; versions: PlanVersion[] };
 
+const TITLE = "Kế hoạch tuần";
+
+// Header for the states without a plan card (not set up, loading, no plan this week).
+function PlainHeader() {
+  return (
+    <PageHeader
+      title={TITLE}
+      description="Nhiệm vụ theo ngày, xếp vào giờ rảnh của bạn."
+      actions={
+        <Link href="/gio-ranh" className="btn-ghost">
+          <Clock className="h-4 w-4" aria-hidden />
+          Giờ rảnh
+        </Link>
+      }
+    />
+  );
+}
+
 export function PlanView() {
   const { ready, setup, account, complete } = useDemo();
   const { courses, courseId } = useCourseChoice();
   if (!ready) return null;
   if (!setup.roadmap)
     return (
-      <EmptyState
-        icon={<CalendarPlus className="h-8 w-8" />}
-        title="Không có kế hoạch hoạt động"
-        text="Kế hoạch tuần được soạn từ cột mốc của lộ trình đã xác nhận. Hãy chọn hướng học và xác nhận lộ trình trước."
-        href={!setup.survey ? "/khao-sat" : !setup.course ? "/mon-hoc" : "/lo-trinh"}
-        action={!setup.survey ? "Làm khảo sát" : !setup.course ? "Thêm môn học" : "Chọn hướng học"}
-      />
+      <>
+        <PlainHeader />
+        <EmptyState
+          icon={<CalendarPlus className="h-8 w-8" />}
+          title="Không có kế hoạch hoạt động"
+          text="Kế hoạch tuần được soạn từ cột mốc của lộ trình đã xác nhận. Hãy chọn hướng học và xác nhận lộ trình trước."
+          href={!setup.survey ? "/khao-sat" : !setup.course ? "/mon-hoc" : "/lo-trinh"}
+          action={!setup.survey ? "Làm khảo sát" : !setup.course ? "Thêm môn học" : "Chọn hướng học"}
+        />
+      </>
     );
   if (courses === undefined) return null;
   return <PlanBody key={`${account}-${courseId}`} courseId={courseId} onConfirmed={() => complete("plan")} showNext={!setup.plan} />;
@@ -751,9 +774,20 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
     toast.show(`Bản nháp phiên bản ${version} đã sẵn sàng để bạn xem và sửa`);
   }
 
-  if (mode === "loading") return <p className="text-sm text-ink-500">Đang tải kế hoạch…</p>;
+  const allTasks = days.flatMap((d) => d.tasks);
+  const doneCount = allTasks.filter((t) => t.done).length;
+
+  if (mode === "loading")
+    return (
+      <>
+        <PlainHeader />
+        <p className="text-sm text-ink-500">Đang tải kế hoạch…</p>
+      </>
+    );
   if (mode === "none")
     return (
+      <>
+      <PlainHeader />
       <div className="card flex flex-col items-center gap-4 px-6 py-12 text-center">
         <span className="grid h-14 w-14 place-items-center rounded-full bg-indigo-50 text-indigo-600" aria-hidden>
           <CalendarPlus className="h-7 w-7" />
@@ -775,16 +809,72 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
           </p>
         )}
       </div>
+      </>
     );
 
   return (
     <div className="space-y-5">
+      <section aria-label={TITLE} className="rounded-lg border border-line bg-white p-4 shadow-lift sm:px-6 sm:py-5">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <header className="min-w-0 flex-1 basis-72">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="page-title">{TITLE}</h1>
+              <span className={`pill ${confirmed ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`} role="status">
+                {confirmed ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> : <Pencil className="h-3 w-3" aria-hidden />}
+                {confirmed ? "Đang áp dụng" : "Bản nháp"} · phiên bản {draft.version}
+              </span>
+            </div>
+            <p className="mt-0.5 text-sm text-ink-500 [overflow-wrap:anywhere]">
+              {meta.title.replace(`${TITLE} `, "")} · Mục tiêu: {meta.goal}
+            </p>
+          </header>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-secondary px-3 py-2" title="Lập kế hoạch mới" onClick={() => (live ? setRegenOpen(true) : setWizardOpen(true))}>
+              <CalendarPlus className="h-4 w-4" aria-hidden />
+              Soạn lại
+            </button>
+            {live && (
+              <button type="button" className="btn-secondary px-3 py-2" title="Xếp lại theo giờ rảnh" onClick={() => void reschedule()} disabled={moving}>
+                <CalendarClock className="h-4 w-4" aria-hidden />
+                {moving ? "Đang xếp lại…" : "Xếp lại"}
+              </button>
+            )}
+            <Link href="/gio-ranh" className="btn-secondary px-3 py-2" title="Sửa giờ rảnh trong tuần">
+              <Clock className="h-4 w-4" aria-hidden />
+              Giờ rảnh
+            </Link>
+            {!confirmed && (
+              <button type="button" className="btn-primary px-3 py-2" onClick={confirm} disabled={blocked}>
+                <CalendarCheck2 className="h-4 w-4" aria-hidden />
+                Xác nhận
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-ink-500">
+            {allTasks.length > 0 && (
+              <>
+                <span>
+                  {doneCount}/{allTasks.length} nhiệm vụ xong
+                </span>
+                <ProgressBar className="w-40" done={doneCount} total={allTasks.length} label="Tiến độ tuần" color="bg-emerald-600" />
+              </>
+            )}
+          </div>
+          <button type="button" className="btn-ghost ml-auto px-3 py-1.5" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+            {expanded ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}
+            {expanded ? "Thu gọn lịch" : "Xem nhiều tuần"}
+          </button>
+        </div>
+      </section>
+
       {(showNext || justConfirmed) && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-indigo-600 bg-indigo-50 px-4 py-3 text-sm" role="status">
           <span className="min-w-[220px] flex-1 text-ink-900">
             {justConfirmed
               ? "Thiết lập đã xong. Nhiệm vụ đầu tiên đang chờ bạn ở trang Hôm nay."
-              : "Bước 4/4: xem bản nháp, sửa nếu cần rồi bấm Xác nhận kế hoạch. Kế hoạch chỉ được lưu khi mọi quy tắc chặn đều đạt."}
+              : "Bước 4/4: xem bản nháp, sửa nếu cần rồi bấm Xác nhận. Kế hoạch chỉ được lưu khi mọi quy tắc chặn đều đạt."}
           </span>
           {justConfirmed && (
             <Link href="/" className="btn-primary px-3 py-1.5">
@@ -793,66 +883,13 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
           )}
         </div>
       )}
-      <FadeUp>
-        <div className="card p-5 sm:p-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-semibold text-ink-900">{meta.title}</h2>
-                <span
-                  className={`pill ${confirmed ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}
-                  role="status"
-                >
-                  {confirmed ? (
-                    <>
-                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Đang áp dụng · phiên bản {draft.version}
-                    </>
-                  ) : (
-                    <>
-                      <Pencil className="h-3 w-3" aria-hidden /> Bản nháp · phiên bản {draft.version}
-                    </>
-                  )}
-                </span>
-              </div>
-              <p className="mt-2 flex items-start gap-2 text-sm font-medium text-ink-700">
-                <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" aria-hidden />
-                <span>
-                  <span className="text-ink-500">Mục tiêu: </span>
-                  {meta.goal}
-                </span>
-              </p>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              <button type="button" className="btn-ghost" onClick={() => (live ? setRegenOpen(true) : setWizardOpen(true))}>
-                <CalendarPlus className="h-4 w-4" aria-hidden />
-                Lập kế hoạch mới
-              </button>
-              {live && (
-                <button type="button" className="btn-ghost" onClick={() => void reschedule()} disabled={moving}>
-                  <CalendarClock className="h-4 w-4" aria-hidden />
-                  {moving ? "Đang xếp lại…" : "Xếp lại theo giờ rảnh"}
-                </button>
-              )}
-              <button type="button" className="btn-secondary" onClick={openEdit}>
-                <Pencil className="h-4 w-4" aria-hidden />
-                Sửa nhiệm vụ
-              </button>
-              <button type="button" className="btn-primary" onClick={confirm} disabled={confirmed || blocked}>
-                <CalendarCheck2 className="h-4 w-4" aria-hidden />
-                {confirmed ? "Đã xác nhận" : "Xác nhận kế hoạch"}
-              </button>
-            </div>
-          </div>
-        </div>
-      </FadeUp>
-
       {/* Rule checks are shown only when something needs the student's attention; all-pass stays hidden. */}
       {checks.some((c) => !c.ok) && (
       <FadeUp delay={0.05}>
         <section aria-labelledby="rules-heading" className="card p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="rules-heading" className="label-eyebrow">
-              Cần chú ý trước khi xác nhận
+              {confirmed ? "Cần chú ý" : "Cần chú ý trước khi xác nhận"}
             </h2>
             {blocked && !confirmed && (
               <p className="text-xs font-semibold text-rose-600" role="alert">
@@ -895,12 +932,6 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
             <h2 id="week-heading" className="sr-only">
               Lưới 7 ngày
             </h2>
-            <div className="mb-3 flex justify-end">
-              <button type="button" className="btn-secondary" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-                {expanded ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}
-                {expanded ? "Thu gọn lịch" : "Mở rộng xem tất cả"}
-              </button>
-            </div>
             {expanded ? (
               <>
               <div className="hidden sm:block">
