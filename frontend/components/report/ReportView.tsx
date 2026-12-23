@@ -12,7 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
-  Database,
+  Info,
   Lightbulb,
   ListChecks,
   NotebookTabs,
@@ -310,6 +310,34 @@ function toWeekly(r: ApiReport, courseName: string): WeeklyReport {
   };
 }
 
+// Page title with the course name; the explanation of where the figures come from opens from the info button.
+function ReportHeading({ courseName }: { courseName?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <div className="flex items-center gap-2">
+        <h1 className="page-title min-w-0">
+          Báo cáo tuần{courseName ? ` · ${courseName}` : ""}
+        </h1>
+        <button
+          type="button"
+          className="focus-ring grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-400 hover:bg-indigo-50 hover:text-indigo-600"
+          aria-label="Số liệu này từ đâu"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <Info className="h-[18px] w-[18px]" aria-hidden />
+        </button>
+      </div>
+      {open && (
+        <p className="mt-1 max-w-3xl text-sm text-ink-500">
+          Số liệu 7 ngày tính từ nhật ký và lượt làm bài; AI chỉ diễn giải và đề xuất tối đa 3 thay đổi. {reportNote}.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function ReportView() {
   const { ready, setup, account } = useDemo();
   const { courses, courseId } = useCourseChoice();
@@ -317,6 +345,8 @@ export function ReportView() {
   // RPT-02: no plan → "no active plan"; a plan but no logs → "not enough data".
   if (!setup.plan)
     return (
+      <div className="space-y-5">
+        <ReportHeading />
       <EmptyState
         icon={<BarChart3 className="h-8 w-8" />}
         title="Không có kế hoạch hoạt động"
@@ -324,6 +354,7 @@ export function ReportView() {
         href="/"
         action="Xem các bước thiết lập"
       />
+      </div>
     );
   if (courses === undefined) return null;
   const courseName = courses?.find((c) => c.id === courseId)?.name ?? "Cơ sở dữ liệu";
@@ -431,17 +462,29 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
 
   return (
     <div className="space-y-5">
-      <div className="z-20 rounded-xl sm:sticky sm:top-20 bg-white p-4 shadow-lg ring-1 ring-line sm:p-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="text-xl font-semibold text-ink-900">{report.title}</h2>
-            <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-ink-500">
-              <Database className="h-3.5 w-3.5 text-indigo-500" aria-hidden />
-              {reportNote}
-            </p>
+      <ReportHeading courseName={courseName} />
+
+      <div className="z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3 shadow-lg ring-1 ring-line sm:sticky sm:top-20">
+        {shown ? (
+          <div role="tablist" aria-label="Phần báo cáo" className="flex rounded-lg bg-slate-100 p-1">
+            {([["summary", "Tổng quan"], ["detail", "Chi tiết"]] as const).map(([k, label]) => (
+              <button
+                key={k}
+                role="tab"
+                type="button"
+                aria-selected={view === k}
+                onClick={() => setView(k)}
+                className={`focus-ring whitespace-nowrap rounded px-4 py-1.5 text-sm font-semibold transition-colors ${view === k ? "bg-white text-indigo-700 shadow-sm ring-1 ring-line" : "text-ink-500 hover:text-ink-900"}`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div role="group" aria-label="Chọn tuần" className="flex items-center gap-1 rounded-lg border border-line-strong p-1">
+        ) : (
+          <span />
+        )}
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div role="group" aria-label="Chọn tuần" className="flex min-w-0 flex-1 basis-56 items-center gap-1 rounded-lg border border-line-strong p-1 sm:flex-none sm:basis-auto">
               <button
                 type="button"
                 className="focus-ring grid h-8 w-8 place-items-center rounded text-ink-700 hover:bg-indigo-50 disabled:opacity-30"
@@ -455,7 +498,7 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
                 aria-label="Chọn tuần"
                 value={weekKey}
                 onChange={(e) => setWeekKey(e.target.value)}
-                className="focus-ring min-w-[9.5rem] rounded bg-transparent px-2 py-1.5 text-center text-sm font-semibold text-ink-900"
+                className="focus-ring min-w-0 flex-1 rounded sm:min-w-[9.5rem] bg-transparent px-2 py-1.5 text-center text-sm font-semibold text-ink-900"
               >
                 {weeks.map((w) => (
                   <option key={w.start} value={w.start}>
@@ -474,28 +517,24 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
                 <ChevronRight className="h-4 w-4" aria-hidden />
               </button>
             </div>
-            <button type="button" className="btn-primary" onClick={generate} disabled={generating}>
+          {shown ? (
+            <button
+              type="button"
+              className="focus-ring grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-line-strong text-ink-700 hover:bg-indigo-50 disabled:opacity-50"
+              onClick={generate}
+              disabled={generating}
+              aria-label="Tạo lại báo cáo"
+              title="Tạo lại báo cáo"
+            >
               {generating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
-              {generating ? "Đang tạo…" : shown ? "Tạo lại báo cáo" : "Tạo báo cáo"}
             </button>
-          </div>
+          ) : (
+            <button type="button" className="btn-primary flex-1 justify-center sm:flex-none" onClick={generate} disabled={generating || loadingWeek}>
+              {generating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
+              {generating ? "Đang tạo…" : "Tạo báo cáo"}
+            </button>
+          )}
         </div>
-        {shown && (
-          <div role="tablist" aria-label="Phần báo cáo" className="mt-4 flex gap-1 border-t border-line pt-3">
-            {([["summary", "Báo cáo tuần"], ["detail", "Báo cáo tuần chi tiết"]] as const).map(([k, label]) => (
-              <button
-                key={k}
-                role="tab"
-                type="button"
-                aria-selected={view === k}
-                onClick={() => setView(k)}
-                className={`focus-ring whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${view === k ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200" : "text-ink-500 hover:bg-slate-50"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       {loadingWeek && !list.some((r) => r.key === weekKey) ? (
