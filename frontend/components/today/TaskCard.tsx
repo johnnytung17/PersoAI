@@ -25,7 +25,7 @@ type TodayResponse = {
 
 /**
  * Reads today's tasks from PostgreSQL. status: loading → live (real data, `hasTask` tells whether today has a task) |
- * offline (the API is not answering: sample data is kept so the screen still renders).
+ * offline (today could not be loaded; the page shows a retry screen, never the sample task).
  */
 export function useToday() {
   const [task, setTask] = useState<Task>({ ...mockTask, id: todayTaskId });
@@ -43,10 +43,11 @@ export function useToday() {
   const [courses, setCourses] = useState<TodayCourse[]>([]);
 
   // The course comes from the header select / the chips below; the backend falls back to a course that has a task today.
-  const load = useCallback(async () => {
+  const load = useCallback(async (switching = false) => {
     const stored = readStoredCourse();
     const d = await api<TodayResponse>(stored ? `/today?course=${encodeURIComponent(stored)}` : "/today");
-    if (!d) return setStatus("offline");
+    // A failed refresh of the open course keeps the session on screen (answers may not be saved yet).
+    if (!d) return setStatus((s) => (s === "live" && !switching ? s : "offline"));
     if (d.task) setTask(d.task);
     setOthers(d.others.filter((o) => o.status === "Đã xong" || o.status === "Quá hạn") as Other[]);
     setWeekLabel(d.weekLabel);
@@ -57,10 +58,11 @@ export function useToday() {
 
   useEffect(() => {
     void load();
-    return onCourseChange(() => void load()); // another course was picked: show its session
+    return onCourseChange(() => void load(true)); // another course was picked: show its session
   }, [load]);
 
-  return { task, setTask, others, weekLabel, live: status === "live" && info.hasTask, status, courses, ...info, reload: load };
+  const reload = useCallback(() => load(), [load]);
+  return { task, setTask, others, weekLabel, live: status === "live" && info.hasTask, status, courses, ...info, reload };
 }
 
 /** Every course that has a plan this week, with how many tasks are still open today. Shown only when there are two or more. */

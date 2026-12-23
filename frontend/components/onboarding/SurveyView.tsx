@@ -8,6 +8,7 @@ import { FieldRow, ProvenanceLegend } from "@/components/profile/FieldRow";
 import { useToast } from "@/components/ui/Toast";
 import { apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
+import { ProfileIssues, useProfileIssues } from "@/components/profile/ProfileIssues";
 import { profileMaxChars, profileSampleText, type ProfileField } from "@/lib/mock";
 
 const STEPS = ["Kể về việc học", "Kiểm tra hồ sơ", "Câu hỏi bổ sung", "Xác nhận"];
@@ -41,28 +42,9 @@ export function SurveyView() {
   }
 
   const missing = fields.filter((f) => !f.value);
-  // ONB-02 / ONB-06: the server checks type, range and contradictions (e.g. budget larger than free time) of the values on screen.
-  const [issues, setIssues] = useState<{ key: string; level: "error" | "warning"; message: string }[]>([]);
-  useEffect(() => {
-    if (!fields.length) return;
-    const t = window.setTimeout(async () => {
-      const { data } = await apiOrError<{ issues: typeof issues }>("/profile/check", { method: "POST", body: { fields: fields.map((f) => ({ key: f.key, value: f.value })) } });
-      if (data) setIssues(data.issues);
-    }, 300);
-    return () => window.clearTimeout(t);
-  }, [fields]);
-  const labelOf = (key: string) => fields.find((f) => f.key === key)?.label ?? key;
-  const issueBox =
-    issues.length > 0 ? (
-      <ul className="mt-3 space-y-1.5 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-2.5 text-sm text-ink-900" role="status">
-        {issues.map((i) => (
-          <li key={`${i.key}-${i.message}`}>
-            <span className="font-semibold">{labelOf(i.key)}:</span> {i.message}
-            {i.level === "error" ? " Hãy sửa trường này." : " Bạn kiểm tra lại nhé."}
-          </li>
-        ))}
-      </ul>
-    ) : null;
+  const issues = useProfileIssues(fields);
+  const hasError = issues.some((i) => i.level === "error");
+  const issueBox = <ProfileIssues issues={issues} fields={fields} />;
 
   // Sends the narrative to NestJS → ai-service → Claude. No sample-data fallback: if it fails the student sees why and can retry.
   async function extract() {
@@ -250,7 +232,7 @@ export function SurveyView() {
               <ArrowRight className="h-4 w-4" aria-hidden />
             </button>
           ) : (
-            <button type="button" className="btn-primary" onClick={confirm} disabled={saving}>
+            <button type="button" className="btn-primary" onClick={confirm} disabled={saving || hasError}>
               {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
               {saving ? "Đang lưu…" : "Xác nhận hồ sơ"}
             </button>

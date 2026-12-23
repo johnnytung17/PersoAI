@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChatWidget } from "@/components/chat/ChatWidget";
 import { AvatarDialog } from "@/components/profile/AvatarDialog";
 import { Avatar } from "@/components/ui/Avatar";
+import { OfflineState } from "@/components/ui/OfflineState";
 import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import { accountItems, navItems } from "@/lib/mock";
@@ -270,7 +271,7 @@ const AUTH_ROUTES = ["/dang-nhap", "/dang-ky", "/quen-mat-khau"];
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const router = useRouter();
-  const { session, role } = useDemo();
+  const { session, role, setupFailed, reloadSetup } = useDemo();
   const isAuthRoute = AUTH_ROUTES.some((r) => pathname.startsWith(r));
   const mentorAway = role === "mentor" && !MENTOR_ROUTES.some((r) => pathname.startsWith(r));
 
@@ -306,7 +307,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         transition={{ duration: 0.2 }}
         className="mx-auto max-w-page px-4 pb-28 pt-6 outline-none sm:px-6 lg:px-8"
       >
-        {children}
+        {setupFailed && role !== "mentor" ? <OfflineState onRetry={reloadSetup} /> : children}
       </motion.main>
       {role !== "mentor" && <ChatWidget pathname={pathname} />}
     </div>

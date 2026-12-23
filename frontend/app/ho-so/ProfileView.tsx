@@ -2,19 +2,19 @@
 
 import { Camera, History, RefreshCcw, UserRoundCheck } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AvatarDialog } from "@/components/profile/AvatarDialog";
 import { FieldRow, ProvenanceLegend } from "@/components/profile/FieldRow";
 import { Avatar } from "@/components/ui/Avatar";
+import { ProfileIssues, useProfileIssues } from "@/components/profile/ProfileIssues";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { OfflineState } from "@/components/ui/OfflineState";
 import { useToast } from "@/components/ui/Toast";
-import { api } from "@/lib/api";
+import { api, apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
-import { profile12, type ProfileField } from "@/lib/mock";
+import type { ProfileField } from "@/lib/mock";
 
 type ProfileResponse = { version: number; confirmedAt: string | null; sourceText: string; history: { version: number; date: string }[]; fields: ProfileField[] };
-
-const confirmedSeed: ProfileField[] = profile12.map((f) => (f.value && f.source === "Trích xuất" ? { ...f, source: "Đã xác nhận" } : f));
 
 // Profile (ONB-04, ONB-05): view, edit each field; each confirmation is a new version.
 export function ProfileView() {
@@ -37,21 +37,25 @@ function ProfileFields() {
   const toast = useToast();
   const { user } = useDemo();
   const [history, setHistory] = useState<ProfileResponse["history"]>([]);
-  const [fields, setFields] = useState<ProfileField[]>(confirmedSeed);
+  const [fields, setFields] = useState<ProfileField[]>([]);
   const [pending, setPending] = useState(false);
   const [version, setVersion] = useState(1);
-  const [live, setLive] = useState(false);
+  const [status, setStatus] = useState<"loading" | "live" | "offline">("loading");
   const [avatarOpen, setAvatarOpen] = useState(false);
 
-  useEffect(() => {
-    api<ProfileResponse>("/profile").then((p) => {
-      if (!p) return;
-      setLive(true);
-      setVersion(p.version);
-      setHistory(p.history);
-      setFields(p.fields);
-    });
+  const load = useCallback(async () => {
+    const p = await api<ProfileResponse>("/profile");
+    if (!p) return setStatus("offline");
+    setStatus("live");
+    setVersion(p.version);
+    setHistory(p.history);
+    setFields(p.fields);
   }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const issues = useProfileIssues(fields);
+  const hasError = issues.some((i) => i.level === "error");
 
   function updateField(key: string, value: string) {
     setFields((fs) => fs.map((f) => (f.key === key ? { ...f, value, source: "Tự nhập" } : f)));
@@ -59,19 +63,17 @@ function ProfileFields() {
   }
 
   async function confirm() {
-    if (live) {
-      const p = await api<ProfileResponse>("/profile", { method: "POST", body: { fields } });
-      if (!p) return toast.show("Không lưu được hồ sơ.");
-      setFields(p.fields);
-      setVersion(p.version);
-      setHistory(p.history);
-      setPending(false);
-      return toast.show(`Đã lưu hồ sơ phiên bản ${p.version}`);
-    }
-    setVersion((v) => v + 1);
+    const { data: p, error } = await apiOrError<ProfileResponse>("/profile", { method: "POST", body: { fields } });
+    if (!p) return toast.show(error ?? "Không lưu được hồ sơ.");
+    setFields(p.fields);
+    setVersion(p.version);
+    setHistory(p.history);
     setPending(false);
-    toast.show(`Đã lưu hồ sơ phiên bản ${version + 1}`);
+    toast.show(`Đã lưu hồ sơ phiên bản ${p.version}`);
   }
+
+  if (status === "loading") return <p className="text-sm text-ink-500">Đang tải hồ sơ…</p>;
+  if (status === "offline") return <OfflineState onRetry={load} />;
 
   const missing = fields.filter((f) => !f.value).length;
 
@@ -90,6 +92,7 @@ function ProfileFields() {
             Có thay đổi chưa lưu. Bấm Xác nhận hồ sơ để tạo phiên bản {version + 1}.
           </p>
         )}
+        <ProfileIssues issues={issues} fields={fields} />
         <dl className="card divide-y divide-line">
           {fields.map((f) => (
             <FieldRow key={`${f.key}-${f.value ?? ""}`} field={f} onChange={(v) => updateField(f.key, v)} />
@@ -97,7 +100,7 @@ function ProfileFields() {
         </dl>
         <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-end">
           {missing > 0 && <p className="text-sm text-ink-500">Còn {missing} trường trống. PersoAI không tự đoán.</p>}
-          <button type="button" className="btn-primary" disabled={!pending} onClick={confirm}>
+          <button type="button" className="btn-primary" disabled={!pending || hasError} onClick={confirm}>
             <UserRoundCheck className="h-4 w-4" aria-hidden />
             {pending ? "Xác nhận hồ sơ" : "Hồ sơ đã xác nhận"}
           </button>

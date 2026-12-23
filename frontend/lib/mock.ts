@@ -386,16 +386,20 @@ export const profileFields: ProfileField[] = [
 
 /* ---------------- Privacy ---------------- */
 
+// Must match what the backend really puts in its Claude prompts (qa, profile-extract, roadmap, plan-generator, report, study).
 export const privacySent = [
-  "Câu hỏi bạn gõ trong khung hỏi đáp và tên nhiệm vụ đang làm.",
-  "Một vài đoạn trích ngắn từ tài liệu của bạn (khoảng 3–5 đoạn) liên quan trực tiếp đến câu hỏi.",
-  "Số liệu tổng hợp từ nhật ký học khi tạo nhận xét tuần (không kèm ghi chú cá nhân).",
+  "Hỏi đáp: câu hỏi của bạn, vài lượt trò chuyện gần nhất và các đoạn trích tài liệu liên quan.",
+  "Khảo sát: đoạn bạn tự kể về việc học, để trích thành hồ sơ.",
+  "Lộ trình và kế hoạch: mục tiêu, hạn chót, tên tài liệu và phần hồ sơ về việc học (năm học, ngành, điểm mạnh, chỗ hay nhầm, cách học, giờ học ưa thích, quỹ giờ).",
+  "Kế hoạch tuần: các khung giờ bạn không học được, chỉ gồm ngày và giờ, không kèm lý do bận.",
+  "Báo cáo tuần: tên nhiệm vụ, số phút học và kết quả làm bài.",
+  "Tạo câu hỏi luyện tập: các đoạn chữ trong tài liệu bạn chọn; câu hỏi bạn tải lên khi tìm dẫn chứng; ảnh hoặc trang quét khi bạn dùng tính năng đọc ảnh.",
 ];
 
 export const privacyNotSent = [
-  "Toàn bộ file tài liệu gốc — chỉ đoạn trích liên quan được gửi.",
-  "Họ tên đầy đủ, email, mật khẩu.",
-  "Lịch bận chi tiết — kế hoạch được kiểm tra bằng quy tắc ngay trên máy chủ PersoAI.",
+  "Mật khẩu, email và tên trong tài khoản của bạn.",
+  "Ghi chú trong nhật ký học.",
+  "Tin nhắn giữa bạn và mentor.",
 ];
 
 /* ---------------- v0.3 — Study session (SES, HND) ---------------- */

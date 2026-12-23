@@ -20,13 +20,14 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FadeUp } from "@/components/ui/FadeUp";
-import { reportNote, reports, type Metric, type Suggestion, type WeeklyReport } from "@/lib/mock";
+import { reportNote, type Metric, type Suggestion, type WeeklyReport } from "@/lib/mock";
 import { api, apiOrError } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useDemo } from "@/lib/demo";
+import { OfflineState } from "@/components/ui/OfflineState";
 import { useCourseChoice } from "@/lib/courses";
 import { WeekCharts } from "@/components/report/WeekCharts";
 import { InsightsPanel, type Insights } from "@/components/insights/InsightsPanel";
@@ -37,13 +38,6 @@ const toneMap: Record<Metric["tone"], { icon: LucideIcon; chip: string; bar: str
   rose: { icon: AlarmClockOff, chip: "bg-rose-50 text-rose-600", bar: "bg-rose-600" },
   amber: { icon: NotebookTabs, chip: "bg-amber-50 text-amber-700", bar: "bg-amber-500" },
 };
-
-// Sample practice by topic, only shown when the backend is not reachable (RPT-01, HND-08): “correct X/Y”, “passed X/Y”, no mastery conclusion.
-const practiceByTopic = [
-  { topic: "Khóa chính", quiz: "2/3", exercise: "—", retest: "1 chờ" },
-  { topic: "Lọc WHERE", quiz: "2/3", exercise: "4/4", retest: "1 chờ" },
-  { topic: "JOIN", quiz: "2/3", exercise: "5/5 · 7 lần nộp", retest: "—" },
-];
 
 function TopicTable({ rows, retest }: { rows: TopicRow[]; retest?: { pending: number; cleared: number; escalated: number } }) {
   return (
@@ -340,7 +334,7 @@ function ReportHeading({ courseName }: { courseName?: string }) {
 
 export function ReportView() {
   const { ready, setup, account } = useDemo();
-  const { courses, courseId } = useCourseChoice();
+  const { courses, courseId, reload } = useCourseChoice();
   if (!ready) return null;
   // RPT-02: no plan → "no active plan"; a plan but no logs → "not enough data".
   if (!setup.plan)
@@ -357,20 +351,28 @@ export function ReportView() {
       </div>
     );
   if (courses === undefined) return null;
-  const courseName = courses?.find((c) => c.id === courseId)?.name ?? "Cơ sở dữ liệu";
-  return <ReportBody key={`${account}-${courseId}`} initial={account === "lan" ? [reports[1]] : reports} courseId={courseId} courseName={courseName} />;
+  if (courses === null)
+    return (
+      <div className="space-y-5">
+        <ReportHeading />
+        <OfflineState onRetry={reload} />
+      </div>
+    );
+  const courseName = courses.find((c) => c.id === courseId)?.name ?? "Cơ sở dữ liệu";
+  return <ReportBody key={`${account}-${courseId}`} courseId={courseId} courseName={courseName} />;
 }
 
-function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]; courseId: string; courseName: string }) {
+function ReportBody({ courseId, courseName }: { courseId: string; courseName: string }) {
   const course = encodeURIComponent(courseId);
   const toast = useToast();
-  const [list, setList] = useState<WeeklyReport[]>(initial);
-  const [live, setLive] = useState(false);
-  const [weeks, setWeeks] = useState<{ start: string; label: string; current?: boolean }[]>(initial.map((r) => ({ start: r.key, label: r.label })));
-  const [weekKey, setWeekKey] = useState(initial[0].key);
+  const [list, setList] = useState<WeeklyReport[]>([]);
+  const [status, setStatus] = useState<"loading" | "live" | "offline">("loading");
+  const live = status === "live";
+  const [weeks, setWeeks] = useState<{ start: string; label: string; current?: boolean }[]>([]);
+  const [weekKey, setWeekKey] = useState("");
   const [loadingWeek, setLoadingWeek] = useState(false);
   const [generating, setGenerating] = useState(false);
-  const [generatedAt, setGeneratedAt] = useState<Record<string, boolean>>({ [initial[0].key]: true });
+  const [generatedAt, setGeneratedAt] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<"summary" | "detail">("summary");
   const [insights, setInsights] = useState<Insights | null>(null);
 
@@ -380,17 +382,18 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
   }, [course]);
 
   // Week list (current week + earlier weeks since signup); the report of a week is read only when that week is chosen.
+  const loadWeeks = useCallback(async () => {
+    const w = await api<{ start: string; label: string; current?: boolean }[]>("/reports");
+    if (!w || w.length === 0) return setStatus("offline");
+    setWeeks(w);
+    setList([]);
+    setGeneratedAt({});
+    setWeekKey(w[0].start);
+    setStatus("live");
+  }, []);
   useEffect(() => {
-    (async () => {
-      const w = await api<{ start: string; label: string; current?: boolean }[]>("/reports");
-      if (!w || w.length === 0) return;
-      setWeeks(w);
-      setList([]);
-      setGeneratedAt({});
-      setWeekKey(w[0].start);
-      setLive(true);
-    })();
-  }, [course, courseName]);
+    void loadWeeks();
+  }, [loadWeeks, course, courseName]);
 
   // Report read from PostgreSQL: figures computed in SQL at NestJS, not taken from the LLM.
   useEffect(() => {
@@ -400,7 +403,7 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
     void api<ApiReport>(`/reports/${weekKey}?course=${course}`).then((r) => {
       if (!alive) return;
       setLoadingWeek(false);
-      if (!r) return;
+      if (!r) return setStatus("offline"); // not "no report yet": we do not know
       setList((l) => (l.some((x) => x.key === r.start) ? l : [...l, toWeekly(r, courseName)]));
       setGeneratedAt((g) => ({ ...g, [r.start]: r.generated }));
     });
@@ -408,6 +411,14 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
       alive = false;
     };
   }, [live, weekKey, list, course, courseName]);
+
+  if (status !== "live")
+    return (
+      <div className="space-y-5">
+        <ReportHeading courseName={courseName} />
+        {status === "offline" ? <OfflineState onRetry={loadWeeks} /> : <p className="text-sm text-ink-500">Đang tải báo cáo…</p>}
+      </div>
+    );
 
   const weekIdx = Math.max(weeks.findIndex((w) => w.start === weekKey), 0);
   const weekInfo = weeks[weekIdx];
@@ -425,25 +436,17 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
 
   async function generate() {
     setGenerating(true);
-    if (live) {
-      const { data: r, error } = await apiOrError<ApiReport>(`/reports/${report.key}/generate?course=${course}`, { method: "POST" });
-      setGenerating(false);
-      if (!r) return toast.show(error ?? "Không tạo được báo cáo.");
-      const w = toWeekly(r, courseName);
-      setList((l) => l.map((x) => (x.key === w.key ? w : x)));
-      setGeneratedAt((g) => ({ ...g, [w.key]: true }));
-      // RPT-04: each generation is a new version; earlier snapshots are kept.
-      return toast.show(w.logCount === 0 ? "Tuần này chưa có nhật ký nào, chưa đủ dữ liệu để báo cáo" : `Đã tạo báo cáo phiên bản ${w.version ?? 1} từ ${w.logCount} nhật ký học`);
-    }
-    window.setTimeout(() => {
-      setGenerating(false);
-      setGeneratedAt((g) => ({ ...g, [weekKey]: true }));
-      toast.show(noData ? "Tuần này chưa có nhật ký nào, chưa đủ dữ liệu để báo cáo" : `Đã tạo báo cáo từ ${report.logCount} nhật ký học`);
-    }, 1000);
+    const { data: r, error } = await apiOrError<ApiReport>(`/reports/${report.key}/generate?course=${course}`, { method: "POST" });
+    setGenerating(false);
+    if (!r) return toast.show(error ?? "Không tạo được báo cáo.");
+    const w = toWeekly(r, courseName);
+    setList((l) => l.map((x) => (x.key === w.key ? w : x)));
+    setGeneratedAt((g) => ({ ...g, [w.key]: true }));
+    // RPT-04: each generation is a new version; earlier snapshots are kept.
+    toast.show(w.logCount === 0 ? "Tuần này chưa có nhật ký nào, chưa đủ dữ liệu để báo cáo" : `Đã tạo báo cáo phiên bản ${w.version ?? 1} từ ${w.logCount} nhật ký học`);
   }
 
   async function decide(id: string, decision: "accepted" | "rejected") {
-    if (!live) return { ok: true };
     const { data, error } = await apiOrError<{ status: string; newPlanVersion?: number | null }>(`/suggestions/${id}/decision`, {
       method: "POST",
       body: { decision },
@@ -600,7 +603,7 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
                     <SuggestionCard key={`${report.key}-${s.id}`} s={s} index={i} total={report.suggestions.length} onDecide={(d) => decide(s.id, d)} />
                   ))}
                 </div>
-                <p className="mt-3 text-xs text-ink-400">Kế hoạch chỉ thay đổi khi bạn chấp nhận; mỗi gợi ý được chấp nhận tạo một phiên bản kế hoạch mới.</p>
+                <p className="mt-3 text-xs text-ink-400">Các gợi ý bạn chấp nhận được gộp vào một bản nháp. Kế hoạch chỉ thay đổi khi bạn xác nhận bản nháp ở trang Kế hoạch.</p>
               </section>
             </FadeUp>
           )}
@@ -617,38 +620,7 @@ function ReportBody({ initial, courseId, courseName }: { initial: WeeklyReport[]
             <FadeUp delay={0.1}>
               <InsightsPanel data={insights} />
             </FadeUp>
-          ) : !noData && !report.topics && (
-            <section aria-labelledby="practice-heading" className="card overflow-hidden">
-              <h2 id="practice-heading" className="px-5 pt-5 text-base font-semibold text-ink-900 sm:px-6">
-                Luyện tập và thực hành theo chủ đề
-              </h2>
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[520px] text-left text-sm">
-                  <thead className="bg-muted text-ink-500">
-                    <tr>
-                      {["Chủ đề", "Bài luyện", "Thực hành SQL", "Làm lại"].map((h) => (
-                        <th key={h} scope="col" className="px-5 py-2.5 font-semibold sm:px-6">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {practiceByTopic.map((r) => (
-                      <tr key={r.topic} className="border-t border-line">
-                        <th scope="row" className="px-5 py-3 font-semibold text-ink-900 sm:px-6">
-                          {r.topic}
-                        </th>
-                        <td className="px-5 py-3 text-ink-700 sm:px-6">đúng {r.quiz}</td>
-                        <td className="px-5 py-3 text-ink-700 sm:px-6">{r.exercise === "—" ? "—" : `đạt ${r.exercise}`}</td>
-                        <td className="px-5 py-3 text-ink-700 sm:px-6">{r.retest}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
+          ) : null}
 
             </>
           )}

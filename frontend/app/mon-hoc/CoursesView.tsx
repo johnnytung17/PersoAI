@@ -26,6 +26,7 @@ import { FadeUp } from "@/components/ui/FadeUp";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { OfflineState } from "@/components/ui/OfflineState";
 import { useToast } from "@/components/ui/Toast";
 import { DEFAULT_COURSE, onCourseChange, pickCourse, readStoredCourse, storeCourse, type CourseInfo } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
@@ -179,6 +180,8 @@ function CoursesBody({
   const [suggestion, setSuggestion] = useState<{ output: string; deadline: string | null } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [live, setLive] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0); // "Thử lại" reloads everything below
   const [courses, setCourses] = useState<CourseInfo[]>([]);
   const [courseId, setCourseId] = useState(() => readStoredCourse() ?? DEFAULT_COURSE);
   const [courseOpen, setCourseOpen] = useState(false);
@@ -195,29 +198,36 @@ function CoursesBody({
   // The header select (or another page) changed the course: follow it.
   useEffect(() => onCourseChange((id) => id && setCourseId(id)), []);
 
-  // Courses, goals and documents are read from PostgreSQL; when the API is not ready, sample data is used.
+  // Courses, goals and documents are read from PostgreSQL; when the first load fails, the page offers to try again.
   useEffect(() => {
     api<CourseInfo[]>("/courses").then((c) => {
-      if (!c) return;
+      if (!c) return setFailed(true);
       setCourses(c);
       setCourseId((cur) => pickCourse(c, cur)); // a stale id (another account) falls back to a course this user has
     });
-  }, []);
+  }, [attempt]);
   // The chips show what each course still lacks, so re-read the counts after goals or documents change.
   useEffect(() => {
     if (live) void api<CourseInfo[]>("/courses").then((c) => c && setCourses(c));
   }, [live, goals, docs]);
   useEffect(() => {
+    let alive = true; // an answer about the course shown before is dropped
     const q = `?course=${encodeURIComponent(courseId)}`;
-    Promise.all([api<Goal[]>(`/goals${q}`), api<Doc[]>(`/documents${q}`)]).then(([g, d]) => {
-      if (!g || !d) return;
+    Promise.all([apiOrError<Goal[]>(`/goals${q}`), apiOrError<Doc[]>(`/documents${q}`)]).then(([gr, dr]) => {
+      if (!alive) return;
+      const [g, d] = [gr.data, dr.data];
+      // 404: the remembered course is not this user's; the course list above picks another one.
+      if (!g || !d) return setFailed(gr.status !== 404 && dr.status !== 404);
       setGoals(g);
       setDocs(d);
       setLive(true);
       if (g.length === 0) void loadSuggestion(q);
       else setSuggestion(null);
     });
-  }, [courseId]);
+    return () => {
+      alive = false;
+    };
+  }, [courseId, attempt]);
 
   async function loadSuggestion(q = `?course=${encodeURIComponent(courseId)}`) {
     const s = await api<{ output: string | null; deadline: string | null }>(`/goals/suggestion${q}`);
@@ -408,6 +418,19 @@ function CoursesBody({
   const indexed = docs.filter((d) => d.status === "Đã lập chỉ mục").length;
 
   const ready = goals.length > 0 && indexed > 0;
+
+  if (failed)
+    return (
+      <>
+        <PageHeader title={TITLE} description={SUBTITLE} />
+        <OfflineState
+          onRetry={() => {
+            setFailed(false);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      </>
+    );
 
   const hasList = live && courses.length > 0;
   const allPicked = picked.length === courses.length;

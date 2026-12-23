@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { apiOrError } from "@/lib/api";
+import { OfflineState } from "@/components/ui/OfflineState";
 import { useCourseChoice, type CourseInfo } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 
@@ -20,7 +21,7 @@ type Data = { goal: GoalDto | null; directions?: { sessionId: number; items: Dir
 // choose exactly 1 direction; the roadmap passes R1–R6 (checked in code) and is saved as active only on confirmation.
 export function RoadmapView() {
   const { ready, setup, complete } = useDemo();
-  const { courses, courseId, setCourseId } = useCourseChoice();
+  const { courses, courseId, setCourseId, reload } = useCourseChoice();
   if (!ready) return null;
   if (!setup.survey || !setup.course)
     return (
@@ -33,7 +34,8 @@ export function RoadmapView() {
       />
     );
   if (courses === undefined) return null;
-  const withGoal = (courses ?? []).filter((c) => c.goals > 0);
+  if (courses === null) return <OfflineState onRetry={reload} />;
+  const withGoal = courses.filter((c) => c.goals > 0);
   return (
     <div className="space-y-4">
       {withGoal.length > 1 && <CourseChips courses={withGoal} courseId={courseId} onPick={setCourseId} />}
@@ -140,15 +142,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
     apply(d);
   }
 
-  if (loadError)
-    return (
-      <div className="card p-6 text-sm text-ink-700" role="alert">
-        <p>{loadError}</p>
-        <button type="button" className="btn-secondary mt-3" onClick={() => void load()}>
-          Thử lại
-        </button>
-      </div>
-    );
+  if (loadError) return <OfflineState onRetry={load} message={loadError} />;
   if (!data) return <p className="text-sm text-ink-500">Đang tải lộ trình…</p>;
   if (!data.goal)
     return (
