@@ -187,7 +187,7 @@ function CoursesBody({
   const [picked, setPicked] = useState<string[]>([]);
   const [confirmCourses, setConfirmCourses] = useState(false);
   const [deletingCourses, setDeletingCourses] = useState(false);
-  const [courseForm, setCourseForm] = useState({ name: "", code: "" });
+  const [courseForm, setCourseForm] = useState({ name: "" });
   const [courseError, setCourseError] = useState<string | null>(null);
   const current = courses.find((c) => c.id === courseId);
   const courseLabel = current?.label ?? course.label;
@@ -270,7 +270,7 @@ function CoursesBody({
     setCourses(data.courses);
     selectCourse(data.id);
     setCourseOpen(false);
-    setCourseForm({ name: "", code: "" });
+    setCourseForm({ name: "" });
     setCourseError(null);
     // A name such as "Cơ sở dữ liệu" joins the built-in course, whose documents are already indexed.
     const added = data.courses.find((c) => c.id === data.id);
@@ -920,19 +920,6 @@ function CoursesBody({
               maxLength={80}
               onChange={(e) => setCourseForm({ ...courseForm, name: e.target.value })}
               placeholder="Ví dụ: Marketing căn bản"
-              className="focus-ring mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm placeholder:text-ink-400"
-            />
-          </div>
-          <div>
-            <label htmlFor="course-code" className="text-sm font-semibold text-ink-700">
-              Mã môn <span className="font-normal text-ink-500">(không bắt buộc)</span>
-            </label>
-            <input
-              id="course-code"
-              value={courseForm.code}
-              maxLength={10}
-              onChange={(e) => setCourseForm({ ...courseForm, code: e.target.value })}
-              placeholder="Ví dụ: MKT101"
               className="focus-ring mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm placeholder:text-ink-400"
             />
           </div>

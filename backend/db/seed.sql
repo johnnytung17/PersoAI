@@ -15,7 +15,7 @@ INSERT INTO mentor_link (mentor_id, student_id, status, decided_at) VALUES
 UPDATE app_user SET created_at = consent_at WHERE id IN ('u-tung', 'u-lan', 'u-mentor');
 
 INSERT INTO course (id, code, name, topics) VALUES
-  ('csdl', 'CSDL', 'Cơ sở dữ liệu', ARRAY['Khóa', 'SQL cơ bản', 'JOIN', 'GROUP BY', 'Chuẩn hoá']);
+  ('csdl', 'CSDL101', 'Cơ sở dữ liệu', ARRAY['Khóa', 'SQL cơ bản', 'JOIN', 'GROUP BY', 'Chuẩn hoá']);
 
 INSERT INTO profile_version (id, user_id, version, data, origins, source_text, confirmed_at) VALUES
   (1, 'u-tung', 1,

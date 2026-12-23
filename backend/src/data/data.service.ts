@@ -7,6 +7,7 @@ import { PlanValidatorService, ValidateOptions } from '../plan/plan-validator.se
 import { QuizService } from '../quiz/quiz.service';
 import { ScheduleService } from '../schedule/schedule.service';
 import { placeTasks, toMin, toTime } from '../schedule/slots';
+import { generateCourseCode } from './course-code';
 import { BuiltInCourse, matchBuiltInCourse } from './course-match';
 import { PlanDayInput } from '../plan/plan.types';
 
@@ -468,7 +469,7 @@ export class DataService {
    * documents already indexed; any other name creates the student's own course, with no corpus: Q&A only answers from
    * documents they upload for it.
    */
-  async addCourse(userId: string, body: { name?: unknown; code?: unknown }) {
+  async addCourse(userId: string, body: { name?: unknown }) {
     const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
     if (name.length < 2 || name.length > 80) throw new BadRequestException('Tên môn học phải từ 2 đến 80 ký tự.');
     const builtIn = matchBuiltInCourse(name, await this.db.query<BuiltInCourse>('SELECT id, code, name FROM course WHERE owner_id IS NULL ORDER BY id'));
@@ -476,16 +477,11 @@ export class DataService {
       await this.db.query('INSERT INTO course_enrollment (user_id, course_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, builtIn.id]);
       return { id: builtIn.id, builtIn: true, courses: await this.courses(userId) };
     }
-    let code = typeof body.code === 'string' ? body.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) : '';
-    // No code given: take the initials of the name (without Vietnamese diacritics), e.g. "Marketing căn bản" → MCB.
-    if (!code) {
-      const plain = name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd');
-      code = plain.split(' ').map((w) => w[0]).join('').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'MON';
-    }
     const visible = await this.courses(userId);
     if (visible.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw new BadRequestException('Bạn đã có môn học cùng tên.');
     if (visible.filter((c) => !c.builtIn).length >= 20) throw new BadRequestException('Mỗi tài khoản có tối đa 20 môn học.');
     const id = `c${randomBytes(6).toString('hex')}`; // 13 chars: fits ai-service's 32-char course limit
+    const code = generateCourseCode(name, visible.map((c) => c.code));
     await this.db.query(`INSERT INTO course (id, code, name, owner_id) VALUES ($1, $2, $3, $4)`, [id, code, name, userId]);
     return { id, courses: await this.courses(userId) };
   }
