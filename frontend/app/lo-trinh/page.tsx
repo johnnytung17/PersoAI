@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Lộ trình · PersoAI" };
 export default function RoadmapPage() {
   return (
     <>
-      <PageHeader title="Lộ trình" description="Chọn một hướng học, rồi theo các cột mốc mỗi tuần tới hạn chót. AI đề xuất, bạn xác nhận." />
+      <PageHeader title="Lộ trình" />
       <RoadmapView />
     </>
   );
