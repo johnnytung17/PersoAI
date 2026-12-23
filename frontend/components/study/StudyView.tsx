@@ -32,7 +32,7 @@ const ORDER: TopicLevel[] = ["weak", "untested", "insufficient", "ok", "strong"]
 const COUNTS = [5, 10];
 
 export function StudyView() {
-  const { courses, courseId, setCourseId } = useCourseChoice();
+  const { courses, courseId } = useCourseChoice();
   const [data, setData] = useState<Overview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
@@ -164,6 +164,7 @@ export function StudyView() {
   if (quiz)
     return (
       <div ref={top} className="max-w-2xl scroll-mt-32">
+        <h1 className="sr-only">Luyện tập</h1>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-ink-500">{quiz.all ? "Ôn lại câu sai của mọi môn" : course?.name}</p>
           <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setQuiz(null)}>
@@ -195,6 +196,7 @@ export function StudyView() {
   if (sqlOpen)
     return (
       <div ref={top} className="scroll-mt-32">
+        <h1 className="sr-only">Luyện tập</h1>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-ink-500">Bài SQL đến hạn làm lại. Làm đúng thì hỏi lại sau 3, 7 rồi 16 ngày; làm sai thì hỏi lại ngày mai.</p>
           <button
@@ -214,40 +216,7 @@ export function StudyView() {
       </div>
     );
 
-  const head = (
-    <section aria-label="Luyện tập" className="mb-5 rounded-lg border border-line bg-white p-4 shadow-lift sm:px-6 sm:py-5">
-      <header className="min-w-0">
-        <h1 className="page-title">Luyện tập</h1>
-        <p className="mt-0.5 text-sm text-ink-500">
-          {courses.length > 1 && `${courses.length} môn · `}
-          {data ? `${course?.name ?? ""} · ${data.documents.length} tài liệu · ${data.provided} câu của bạn` : "Câu hỏi tạo từ tài liệu của bạn, kèm nguồn để kiểm tra lại."}
-        </p>
-      </header>
-      {courses.length > 1 && (
-        <div className="scrollbar-thin mt-3 flex gap-2 overflow-x-auto p-0.5" role="group" aria-label="Chọn môn học">
-          {courses.map((c) => {
-            const on = c.id === courseId;
-            const due = on && data ? data.redo + data.redoSql : 0;
-            const own = on && data && c.documents === 0 && data.provided > 0;
-            const note = due > 0 ? `${due} mục cần ôn` : own ? `${data.provided} câu của bạn` : c.documents === 0 ? "thiếu tài liệu" : `${c.documents} tài liệu`;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                aria-pressed={on}
-                title={c.label}
-                onClick={() => setCourseId(c.id)}
-                className={`focus-ring shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${on ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-line bg-white text-ink-700 hover:border-indigo-600"}`}
-              >
-                {c.name}
-                <span className={`ml-2 text-xs font-normal ${due > 0 || (c.documents === 0 && !own) ? "text-amber-700" : "text-ink-500"}`}>{note}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </section>
-  );
+  const head = <h1 className="sr-only">Luyện tập</h1>;
 
   if (!data)
     return (
@@ -309,6 +278,9 @@ export function StudyView() {
           <h2 id="make-quiz" className="text-base font-semibold text-ink-900">
             Bắt đầu luyện
           </h2>
+          <p className="mt-0.5 text-sm text-ink-500">
+            {course?.name} · {data.documents.length} tài liệu
+          </p>
           <div role="group" aria-label="Nguồn câu hỏi" className="mt-3 flex gap-1 rounded-lg bg-slate-100 p-1">
             {([
               ["docs", "Từ tài liệu"],
@@ -522,7 +494,7 @@ function TopicRow({ t, busy, disabled, onPractice }: { t: Topic; busy: string | 
 function Plain({ children, card = false }: { children: React.ReactNode; card?: boolean }) {
   return (
     <>
-      <h1 className="page-title mb-4">Luyện tập</h1>
+      <h1 className="sr-only">Luyện tập</h1>
       {card ? <Notice>{children}</Notice> : <p className="text-sm text-ink-500">{children}</p>}
     </>
   );
