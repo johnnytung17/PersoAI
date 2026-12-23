@@ -1,6 +1,6 @@
 "use client";
 
-import { AlarmClock, CheckCircle2, Clock, FileText, Flag, NotebookPen, Target } from "lucide-react";
+import { AlarmClock, CheckCircle2, FileText, Flag, Lock, NotebookPen, Target } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { MakeupDialog } from "./MakeupDialog";
@@ -21,14 +21,6 @@ type TodayResponse = {
   weekLabel: string;
   task: Task | null;
   others: (Omit<Other, "status"> & { status: string })[];
-};
-
-const statusStyle: Record<string, string> = {
-  "Đang làm": "bg-amber-50 text-amber-800",
-  "Chưa làm": "bg-slate-100 text-ink-500",
-  Xong: "bg-emerald-50 text-emerald-700",
-  "Đã xong": "bg-emerald-50 text-emerald-700",
-  "Bỏ qua": "bg-slate-100 text-ink-500",
 };
 
 /**
@@ -75,14 +67,14 @@ export function useToday() {
 export function TodayCourses({ courses, courseId }: { courses: TodayCourse[]; courseId: string | null }) {
   if (courses.length < 2) return null;
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Môn học hôm nay">
+    <div className="scrollbar-thin flex gap-2 overflow-x-auto p-0.5" role="group" aria-label="Môn học hôm nay">
       {courses.map((c) => (
         <button
           key={c.courseId}
           type="button"
           aria-pressed={c.courseId === courseId}
           onClick={() => storeCourse(c.courseId)}
-          className={`focus-ring rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
+          className={`focus-ring shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
             c.courseId === courseId ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-line bg-white text-ink-700 hover:border-indigo-600"
           }`}
         >
@@ -139,55 +131,113 @@ export function TaskBrief({ task }: { task: Task }) {
   );
 }
 
-/** Circular progress: the percentage sits in the middle, "done/total bước" underneath. */
-function ProgressRing({ done, total }: { done: number; total: number }) {
-  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-  const r = 30;
-  const c = 2 * Math.PI * r;
+export type StepTile = { key: string; label: string; done: boolean; active: boolean; locked: boolean };
+
+/** One segment per item, filled from the left. */
+export function ProgressBar({ done, total, label, color = "bg-indigo-600", className = "" }: { done: number; total: number; label: string; color?: string; className?: string }) {
   return (
-    <div className="flex shrink-0 flex-col items-center gap-1" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${pct}%, ${done}/${total} bước`} aria-label="Tiến độ buổi học">
-      <div className="relative h-14 w-14">
-        <svg viewBox="0 0 72 72" className="h-full w-full -rotate-90" aria-hidden>
-          <circle cx="36" cy="36" r={r} fill="none" stroke="#E9EEF7" strokeWidth="8" />
-          <circle cx="36" cy="36" r={r} fill="none" stroke="#0056D2" strokeWidth="8" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - pct / 100)} className="transition-[stroke-dashoffset] duration-500" />
-        </svg>
-        <span className="absolute inset-0 grid place-items-center text-[13px] font-bold text-ink-900">{pct}%</span>
-      </div>
-      <span className="text-[10px] font-semibold text-ink-500">
-        {done}/{total} bước
-      </span>
+    <div className={`flex gap-1 ${className}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+      {Array.from({ length: total }, (_, i) => (
+        <span key={i} className={`h-1.5 min-w-0 flex-1 rounded-full ${i < done ? color : "bg-line"}`} />
+      ))}
     </div>
   );
 }
 
-export function TaskBanner({ task, done, total, courseName }: { task: Task; done: number; total: number; courseName?: string | null }) {
+/**
+ * Today's task as the one highlighted block of the page; the steps of the session are its buttons.
+ * Once the task is logged as done the block turns green, and it folds its steps away when nothing is left to answer.
+ */
+export function TaskBanner({
+  task,
+  courseName,
+  steps,
+  onPick,
+  quizPending,
+  score,
+  review,
+  onReview,
+}: {
+  task: Task;
+  courseName?: string | null;
+  steps: StepTile[];
+  onPick: (key: string) => void;
+  /** The end-of-session questions are still unanswered. */
+  quizPending: boolean;
+  /** "7/10" once the questions are answered. */
+  score: string | null;
+  /** A finished task's steps were opened again with "Xem lại". */
+  review: boolean;
+  onReview: (open: boolean) => void;
+}) {
+  const finished = task.status === "Xong";
+  const folded = finished && !quizPending && !review;
+  const done = steps.filter((s) => s.done).length;
   return (
-    <section aria-labelledby="task-heading" className="card flex items-center gap-3 p-3.5 sm:p-4">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <p className="label-eyebrow">Nhiệm vụ hôm nay</p>
-          <span className={`pill px-2 py-0 text-[11px] ${statusStyle[task.status] ?? statusStyle["Đang làm"]}`}>
-            <span className="sr-only">Trạng thái: </span>
-            {task.status}
-          </span>
-        </div>
-        <h2 id="task-heading" className="mt-0.5 text-base font-semibold leading-snug text-ink-900 sm:text-lg">
-          {task.title}
-        </h2>
-        <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-700">
-          <li className="flex items-center gap-1.5">
-            <Clock className="h-3.5 w-3.5 text-ink-500" aria-hidden />
-            {task.minutes} phút
-          </li>
-          {task.material && (
-            <li className="flex min-w-0 items-center gap-1.5">
-              <FileText className="h-3.5 w-3.5 shrink-0 text-ink-500" aria-hidden />
-              <span className="truncate font-semibold text-indigo-600">{task.material}</span>
-            </li>
+    <section aria-labelledby="task-heading" className={`rounded-lg border p-4 ${finished ? "border-emerald-200 bg-emerald-50" : "border-indigo-200 bg-indigo-50"}`}>
+      {finished ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <CheckCircle2 className="h-7 w-7 shrink-0 text-emerald-600" aria-hidden />
+          <div className="min-w-0 flex-1 basis-52">
+            <h2 id="task-heading" className="text-lg font-semibold leading-snug text-emerald-800">
+              Đã hoàn thành nhiệm vụ hôm nay
+            </h2>
+            <p className="text-sm text-ink-500 [overflow-wrap:anywhere]">
+              {task.title} · {task.minutes} phút{score ? ` · bài luyện ${score}` : ""}
+              {quizPending ? " · còn bài luyện" : ""}
+            </p>
+          </div>
+          {!quizPending && (
+            <button type="button" className="btn-ghost px-3 py-1.5 text-sm" aria-expanded={review} onClick={() => onReview(!review)}>
+              {review ? "Thu gọn" : "Xem lại"}
+            </button>
           )}
-        </ul>
-      </div>
-      <ProgressRing done={done} total={total} />
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-x-1.5 text-xs font-semibold text-ink-500">
+            <span>
+              {courseName ? `${courseName} · ` : ""}
+              {task.minutes} phút{task.status === "Bỏ qua" ? " · Bỏ qua" : ""}
+            </span>
+            {task.material && (
+              <span className="flex min-w-0 max-w-full items-center gap-1 text-indigo-600">
+                <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{task.material}</span>
+              </span>
+            )}
+            <span className="ml-auto text-indigo-700">
+              {done}/{steps.length} bước
+            </span>
+          </div>
+          <h2 id="task-heading" className="mt-1 text-lg font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]">
+            {task.title}
+          </h2>
+          <ProgressBar className="mt-2" done={done} total={steps.length} label="Tiến độ buổi học" />
+        </>
+      )}
+      <nav aria-label="Các bước của buổi học" hidden={folded}>
+        <ol className="mt-3 flex flex-wrap gap-2">
+          {steps.map((s, i) => {
+            const Icon = s.done ? CheckCircle2 : s.locked ? Lock : null;
+            return (
+              <li key={s.key} className="min-w-[140px] flex-1">
+                <button
+                  type="button"
+                  onClick={() => onPick(s.key)}
+                  aria-current={s.active ? "step" : undefined}
+                  className={`focus-ring flex min-h-[40px] w-full items-center gap-2 rounded-lg border bg-white px-3 text-left text-sm ${
+                    s.active ? "border-indigo-600 font-semibold text-ink-900 ring-1 ring-indigo-600" : "border-indigo-200 text-ink-700 hover:border-indigo-600"
+                  }`}
+                >
+                  {Icon ? <Icon className={`h-4 w-4 shrink-0 ${s.done ? "text-emerald-600" : "text-ink-400"}`} aria-label={s.done ? "Đã xong" : "Chờ làm lại"} /> : <span aria-hidden>{i + 1}.</span>}
+                  {s.label}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
     </section>
   );
 }

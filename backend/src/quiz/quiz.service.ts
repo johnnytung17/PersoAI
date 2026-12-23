@@ -36,11 +36,20 @@ export type QuizItemOut = {
 /** Feedback for one locked-in answer (SES-05, SES-10): returned only by check(). */
 export type QuizCheckOut = { itemId: string; choice: number; correct: boolean; key: number; whyCorrect: string; whyWrong: string | null; locked: boolean; source: QuizSource | null };
 
+/** One question of an already finished quiz, with what the student needs to read it again. */
+export type FinishedResult = { id: string; topic: string; correct: boolean; flagged: boolean; choice: number; hintUsed: boolean; review: { stem: string; options: string[]; feedback: Omit<QuizCheckOut, 'itemId' | 'locked'> } };
+
 type Tx = <R extends object>(sql: string, params?: unknown[]) => Promise<R[]>;
 type Answer = { itemId: number; choice: number; hintUsed: boolean; seconds: number | null };
 
 const ITEM_SELECT = `SELECT q.id, t.name AS topic, q.stem, q.options, q.key, q.hint, q.why_correct, q.why_wrong, q.origin, q.source, q.skill`;
 const VN = `AT TIME ZONE 'Asia/Ho_Chi_Minh'`;
+
+/** why_wrong is stored in the order of the wrong options, skipping the correct one. */
+function explain(item: { key: number; why_correct: string | null; why_wrong: string[] | null }, choice: number) {
+  const wrongIdx = choice === item.key ? -1 : choice < item.key ? choice : choice - 1;
+  return { whyCorrect: item.why_correct ?? '', whyWrong: wrongIdx >= 0 ? (item.why_wrong ?? [])[wrongIdx] ?? null : null };
+}
 
 function out(r: ItemRow): QuizItemOut {
   return {
@@ -225,9 +234,10 @@ export class QuizService {
   /**
    * The end-of-session questions of the task's own course, stable for a given task. Empty when the course has none yet:
    * the screen then offers to write some from the student's documents (POST /study/quiz with taskId). Questions of
-   * another course are never shown instead.
+   * another course are never shown instead. `finished` is the saved result when this task's quiz was already done, and
+   * `queued` counts the course's questions held back in the redo queue (so an empty list can be explained).
    */
-  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number }> {
+  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; queued: number }> {
     const { course, minutes } = await this.courseOfTask(userId, taskId);
     const want = this.countFor(minutes);
     const rows = await this.pickItems(userId, taskId, course, want);
@@ -235,7 +245,32 @@ export class QuizService {
     const docs = rows.length >= want
       ? []
       : await this.db.query(`SELECT 1 FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) LIMIT 1`, [userId, course]);
-    return { items: rows.map(out), canGenerate: docs.length > 0, want };
+    const [held] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM retest_item WHERE user_id = $1 AND course_id = $2 AND kind = 'quiz' AND status = 'pending'`, [userId, course]);
+    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: await this.finishedResults(userId, taskId), queued: Number(held.n) };
+  }
+
+  /** Results of the last finished end-of-session quiz of a task, or null. The keys are safe to send: every question was answered. */
+  private async finishedResults(userId: string, taskId: number): Promise<FinishedResult[] | null> {
+    const rows = await this.db.query<ItemRow & { choice: number; correct: boolean; hint_used: boolean }>(
+      `${ITEM_SELECT}, a.choice, a.correct, a.hint_used FROM quiz_attempt a
+         JOIN quiz_item q ON q.id = a.item_id LEFT JOIN topic t ON t.id = q.topic_id
+        WHERE a.session_id = (SELECT id FROM quiz_session WHERE user_id = $1 AND task_id = $2 AND kind = 'end_of_session' ORDER BY id DESC LIMIT 1)
+        ORDER BY a.id`,
+      [userId, taskId],
+    );
+    if (!rows.length) return null;
+    return rows.map((r) => {
+      const item = out(r);
+      return {
+        id: item.id,
+        topic: item.topic,
+        correct: r.correct,
+        flagged: false,
+        choice: r.choice,
+        hintUsed: r.hint_used,
+        review: { stem: item.stem, options: item.options, feedback: { choice: r.choice, correct: r.correct, key: r.key, ...explain(r, r.choice), source: r.source } },
+      };
+    });
   }
 
   /**
@@ -256,15 +291,12 @@ export class QuizService {
     await this.db.query(`INSERT INTO quiz_check (user_id, item_id, day, choice) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [userId, itemId, day, choice]);
     const [locked] = await this.db.query<{ choice: number }>(`SELECT choice FROM quiz_check WHERE user_id = $1 AND item_id = $2 AND day = $3`, [userId, itemId, day]);
     const c = locked.choice;
-    // why_wrong is stored in the order of the wrong options, skipping the correct one.
-    const wrongIdx = c === item.key ? -1 : c < item.key ? c : c - 1;
     return {
       itemId: String(itemId),
       choice: c,
       correct: c === item.key,
       key: item.key,
-      whyCorrect: item.why_correct ?? '',
-      whyWrong: wrongIdx >= 0 ? (item.why_wrong ?? [])[wrongIdx] ?? null : null,
+      ...explain(item, c),
       locked: c !== choice,
       source: item.source,
     };

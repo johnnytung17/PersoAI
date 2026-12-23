@@ -1,7 +1,8 @@
 "use client";
 
+import { CalendarClock, ChevronDown, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LEVEL, type SkillStat } from "@/components/insights/InsightsPanel";
 import { api } from "@/lib/api";
 import { storeCourse } from "@/lib/courses";
@@ -50,12 +51,20 @@ function useCoach() {
   return data;
 }
 
-/** "What to do now" across every course, on the Today page. Fixed rules on the server; nothing here is written by AI. */
-export function CoachPanel() {
+/**
+ * "What to do now" across every course, on the Today page: one main thing, the rest behind a toggle. While no free hours
+ * are chosen, a small button asks for them beside `header`; `shownTask` is the task in `children` and is not repeated.
+ * Fixed rules on the server; nothing here is written by AI.
+ */
+export function CoachPanel({ shownTask, header, children }: { shownTask?: { title: string; courseId: string | null }; header?: ReactNode; children?: ReactNode }) {
   const router = useRouter();
   const data = useCoach();
-  // Only today's task of the open course would repeat what the page already shows.
-  if (!data || !data.items.some((i) => i.kind !== "task")) return null;
+  const [open, setOpen] = useState(false);
+  const setup = data?.items.find((i) => i.kind === "setup");
+  const items = (data?.items ?? []).filter((i) => i.kind !== "setup" && !(shownTask && i.kind === "task" && i.title === shownTask.title && i.courseId === shownTask.courseId));
+  // Without a highlighted task above, only today's task of the open course would repeat what the page already shows.
+  const list = shownTask || items.some((i) => i.kind !== "task") ? items : [];
+  const [main, ...rest] = list;
 
   function go(i: CoachItem) {
     if (i.courseId) storeCourse(i.courseId);
@@ -70,31 +79,59 @@ export function CoachPanel() {
     }
   }
 
+  const meta = (i: CoachItem) => [i.time, `${i.minutes} phút${!i.fits && data && data.freeToday > 0 ? " (có thể không đủ giờ)" : ""}`, i.reason].filter(Boolean).join(" · ");
+  const action = (i: CoachItem, cls: string) => (
+    <button type="button" className={`${cls} shrink-0 px-3 py-1.5 text-xs`} onClick={() => go(i)} aria-label={`${ACTION[i.kind]}: ${i.title}`}>
+      {ACTION[i.kind]}
+    </button>
+  );
+
+  // The same shape before and after the data arrives, so the task block inside is not mounted again.
   return (
-    <section aria-labelledby="coach" className="card mb-5 p-4 sm:px-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h2 id="coach" className="text-base font-semibold text-ink-900">
-          Nên làm hôm nay
-        </h2>
-        <p className="text-sm text-ink-500">{data.freeToday > 0 ? `Còn ${data.freeToday} phút ${data.hasFreeSlots ? "rảnh" : "trong khung học"} hôm nay` : "Hôm nay không còn giờ rảnh"}</p>
+    <>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        {header}
+        {setup && (
+          <button type="button" className="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-dashed border-indigo-600 bg-indigo-50 px-3 py-1.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100" title={setup.reason} onClick={() => go(setup)}>
+            <CalendarClock className="h-4 w-4" aria-hidden />
+            Chọn giờ rảnh
+          </button>
+        )}
       </div>
-      <ol className="mt-2 divide-y divide-line">
-        {data.items.map((i) => (
-          <li key={`${i.kind}-${i.title}-${i.courseId}`} className="flex items-center gap-3 py-2.5">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-ink-900 [overflow-wrap:anywhere]">{i.title}</p>
-              <p className="text-sm text-ink-500">
-                {i.time ? `${i.time}, ` : ""}
-                {i.minutes} phút{i.kind !== "setup" && !i.fits && data.freeToday > 0 ? " (có thể không đủ giờ)" : ""}. {i.reason}
-              </p>
-            </div>
-            <button type="button" className="btn-ghost shrink-0 px-3 py-1.5 text-xs" onClick={() => go(i)} aria-label={`${ACTION[i.kind]}: ${i.title}`}>
-              {ACTION[i.kind]}
-            </button>
-          </li>
-        ))}
-      </ol>
-    </section>
+      {children}
+      {main && data && (
+        <section aria-label="Nên làm thêm hôm nay" className="card mb-3 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <RefreshCw className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
+            <p className="min-w-0 flex-1 basis-48 text-sm text-ink-900 [overflow-wrap:anywhere]">
+              <span className="font-semibold">{main.title}</span>
+              <span className="text-ink-500"> · {main.minutes} phút</span>
+            </p>
+            {action(main, "btn-ghost")}
+            {rest.length > 0 && (
+              <button type="button" className="btn-ghost shrink-0 px-3 py-1.5 text-xs text-ink-500" aria-expanded={open} aria-controls="coach-rest" onClick={() => setOpen((o) => !o)}>
+                {open ? "Thu gọn" : `+${rest.length} việc`}
+                <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+              </button>
+            )}
+          </div>
+          <div id="coach-rest" hidden={!open || rest.length === 0}>
+            <ol className="mt-2 divide-y divide-line border-t border-line">
+              {rest.map((i) => (
+                <li key={`${i.kind}-${i.title}-${i.courseId}`} className="flex items-center gap-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm text-ink-900 [overflow-wrap:anywhere]">{i.title}</p>
+                    <p className="text-sm text-ink-500">{meta(i)}</p>
+                  </div>
+                  {action(i, "btn-ghost")}
+                </li>
+              ))}
+            </ol>
+            {data.hasFreeSlots && <p className="text-xs text-ink-500">{data.freeToday > 0 ? `Còn ${data.freeToday} phút rảnh hôm nay` : "Hôm nay không còn giờ rảnh"}</p>}
+          </div>
+        </section>
+      )}
+    </>
   );
 }
 
