@@ -39,6 +39,15 @@ CREATE TABLE IF NOT EXISTS course (
 );
 -- owner_id NULL = built-in course (seeded, has a corpus); a value = a course the student added for themselves (visible only to them).
 ALTER TABLE course ADD COLUMN IF NOT EXISTS owner_id TEXT REFERENCES app_user(id) ON DELETE CASCADE;
+-- Every code is 2-4 letters + 3-4 digits (src/data/course-code.ts). Rewrites older codes once; matching rows are left alone.
+UPDATE course SET code = 'CSDL101' WHERE id = 'csdl' AND code = 'CSDL';
+UPDATE course c SET code = old.letters || (100 + old.rn)
+  FROM (SELECT id, letters, ROW_NUMBER() OVER (PARTITION BY owner_id, letters ORDER BY id) AS rn
+          FROM (SELECT id, owner_id,
+                       CASE WHEN length(regexp_replace(code, '[^A-Z]', '', 'g')) >= 2
+                            THEN left(regexp_replace(code, '[^A-Z]', '', 'g'), 4) ELSE 'MON' END AS letters
+                  FROM course WHERE owner_id IS NOT NULL AND code !~ '^[A-Z]{2,4}[0-9]{3,4}$') bad) old
+ WHERE c.id = old.id;
 
 CREATE TABLE IF NOT EXISTS goal (
   id        SERIAL PRIMARY KEY,

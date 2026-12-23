@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { matchBuiltInCourse } = require('../dist/data/course-match.js');
+const { generateCourseCode } = require('../dist/data/course-code.js');
 const API = process.env.API || 'http://localhost:4000';
 const STAMP = Date.now();
 const EMAILS = [`course-test-biz-${STAMP}@example.test`, `course-test-it-${STAMP}@example.test`];
@@ -18,6 +19,13 @@ function check(name, ok, detail = '') {
   ok ? pass++ : fail++;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  — ${detail}` : ''}`);
 }
+
+console.log('## Mã môn do hệ thống sinh');
+check('tự sinh từ chữ cái đầu', generateCourseCode('Marketing căn bản', []) === 'MCB101');
+check('trùng mã thì tăng số', generateCourseCode('Hóa đại cương', ['HDC101']) === 'HDC102');
+check('tên một từ lấy 2 chữ', generateCourseCode('Toán', []) === 'TO101');
+check('tên dài cắt còn 4 chữ', generateCourseCode('Nguyên lý hệ điều hành máy tính', []) === 'NLHD101');
+check('tên không có chữ cái → MON', generateCourseCode('123', []) === 'MON101');
 
 console.log('## Tên môn nào khớp môn có sẵn CSDL');
 const BUILT_IN = [{ id: 'csdl', code: 'CSDL', name: 'Cơ sở dữ liệu' }];

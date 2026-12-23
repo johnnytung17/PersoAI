@@ -7,9 +7,9 @@ export const user = {
 };
 
 export const course = {
-  code: "CSDL",
+  code: "CSDL101",
   name: "Cơ sở dữ liệu",
-  label: "CSDL — Cơ sở dữ liệu",
+  label: "CSDL101 — Cơ sở dữ liệu",
   goal: "Thi giữa kỳ CSDL",
   deadline: "20/11",
 };
