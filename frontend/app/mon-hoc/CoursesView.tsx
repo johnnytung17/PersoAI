@@ -203,6 +203,10 @@ function CoursesBody({
       setCourseId((cur) => pickCourse(c, cur)); // a stale id (another account) falls back to a course this user has
     });
   }, []);
+  // The chips show what each course still lacks, so re-read the counts after goals or documents change.
+  useEffect(() => {
+    if (live) void api<CourseInfo[]>("/courses").then((c) => c && setCourses(c));
+  }, [live, goals, docs]);
   useEffect(() => {
     const q = `?course=${encodeURIComponent(courseId)}`;
     Promise.all([api<Goal[]>(`/goals${q}`), api<Doc[]>(`/documents${q}`)]).then(([g, d]) => {
@@ -405,75 +409,78 @@ function CoursesBody({
 
   const ready = goals.length > 0 && indexed > 0;
 
-  const courseList = (
-      <div className="flex items-start justify-between gap-3">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2" role="group" aria-label="Chọn môn học">
-        {courses.map((c) => {
-          const on = selecting ? picked.includes(c.id) : c.id === courseId;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => (selecting ? togglePicked(c.id) : selectCourse(c.id))}
-              className={`focus-ring rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
-                selecting && on
-                  ? "border-rose-500 bg-rose-50 text-rose-700"
-                  : on
-                    ? "border-indigo-600 bg-indigo-50 text-indigo-700"
-                    : "border-line bg-white text-ink-700 hover:border-indigo-600"
-              }`}
-            >
-              {selecting && <input type="checkbox" readOnly checked={on} tabIndex={-1} aria-hidden className="mr-2 align-middle accent-rose-600" />}
-              {c.code}
-              <span className="ml-2 font-normal text-ink-500">{c.name}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {selecting ? (
-          <>
-            <button
-              type="button"
-              className="btn-secondary p-2"
-              onClick={() => setPicked(picked.length === courses.length ? [] : courses.map((c) => c.id))}
-              aria-label={picked.length === courses.length ? "Bỏ chọn hết" : "Chọn tất cả"}
-              title={picked.length === courses.length ? "Bỏ chọn hết" : "Chọn tất cả"}
-            >
-              {picked.length === courses.length ? <SquareX className="h-4 w-4" aria-hidden /> : <CheckSquare className="h-4 w-4" aria-hidden />}
-            </button>
-            <button
-              type="button"
-              className="btn-danger relative p-2"
-              disabled={picked.length === 0}
-              onClick={() => setConfirmCourses(true)}
-              aria-label={`Xoá ${picked.length} môn đã chọn`}
-              title="Xoá các môn đã chọn"
-            >
-              <Trash2 className="h-4 w-4" aria-hidden />
-              {picked.length > 0 && <span className="ml-1 text-xs font-bold">{picked.length}</span>}
-            </button>
-            <button type="button" className="btn-secondary p-2" onClick={stopSelecting} aria-label="Thoát chế độ xoá" title="Thoát chế độ xoá">
-              <X className="h-4 w-4" aria-hidden />
-            </button>
-          </>
-        ) : (
-          <>
-            <button type="button" className="btn-secondary p-2" onClick={() => setCourseOpen(true)} aria-label="Thêm môn học" title="Thêm môn học">
-              <Plus className="h-4 w-4" aria-hidden />
-            </button>
-            <button type="button" className="btn-secondary p-2" onClick={() => setSelecting(true)} aria-label="Xoá môn học" title="Xoá môn học">
-              <Trash2 className="h-4 w-4" aria-hidden />
-            </button>
-          </>
-        )}
-      </div>
-      </div>
-  );
+  const hasList = live && courses.length > 0;
+  const allPicked = picked.length === courses.length;
 
   return (
     <>
+    {/* Same shape as the top of the Today page: heading, small actions on the right, course chips below; raised as one card. */}
+    <section aria-label="Môn học" className="mb-5 rounded-lg border border-line bg-white p-4 shadow-lift sm:px-6 sm:py-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <header className="min-w-0 flex-1 basis-72">
+          <h1 className="page-title">{TITLE}</h1>
+          <p className="mt-0.5 text-sm text-ink-500">
+            {hasList && `${courses.length} môn · `}PersoAI chỉ trả lời từ tài liệu đã lập chỉ mục.
+          </p>
+        </header>
+        {hasList && (
+          <div className="flex items-center gap-1.5">
+            {selecting ? (
+              <>
+                <button type="button" className="btn-ghost px-3 py-2" onClick={() => setPicked(allPicked ? [] : courses.map((c) => c.id))}>
+                  {allPicked ? <SquareX className="h-4 w-4" aria-hidden /> : <CheckSquare className="h-4 w-4" aria-hidden />}
+                  {allPicked ? "Bỏ chọn" : "Chọn tất cả"}
+                </button>
+                <button type="button" className="btn-danger px-3 py-2" disabled={picked.length === 0} onClick={() => setConfirmCourses(true)} aria-label={`Xoá ${picked.length} môn đã chọn`}>
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                  Xoá{picked.length > 0 && ` ${picked.length}`}
+                </button>
+                <button type="button" className="focus-ring grid h-10 w-10 place-items-center rounded-lg text-ink-500 hover:bg-slate-50" onClick={stopSelecting} aria-label="Thoát chế độ xoá" title="Thoát chế độ xoá">
+                  <X className="h-4 w-4" aria-hidden />
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="focus-ring grid h-10 w-10 place-items-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-600" onClick={() => setCourseOpen(true)} aria-label="Thêm môn học" title="Thêm môn học">
+                  <Plus className="h-4 w-4" aria-hidden />
+                </button>
+                <button type="button" className="focus-ring grid h-10 w-10 place-items-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:border-rose-600" onClick={() => setSelecting(true)} aria-label="Xoá môn học" title="Xoá môn học">
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {hasList && (
+        <div className="scrollbar-thin mt-3 flex gap-2 overflow-x-auto p-0.5" role="group" aria-label="Chọn môn học">
+          {courses.map((c) => {
+            const on = selecting ? picked.includes(c.id) : c.id === courseId;
+            const missing = c.goals === 0 ? "thiếu mục tiêu" : c.documents === 0 ? "thiếu tài liệu" : null;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={on}
+                title={c.label}
+                onClick={() => (selecting ? togglePicked(c.id) : selectCourse(c.id))}
+                className={`focus-ring shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
+                  selecting && on
+                    ? "border-rose-500 bg-rose-50 text-rose-700"
+                    : on
+                      ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                      : "border-line bg-white text-ink-700 hover:border-indigo-600"
+                }`}
+              >
+                {selecting && <input type="checkbox" readOnly checked={on} tabIndex={-1} aria-hidden className="mr-2 align-middle accent-rose-600" />}
+                {c.name}
+                <span className={`ml-2 text-xs font-normal ${missing ? "text-amber-700" : "text-ink-500"}`}>{missing ?? `${c.documents} tài liệu`}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </section>
     {showNext && (
       <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-indigo-600 bg-indigo-50 px-4 py-3 text-sm" role="status">
         <span className="min-w-[220px] flex-1 text-ink-900">
@@ -488,18 +495,6 @@ function CoursesBody({
         )}
       </div>
     )}
-    <section className="mb-6 overflow-hidden rounded-2xl border border-line bg-white shadow-lift" aria-label="Môn học và tài liệu">
-      <div className="px-6 py-5">
-        <h1 className="page-title">{TITLE}</h1>
-        <p className="mt-1 max-w-3xl text-[15px] text-ink-500">{SUBTITLE}</p>
-      </div>
-      {live && courses.length > 0 && (
-        <div className="border-t border-line bg-slate-50/60 px-6 py-4">
-          <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-500">Danh sách môn học ({courses.length})</div>
-          {courseList}
-        </div>
-      )}
-    </section>
     {live && courses.length === 0 && (
       <div className="card p-8 text-center">
         <BookOpen className="mx-auto h-10 w-10 text-indigo-600" aria-hidden />
