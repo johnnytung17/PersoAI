@@ -216,7 +216,7 @@ export function AvailabilityView() {
           <Link href="/ho-so" className="font-semibold text-indigo-600 hover:underline">
             hồ sơ học tập
           </Link>
-          . Kế hoạch đã xác nhận không tự đổi; hãy bấm “Xếp lại theo giờ rảnh” ở trang{" "}
+          . Kế hoạch đã xác nhận không tự đổi; hãy bấm “Xếp lại” ở trang{" "}
           <Link href="/ke-hoach" className="font-semibold text-indigo-600 hover:underline">
             Kế hoạch tuần
           </Link>
