@@ -1,8 +1,8 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, CheckCircle2, Clock, Loader2, Sparkles, Target, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Loader2, Sparkles, Target, XCircle } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { apiOrError } from "@/lib/api";
@@ -15,13 +15,6 @@ type Milestone = { week: number; range: string; topic: string; minutes: number; 
 type RoadmapDto = { id: number; version: number; status: string; directionIndex: number | null; rules: Rule[]; milestones: Milestone[] };
 type GoalDto = { id: number; courseId: string; courseName: string; output: string; deadline: string; overdue: boolean; weeks: number; budget: number };
 type Data = { goal: GoalDto | null; directions?: { sessionId: number; items: Direction[] } | null; active?: RoadmapDto | null; draft?: RoadmapDto | null };
-
-const stateStyle = {
-  done: { label: "Đã xong", cls: "bg-emerald-50 text-emerald-700" },
-  current: { label: "Tuần này", cls: "bg-indigo-600 text-white" },
-  next: { label: "Sắp tới", cls: "bg-slate-100 text-ink-500" },
-  behind: { label: "Chậm", cls: "bg-rose-50 text-rose-700" },
-} as const;
 
 // Study direction → roadmap (UC-05, UC-06): Claude proposes directions and milestones from the profile, the goal and the documents;
 // choose exactly 1 direction; the roadmap passes R1–R6 (checked in code) and is saved as active only on confirmation.
@@ -42,7 +35,7 @@ export function RoadmapView() {
   if (courses === undefined) return null;
   const withGoal = (courses ?? []).filter((c) => c.goals > 0);
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       {withGoal.length > 1 && <CourseChips courses={withGoal} courseId={courseId} onPick={setCourseId} />}
       <RoadmapBody key={courseId} courseId={courseId} onConfirmed={() => complete("roadmap")} />
     </div>
@@ -183,53 +176,54 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
   const blocking = rules.filter((r) => !r.ok && !r.warn).length;
 
   return (
-    <div className="space-y-10">
-      {/* Goal and chosen direction sit side by side (stacked on narrow screens) once a direction is chosen. */}
-      <div className={collapsed ? "grid items-stretch gap-3 lg:grid-cols-2" : ""}>
-      <section aria-labelledby="goal-heading" className="card flex flex-col justify-center gap-3 p-4 sm:p-5">
-        <div className="min-w-0">
-          <p className="label-eyebrow">Mục tiêu môn · {goal.courseName}</p>
-          <h2 id="goal-heading" className="mt-1 text-lg font-semibold leading-snug text-ink-900 sm:text-xl">
-            {goal.output}
-          </h2>
-        </div>
-        <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-          <div>
-            <dt className="text-ink-500">Hạn chót</dt>
-            <dd className="font-semibold text-ink-900">{goal.deadline}</dd>
-          </div>
-          <div>
-            <dt className="text-ink-500">Chân trời</dt>
-            <dd className="font-semibold text-ink-900">{goal.weeks} tuần</dd>
-          </div>
-          <div>
-            <dt className="text-ink-500">Quỹ giờ</dt>
-            <dd className="font-semibold text-ink-900">{goal.budget} phút/tuần</dd>
-          </div>
-          <div>
-            <dt className="text-ink-500">Lộ trình</dt>
-            <dd className="font-semibold text-ink-900">
-              {shown ? `Phiên bản ${shown.version}` : "Chưa có"} {pending && <span className="pill ml-1 bg-amber-50 text-amber-800">Bản nháp</span>}
-            </dd>
-          </div>
-        </dl>
-      </section>
-      {collapsed && (
-        // A roadmap already exists, so the direction is chosen: keep only a short summary and a way to change it.
-        <section aria-labelledby="dir-heading" className="card flex items-center gap-4 p-4 sm:p-5">
-          <div className="min-w-0 flex-1">
-            <p className="label-eyebrow" id="dir-heading">
-              Hướng học đã chọn
+    <div className="space-y-4">
+      {/* One summary block: goal, chosen direction, week progress and the single next action. */}
+      <section aria-labelledby="goal-heading" className="card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-[220px] flex-1">
+            <h2 id="goal-heading" className="text-lg font-semibold leading-snug text-ink-900">
+              {goal.output}
+              {pending && <span className="pill ml-2 bg-amber-50 align-middle text-amber-800">Bản nháp</span>}
+            </h2>
+            <p className="mt-1 text-sm text-ink-500">
+              {goal.courseName} · Hạn {goal.deadline} · {goal.budget} phút/tuần
+              {collapsed && (
+                <>
+                  {" · "}
+                  {chosenDir?.name ?? "Đã chọn hướng học"}{" "}
+                  <button
+                    type="button"
+                    className="focus-ring rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+                    onClick={() => setChangeDir(true)}
+                    disabled={busy !== null || goal.overdue}
+                  >
+                    Đổi hướng
+                  </button>
+                </>
+              )}
             </p>
-            <p className="mt-1 text-lg font-semibold leading-snug text-ink-900 sm:text-xl">{chosenDir?.name ?? "Hướng học đã chọn"}</p>
-            {chosenDir && <p className="mt-1 text-sm text-ink-500">{chosenDir.focus}</p>}
           </div>
-          <button type="button" className="btn-secondary shrink-0" onClick={() => setChangeDir(true)} disabled={busy !== null || goal.overdue}>
-            Đổi hướng học
-          </button>
-        </section>
-      )}
-      </div>
+          {pending ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="btn-secondary" onClick={discard} disabled={busy !== null}>
+                Bỏ bản nháp
+              </button>
+              <button type="button" className="btn-primary" onClick={confirm} disabled={blocking > 0 || busy !== null}>
+                {busy === "confirming" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                Xác nhận lộ trình
+              </button>
+            </div>
+          ) : (
+            active && (
+              <Link href="/ke-hoach" className="btn-primary">
+                Soạn kế hoạch tuần
+                <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            )
+          )}
+        </div>
+        {shown && <WeekProgress milestones={shown.milestones} />}
+      </section>
 
       {goal.overdue && (
         <p className="rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm text-ink-900" role="status">
@@ -240,15 +234,10 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
       <section aria-labelledby="dir-heading" className={collapsed ? "hidden" : undefined}>
         {collapsed ? null : (
         <>
-        <div className="mb-4">
-          <h2 id="dir-heading" className="text-xl font-semibold text-ink-900">
+        <div className="mb-3">
+          <h2 id="dir-heading" className="text-lg font-semibold text-ink-900">
             Hướng học
           </h2>
-          <p className="mt-1 text-sm text-ink-500">
-            {dirs.length > 0
-              ? `PersoAI đề xuất ${dirs.length} hướng từ hồ sơ, mục tiêu và tài liệu của bạn. Chọn đúng một hướng rồi mới lập lộ trình.`
-              : "PersoAI sẽ đề xuất vài hướng học dựa trên hồ sơ, mục tiêu và tài liệu bạn đã tải lên."}
-          </p>
         </div>
         {dirs.length === 0 && questions ? (
           <form
@@ -287,63 +276,57 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
         ) : (
           <fieldset>
             <legend className="sr-only">Chọn hướng học</legend>
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-3">
               {dirs.map((d, i) => {
                 const selected = picked === i;
                 return (
-                  <label
-                    key={d.id}
-                    className={`relative flex cursor-pointer flex-col rounded-lg border bg-white p-5 transition-shadow focus-within:ring-2 focus-within:ring-indigo-600 hover:shadow-lift ${
-                      selected ? "border-indigo-600 ring-1 ring-indigo-600" : "border-line"
-                    }`}
-                  >
-                    <input type="radio" name="direction" value={d.id} checked={selected} onChange={() => setPicked(i)} className="sr-only" />
-                    <div className="flex flex-wrap items-center gap-2">
-                      {active?.directionIndex === i && <span className="pill bg-indigo-50 text-indigo-700">Đang theo</span>}
-                      {d.feasible ? (
-                        <span className="pill bg-emerald-50 text-emerald-700">Khả thi</span>
-                      ) : (
-                        <span className="pill bg-rose-50 text-rose-700">Vượt quỹ giờ</span>
-                      )}
-                    </div>
-                    <h3 className="mt-3 text-lg font-semibold text-ink-900">{d.name}</h3>
-                    <p className="mt-1 text-sm text-ink-700">{d.focus}</p>
-                    <dl className="mt-4 space-y-1.5 text-sm">
-                      <div className="flex gap-2">
-                        <dt className="w-24 shrink-0 text-ink-500">Khối lượng</dt>
-                        <dd className={`font-semibold ${d.perWeek > goal.budget ? "text-rose-700" : "text-ink-900"}`}>{d.load}</dd>
+                  <div key={d.id} className={`flex flex-col rounded-lg border bg-white ${selected ? "border-indigo-600 ring-1 ring-indigo-600" : "border-line"}`}>
+                    <label className="block flex-1 cursor-pointer rounded-lg p-4 focus-within:ring-2 focus-within:ring-indigo-600">
+                      <input type="radio" name="direction" value={d.id} checked={selected} onChange={() => setPicked(i)} className="sr-only" />
+                      <span className="flex items-start justify-between gap-2">
+                        <span className="text-base font-semibold text-ink-900">{d.name}</span>
+                        <span className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 ${selected ? "border-indigo-600" : "border-line-strong"}`} aria-hidden>
+                          {selected && <span className="h-2.5 w-2.5 rounded-full bg-indigo-600" />}
+                        </span>
+                      </span>
+                      <span className="mt-1 block text-sm text-ink-500">{d.focus}</span>
+                      <span className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                        <span className={d.perWeek > goal.budget ? "text-rose-700" : "text-ink-900"}>{d.load}</span>
+                        {d.feasible ? (
+                          <span className="pill bg-emerald-50 text-emerald-700">Khả thi</span>
+                        ) : (
+                          <span className="pill bg-rose-50 text-rose-700">Vượt quỹ giờ</span>
+                        )}
+                        {active?.directionIndex === i && <span className="pill bg-indigo-50 text-indigo-700">Đang theo</span>}
+                      </span>
+                    </label>
+                    <details className="px-4 pb-3 text-sm">
+                      <summary className="focus-ring cursor-pointer rounded text-ink-500">Chi tiết</summary>
+                      <div className="mt-2 space-y-1.5 text-ink-700">
+                        <p>
+                          <span className="text-ink-500">Tiên quyết:</span> {d.prereq}
+                        </p>
+                        <p>{d.why}</p>
+                        <p>
+                          <span className="text-ink-500">Rủi ro:</span> {d.risk}
+                        </p>
                       </div>
-                      <div className="flex gap-2">
-                        <dt className="w-24 shrink-0 text-ink-500">Tiên quyết</dt>
-                        <dd className="text-ink-900">{d.prereq}</dd>
-                      </div>
-                    </dl>
-                    <p className="mt-4 border-t border-line pt-3 text-sm text-ink-700">{d.why}</p>
-                    <p className="mt-2 flex gap-1.5 text-xs text-ink-500">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden />
-                      Rủi ro: {d.risk}
-                    </p>
-                    <span
-                      className={`absolute right-4 top-4 grid h-5 w-5 place-items-center rounded-full border-2 ${selected ? "border-indigo-600" : "border-line-strong"}`}
-                      aria-hidden
-                    >
-                      {selected && <span className="h-2.5 w-2.5 rounded-full bg-indigo-600" />}
-                    </span>
-                  </label>
+                    </details>
+                  </div>
                 );
               })}
             </div>
           </fieldset>
         )}
-        {dirs.length > 0 && picked === null && !shown && <p className="mt-4 text-sm text-ink-500">Chọn một thẻ để PersoAI soạn lộ trình theo hướng đó.</p>}
+        {dirs.length > 0 && picked === null && !shown && <p className="mt-3 text-sm text-ink-500">Chọn đúng một hướng để soạn lộ trình.</p>}
         {changed && (
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-indigo-600 bg-indigo-50 px-4 py-3 text-sm">
             <span className="min-w-[220px] flex-1 text-ink-900">
               {pickedDir && !pickedDir.feasible
                 ? `Hướng này cần ${pickedDir.perWeek} phút mỗi tuần, vượt quỹ giờ ${goal.budget} phút. Hãy chọn hướng khả thi hoặc tăng quỹ giờ trong hồ sơ.`
                 : !shown
-                  ? "Lộ trình sẽ được soạn theo hướng này, mỗi tuần một cột mốc tới hạn chót, rồi kiểm tra R1–R6. Chỉ lưu khi bạn xác nhận."
-                  : "Bạn đã chọn hướng khác. Lộ trình mới sẽ được soạn và kiểm tra R1–R6; lộ trình hiện tại vẫn giữ đến khi bạn xác nhận."}
+                  ? "Chỉ lưu khi bạn xác nhận."
+                  : "Lộ trình hiện tại vẫn giữ đến khi bạn xác nhận bản mới."}
             </span>
             <button type="button" className="btn-primary" onClick={draft} disabled={busy !== null || !pickedDir?.feasible}>
               {busy === "drafting" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
@@ -361,94 +344,128 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
       </section>
 
       {shown && (
-        <>
-          <section aria-labelledby="ms-heading">
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <h2 id="ms-heading" className="text-xl font-semibold text-ink-900">
-                  Cột mốc theo tuần
-                </h2>
-                <p className="mt-1 text-sm text-ink-500">Mỗi tuần một cột mốc; nhiệm vụ theo ngày chỉ được lập cho tuần kế tiếp.</p>
-              </div>
-            </div>
-            <ol className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {shown.milestones.map((m) => (
-                <li key={m.week} className={`rounded-lg border p-4 ${m.state === "current" ? "border-indigo-600 bg-indigo-50/40" : "border-line bg-white"}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-ink-500">
-                      Tuần {m.week} · {m.range}
-                    </p>
-                    <span className={`pill ${stateStyle[m.state].cls}`}>{stateStyle[m.state].label}</span>
-                  </div>
-                  <h3 className="mt-2 text-base font-semibold text-ink-900">{m.topic}</h3>
-                  <ul className="mt-3 space-y-1.5 text-sm text-ink-700">
-                    <li className="flex items-center gap-1.5">
-                      <Clock className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />
-                      {m.minutes} phút
-                    </li>
-                    <li className="flex items-start gap-1.5">
-                      <Target className="mt-0.5 h-4 w-4 shrink-0 text-ink-500" aria-hidden />
-                      {m.output}
-                    </li>
-                    <li className="flex items-start gap-1.5">
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ink-500" aria-hidden />
-                      {m.check}
-                    </li>
-                  </ul>
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          <section aria-labelledby="rules-heading" className="card p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="rules-heading" className="text-base font-semibold text-ink-900">
-                Kiểm tra lộ trình R1–R6
-              </h2>
-              <span className="text-sm text-ink-500">{blocking === 0 ? "Mọi quy tắc chặn đều đạt" : `${blocking} quy tắc chặn chưa đạt`}</span>
-            </div>
-            <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {rules.map((r) => (
-                <li key={r.id} className="flex items-start gap-2.5 text-sm">
-                  {r.ok ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-label="Đạt" />
-                  ) : r.warn ? (
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-label="Cảnh báo" />
-                  ) : (
-                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-label="Không đạt" />
-                  )}
-                  <span>
-                    <span className="font-semibold text-ink-900">
-                      {r.id} {r.label}
-                    </span>
-                    <span className="block text-ink-500">{r.detail}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {pending && (
-              <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
-                <button type="button" className="btn-secondary" onClick={discard} disabled={busy !== null}>
-                  Bỏ bản nháp
-                </button>
-                <button type="button" className="btn-primary" onClick={confirm} disabled={blocking > 0 || busy !== null}>
-                  {busy === "confirming" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-                  Xác nhận lộ trình
-                </button>
-              </div>
-            )}
-            {!pending && active && (
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-                <p className="min-w-[220px] flex-1 text-sm text-ink-700">Lộ trình đã lưu. Bước tiếp theo: soạn và xác nhận kế hoạch tuần.</p>
-                <Link href="/ke-hoach" className="btn-primary">
-                  Soạn kế hoạch tuần
-                  <ArrowRight className="h-4 w-4" aria-hidden />
-                </Link>
-              </div>
-            )}
-          </section>
-        </>
+        // Keyed by roadmap id so opened rows and "show all" reset for another version.
+        <Fragment key={shown.id}>
+          <Milestones milestones={shown.milestones} />
+          <RuleChecks rules={rules} />
+        </Fragment>
       )}
     </div>
+  );
+}
+
+function WeekProgress({ milestones }: { milestones: Milestone[] }) {
+  const total = milestones.length;
+  const at = milestones.findIndex((m) => m.state === "current");
+  const reached = at >= 0 ? at + 1 : milestones.filter((m) => m.state !== "next").length;
+  const label = at >= 0 ? `Tuần ${milestones[at].week}/${total}` : `${total} tuần`;
+  return (
+    <div className="mt-3">
+      <div className="flex gap-1" role="img" aria-label={label}>
+        {milestones.map((m, i) => (
+          <span key={m.week} className={`h-1.5 flex-1 rounded-full ${m.state === "behind" ? "bg-rose-500" : i < reached ? "bg-indigo-600" : "bg-slate-200"}`} />
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs text-ink-500">{label}</p>
+    </div>
+  );
+}
+
+// One row per week; only the current (or late) week starts open, weeks further ahead stay behind a button.
+function Milestones({ milestones }: { milestones: Milestone[] }) {
+  const [all, setAll] = useState(false);
+  const current = milestones.findIndex((m) => m.state === "current");
+  const openAt = current >= 0 ? current : 0;
+  const limit = openAt + 3;
+  // Hiding a single row saves nothing, so fold only when at least two weeks would be hidden.
+  const folded = !all && milestones.length > limit + 1;
+  const visible = folded ? milestones.filter((m, i) => i < limit || m.state === "behind") : milestones;
+
+  return (
+    <section aria-label="Cột mốc theo tuần" className="card divide-y divide-line overflow-hidden">
+      {visible.map((m) => {
+        const isCurrent = m.state === "current";
+        return (
+          <details key={m.week} className="group" open={m === milestones[openAt] || m.state === "behind"}>
+            <summary
+              className={`focus-ring flex cursor-pointer list-none items-center gap-3 border-l-4 px-3 py-2.5 text-sm [&::-webkit-details-marker]:hidden ${
+                isCurrent ? "border-indigo-600" : "border-transparent"
+              }`}
+            >
+              <span
+                className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${
+                  m.state === "done" ? "bg-emerald-50 text-emerald-700" : isCurrent ? "border-2 border-indigo-600 text-indigo-700" : "border border-line-strong text-ink-500"
+                }`}
+              >
+                {m.state === "done" ? <Check className="h-3.5 w-3.5" aria-label={`Tuần ${m.week} đã xong`} /> : m.week}
+              </span>
+              <span className={`w-16 shrink-0 ${isCurrent ? "font-semibold text-indigo-700" : "text-ink-500"}`}>{isCurrent ? "Tuần này" : `Tuần ${m.week}`}</span>
+              <span className={`min-w-0 flex-1 text-ink-900 ${isCurrent ? "font-semibold" : ""}`}>{m.topic}</span>
+              {m.state === "behind" && <span className="pill bg-rose-50 text-rose-700">Chậm</span>}
+              <ChevronDown className="h-4 w-4 shrink-0 text-ink-500 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="space-y-1 pb-3 pl-[52px] pr-4 text-sm text-ink-700">
+              <p className="text-ink-500">
+                {m.range} · {m.minutes} phút
+              </p>
+              <p>
+                <span className="text-ink-500">Cần làm được:</span> {m.output}
+              </p>
+              <p>
+                <span className="text-ink-500">Kiểm tra:</span> {m.check}
+              </p>
+            </div>
+          </details>
+        );
+      })}
+      {folded && (
+        <button type="button" className="focus-ring block w-full px-4 py-2.5 text-left text-sm font-semibold text-indigo-600 hover:bg-indigo-50" onClick={() => setAll(true)}>
+          Xem thêm {milestones.length - visible.length} tuần
+        </button>
+      )}
+    </section>
+  );
+}
+
+// R1–R6 fold into one line; the list opens by itself when something failed or warns.
+function RuleChecks({ rules }: { rules: Rule[] }) {
+  if (rules.length === 0) return null;
+  const passed = rules.filter((r) => r.ok).length;
+  const blocking = rules.filter((r) => !r.ok && !r.warn).length;
+  const clean = passed === rules.length;
+  return (
+    <details className="text-sm" open={!clean}>
+      <summary className="focus-ring flex cursor-pointer list-none items-center gap-2 rounded py-1 text-ink-500 [&::-webkit-details-marker]:hidden">
+        {clean ? (
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+        ) : blocking > 0 ? (
+          <XCircle className="h-4 w-4 shrink-0 text-rose-600" aria-hidden />
+        ) : (
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+        )}
+        <span>
+          Lộ trình đạt {passed}/{rules.length} kiểm tra · <span className="font-semibold text-indigo-600">Chi tiết</span>
+        </span>
+      </summary>
+      <ul className="card mt-2 grid gap-3 p-4 sm:grid-cols-2">
+        {rules.map((r) => (
+          <li key={r.id} className="flex items-start gap-2.5">
+            {r.ok ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-label="Đạt" />
+            ) : r.warn ? (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-label="Cảnh báo" />
+            ) : (
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-label="Không đạt" />
+            )}
+            <span>
+              <span className="font-semibold text-ink-900">
+                {r.id} {r.label}
+              </span>
+              <span className="block text-ink-500">{r.detail}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
