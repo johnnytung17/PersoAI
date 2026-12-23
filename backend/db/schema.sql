@@ -669,3 +669,21 @@ ALTER TABLE quiz_attempt DROP CONSTRAINT IF EXISTS quiz_attempt_choice_check;
 ALTER TABLE quiz_attempt ADD CONSTRAINT quiz_attempt_choice_check CHECK (choice BETWEEN 0 AND 4);
 ALTER TABLE quiz_check DROP CONSTRAINT IF EXISTS quiz_check_choice_check;
 ALTER TABLE quiz_check ADD CONSTRAINT quiz_check_choice_check CHECK (choice BETWEEN 0 AND 4);
+
+/* ====================================================================
+   Questions placed in the student's documents (24/12/2026). Safe to run repeatedly.
+   ==================================================================== */
+
+-- Where an uploaded question belongs in the documents: the topic of the document (the student's own chapter label stays in topic_id)
+-- and the passage found by retrieval {documentId, doc, pages, chunk, score}. placed_at = looked for (even when nothing matched).
+ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS doc_topic_id INT REFERENCES topic(id) ON DELETE SET NULL;
+ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS place JSONB;
+ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS placed_at TIMESTAMPTZ;
+
+-- The topics a task is about (found by retrieval over its title and output, inside its material): the end-of-session quiz follows them.
+-- Not task.topic_id: that holds one seeded topic, and a student's own topics must disappear with the account without blocking it.
+CREATE TABLE IF NOT EXISTS task_topic (
+  task_id  INT NOT NULL REFERENCES task(id)  ON DELETE CASCADE,
+  topic_id INT NOT NULL REFERENCES topic(id) ON DELETE CASCADE,
+  PRIMARY KEY (task_id, topic_id)
+);

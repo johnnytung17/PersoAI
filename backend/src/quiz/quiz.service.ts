@@ -14,9 +14,17 @@ type ItemRow = {
   why_wrong: string[] | null;
   origin: string;
   source: QuizSource | null;
+  place: { doc: string; pages: string; topic?: string | null } | null;
   skill: string | null;
   wrong_count?: number | null;
 };
+type Bucket = 'today' | 'earlier' | 'other';
+/** A question chosen for a task, and why: today's lesson, a review of an earlier lesson of the week, or neither. */
+type Picked = ItemRow & { bucket: Bucket };
+/** How the end-of-session questions relate to the task's lesson; null when the task's topic is not known. */
+export type QuizFocus = { topics: string[]; today: number; earlier: number; other: number } | null;
+/** Share of an end-of-session quiz taken from the lesson of the day when earlier lessons of the week can be reviewed. */
+const TODAY_SHARE = 0.7;
 
 /** Where a generated question comes from; `quote` is copied word for word from the document. */
 export type QuizSource = { documentId: number | null; doc: string; pages: string; page: number | null; quote: string };
@@ -42,7 +50,7 @@ export type FinishedResult = { id: string; topic: string; correct: boolean; flag
 type Tx = <R extends object>(sql: string, params?: unknown[]) => Promise<R[]>;
 type Answer = { itemId: number; choice: number; hintUsed: boolean; seconds: number | null };
 
-const ITEM_SELECT = `SELECT q.id, t.name AS topic, q.stem, q.options, q.key, q.hint, q.why_correct, q.why_wrong, q.origin, q.source, q.skill`;
+const ITEM_SELECT = `SELECT q.id, t.name AS topic, q.stem, q.options, q.key, q.hint, q.why_correct, q.why_wrong, q.origin, q.source, q.place, q.skill`;
 const VN = `AT TIME ZONE 'Asia/Ho_Chi_Minh'`;
 
 /** why_wrong is stored in the order of the wrong options, skipping the correct one. */
@@ -54,12 +62,16 @@ function explain(item: { key: number; why_correct: string | null; why_wrong: str
 function out(r: ItemRow): QuizItemOut {
   return {
     id: String(r.id),
-    topic: r.topic ?? (r.origin === 'provided' ? 'Chưa phân chương' : 'Khái niệm'),
+    topic: r.topic ?? r.place?.topic ?? (r.origin === 'provided' ? 'Chưa phân chương' : 'Khái niệm'), // a question of the student's own with no chapter shows the topic of the document it was found in
     stem: r.stem,
     options: r.options,
     hint: r.hint ?? '',
     // The document and page only: the quoted passage would give the answer away, so check() returns it.
-    source: r.source ? [r.source.doc, r.source.page ? `trang ${r.source.page}` : r.source.pages.replace(/^tr\./, 'trang ')].filter(Boolean).join(' · ') : 'Tài liệu môn',
+    source: r.source
+      ? [r.source.doc, r.source.page ? `trang ${r.source.page}` : r.source.pages.replace(/^tr\./, 'trang ')].filter(Boolean).join(' · ')
+      : r.place // a question of the student's own, found in the documents by retrieval (the page range of the passage, not one page)
+        ? [r.place.doc, r.place.pages.replace(/^tr\./, 'trang ')].filter(Boolean).join(' · ')
+        : 'Tài liệu môn',
     generated: r.origin === 'generated', // reviewed and student-provided questions carry no "AI, not reviewed" label
     ...(r.wrong_count ? { wrongCount: r.wrong_count } : {}),
   };
@@ -91,26 +103,59 @@ export class QuizService {
   }
 
   /** `have` = questions of this task's course already usable now (the provided bank first), so only the rest is generated. */
-  async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; count: number; have: number }> {
+  async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; topicIds: number[]; count: number; have: number }> {
     if (!Number.isInteger(taskId)) throw new BadRequestException('Thiếu nhiệm vụ.');
     const t = await this.courseOfTask(userId, taskId);
     const count = this.countFor(t.minutes);
-    const have = (await this.pickItems(userId, taskId, t.course, count)).length;
-    return { course: t.course, material: t.material, count, have };
+    const have = (await this.pickItems(userId, taskId, t.course, count)).rows.length;
+    const topics = await this.db.query<{ topic_id: number }>('SELECT topic_id FROM task_topic WHERE task_id = $1 ORDER BY topic_id', [taskId]);
+    return { course: t.course, material: t.material, topicIds: topics.map((r) => r.topic_id), count, have };
   }
 
   /**
-   * Questions for one task: the student's own uploaded ones first (origin 'provided'), then reviewed ones, then AI-generated ones; stable for a given task.
+   * Questions for one task. When the task's topics are known (task_topic, found by retrieval over its title and output), they follow
+   * the lesson: about 70% on today's topics and 30% reviewing topics of earlier finished tasks of the week (all of it on today's topics
+   * when there is nothing to review), the ones last answered wrong first. Whatever is missing is filled from the rest of the course.
+   * Within each part the student's own uploaded questions come first, then reviewed ones, then AI-generated ones; stable for a given task.
    * Questions waiting in the redo queue are left out.
    */
-  private pickItems(userId: string, taskId: number, course: string, count: number): Promise<ItemRow[]> {
-    return this.db.query<ItemRow>(
-      `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
-        WHERE q.status = 'active' AND q.course_id = $3 AND (q.user_id IS NULL OR q.user_id = $1)
-          AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
-        ORDER BY CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END, md5(q.id::text || $2::text) LIMIT ${count}`,
-      [userId, String(taskId), course],
+  private async pickItems(userId: string, taskId: number, course: string, count: number): Promise<{ rows: Picked[]; topics: string[] }> {
+    const [t] = await this.db.query<{ plan_id: number; date: string; doc: number | null }>(
+      `SELECT t.plan_id, t.date::text AS date, (SELECT document_id FROM task_document WHERE task_id = t.id ORDER BY document_id LIMIT 1) AS doc FROM task t WHERE t.id = $1`,
+      [taskId],
     );
+    const todayTopics = await this.db.query<{ id: number; name: string }>(`SELECT tp.id, tp.name FROM task_topic tt JOIN topic tp ON tp.id = tt.topic_id WHERE tt.task_id = $1 ORDER BY tp.id`, [taskId]);
+    const todayIds = todayTopics.map((r) => r.id);
+    const earlier = todayIds.length
+      ? (await this.db.query<{ topic_id: number }>(
+          `SELECT DISTINCT tt.topic_id FROM task k JOIN task_topic tt ON tt.task_id = k.id
+            WHERE k.plan_id = $1 AND k.date < $2::date AND k.status = 'done' AND NOT (tt.topic_id = ANY($3::int[]))`,
+          [t.plan_id, t.date, todayIds],
+        )).map((r) => r.topic_id)
+      : [];
+    const picked: Picked[] = [];
+    const take = async (bucket: Bucket, topics: number[] | null, limit: number, wrongFirst: boolean) => {
+      if (limit < 1) return;
+      const rows = await this.db.query<ItemRow>(
+        `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
+          WHERE q.status = 'active' AND q.course_id = $3 AND (q.user_id IS NULL OR q.user_id = $1)
+            AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
+            AND NOT (q.id = ANY($4::int[]))
+            AND ($5::int[] IS NULL OR (CASE WHEN q.origin = 'provided' THEN q.doc_topic_id ELSE q.topic_id END) = ANY($5::int[]))
+          ORDER BY ${wrongFirst ? `((SELECT a.correct FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id WHERE a.item_id = q.id AND s.user_id = $1 ORDER BY a.created_at DESC LIMIT 1) IS FALSE) DESC,` : ''}
+                   (COALESCE(q.place->>'documentId', q.source->>'documentId') = $6::text) DESC NULLS LAST,
+                   CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END, md5(q.id::text || $2::text) LIMIT ${limit}`,
+        [userId, String(taskId), course, picked.map((p) => p.id), topics, t?.doc == null ? null : String(t.doc)],
+      );
+      for (const r of rows) picked.push({ ...r, bucket });
+    };
+    if (todayIds.length) {
+      const quota = earlier.length ? Math.ceil(count * TODAY_SHARE) : count;
+      await take('today', todayIds, quota, false);
+      if (earlier.length) await take('earlier', earlier, count - picked.length, true);
+    }
+    await take('other', null, count - picked.length, false);
+    return { rows: picked, topics: todayTopics.map((r) => r.name) };
   }
 
   async itemsById(userId: string, ids: number[]): Promise<QuizItemOut[]> {
@@ -237,16 +282,18 @@ export class QuizService {
    * another course are never shown instead. `finished` is the saved result when this task's quiz was already done, and
    * `queued` counts the course's questions held back in the redo queue (so an empty list can be explained).
    */
-  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; queued: number }> {
+  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; queued: number; focus: QuizFocus }> {
     const { course, minutes } = await this.courseOfTask(userId, taskId);
     const want = this.countFor(minutes);
-    const rows = await this.pickItems(userId, taskId, course, want);
+    const { rows, topics } = await this.pickItems(userId, taskId, course, want);
+    const inBucket = (b: Bucket) => rows.filter((r) => r.bucket === b).length;
+    const focus: QuizFocus = topics.length ? { topics: topics.slice(0, 4), today: inBucket('today'), earlier: inBucket('earlier'), other: inBucket('other') } : null;
     // Fewer than wanted: the screen offers to write the missing ones from the task's document.
     const docs = rows.length >= want
       ? []
       : await this.db.query(`SELECT 1 FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) LIMIT 1`, [userId, course]);
     const [held] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM retest_item WHERE user_id = $1 AND course_id = $2 AND kind = 'quiz' AND status = 'pending'`, [userId, course]);
-    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: await this.finishedResults(userId, taskId), queued: Number(held.n) };
+    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: await this.finishedResults(userId, taskId), queued: Number(held.n), focus };
   }
 
   /** Results of the last finished end-of-session quiz of a task, or null. The keys are safe to send: every question was answered. */

@@ -522,3 +522,65 @@ async def study_evidence(req: EvidenceRequest) -> Dict:
     if src:  # PyMuPDF: main thread
         src["page"] = find_page(src["quote"], src["pages"], _page_texts(req.owner, req.course, src["doc"]))
     return {**out, "llm": usage.public()}
+
+
+PLACE_MAX = 40  # texts per request: each one is a retrieval (hybrid + cross-encoder re-rank) on the main thread
+PLACE_MIN = 0.03  # re-rank probability below which a passage is not "where the text is taught" (dev set: in the documents >= 0.062, outside <= 0.0012)
+
+
+class PlaceItem(BaseModel):
+    text: str = Field(..., min_length=1, max_length=500)
+    doc: Optional[str] = Field(None, max_length=255)  # only passages of this document
+
+
+class PlaceRequest(BaseModel):
+    owner: str = Field(..., min_length=1, max_length=64)
+    course: str = Field(..., min_length=1, max_length=32)
+    items: List[PlaceItem] = Field(..., min_length=1, max_length=PLACE_MAX)
+    top: int = Field(1, ge=1, le=3)
+
+
+@app.post("/study/place")
+async def study_place(req: PlaceRequest) -> Dict:
+    """Where in the student's course documents each text is taught: the best passages above PLACE_MIN, best first (empty = nowhere
+    clear enough, nothing is guessed). Same retrieval as /qa, no LLM. Only NestJS calls it."""
+    rag = state["rag"]
+    places: List[List[Dict]] = []
+    for it in req.items:  # torch: main thread (see /qa)
+        hits: List[Dict] = []
+        for i, score in rag.retrieve(it.text, req.owner, req.course).ranked:
+            c = rag.chunks[i]
+            if c.kind == "own_work" or (it.doc and c.doc != it.doc):
+                continue
+            if score < PLACE_MIN:
+                break  # ranked best first
+            hits.append({"chunk": c.id, "doc": c.doc, "pages": c.page, "score": round(float(score), 4)})
+            if len(hits) >= req.top:
+                break
+        places.append(hits)
+    return {"places": places}
+
+
+class TopicItem(BaseModel):
+    text: str = Field(..., min_length=1, max_length=500)
+    topics: List[str] = Field(..., min_length=2, max_length=20)  # names of the topics that contain the passage found for `text`
+
+
+class TopicRequest(BaseModel):
+    items: List[TopicItem] = Field(..., min_length=1, max_length=PLACE_MAX)
+
+
+@app.post("/study/topic")
+async def study_topic(req: TopicRequest) -> Dict:
+    """For each text, the index of the closest topic name (cosine of BGE-M3 vectors); -1 when there is no encoder. No LLM.
+    A passage often belongs to several topics ("Hàm tổng hợp", "Sắp xếp kết quả"): this chooses the one the text is about."""
+    import numpy as np
+
+    enc = state["rag"].encoder
+    if enc is None:
+        return {"picks": [-1] * len(req.items)}
+    picks: List[int] = []
+    for it in req.items:  # torch: main thread (see /qa)
+        vecs = enc.encode([it.text, *it.topics])
+        picks.append(int(np.argmax(vecs[1:] @ vecs[0])))
+    return {"picks": picks}

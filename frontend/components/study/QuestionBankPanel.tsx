@@ -1,7 +1,7 @@
 "use client";
 
-import { Camera, ChevronDown, CircleHelp, Download, FileText, FolderOpen, List, Trash2, Upload, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { Camera, ChevronDown, CircleHelp, Download, FileText, FolderOpen, List, MapPin, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
 import { ChapterPicker, chapterBody, type ChapterChoice } from "@/components/study/ChapterPicker";
 import { BankList } from "@/components/study/BankList";
@@ -53,7 +53,7 @@ async function shrink(file: File): Promise<string> {
 }
 
 /** Upload a CSV/JSON question bank: these questions are used first in end-of-session quizzes, AI only fills what is missing. */
-export function QuestionBankPanel({ course, courseName, provided, onChanged, chapters, open, onOpenChange }: { course: string; courseName: string; provided: number; onChanged: () => void; chapters: { name: string | null; n: number }[]; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function QuestionBankPanel({ course, courseName, provided, onChanged, chapters, placement, hasDocs, open, onOpenChange }: { course: string; courseName: string; provided: number; onChanged: () => void; chapters: { name: string | null; n: number }[]; placement: { total: number; placed: number; pending: number; running: boolean }; hasDocs: boolean; open: boolean; onOpenChange: (open: boolean) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const photos = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -68,6 +68,30 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, cha
   const [chapter, setChapter] = useState<ChapterChoice>({ mode: "none", name: "" });
   const [scan, setScan] = useState<(ScanResult & { label: string }) | null>(null);
   const [scannable, setScannable] = useState<File | null>(null); // a PDF the server found no text in
+  const [placing, setPlacing] = useState(false);
+  const [placedRuns, setPlacedRuns] = useState(0); // +1 whenever a placement run ends: the list of questions is read again
+  const refresh = useRef(onChanged);
+  refresh.current = onChanged;
+  // New questions are placed in the documents in the background: look again every few seconds until that run ends.
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !placement.running) setPlacedRuns((n) => n + 1);
+    wasRunning.current = placement.running;
+    if (!placement.running) return;
+    const t = window.setInterval(() => refresh.current(), 3000);
+    return () => window.clearInterval(t);
+  }, [placement.running]);
+
+  /** Finds where each question is taught in the course documents (again for all of them, so new documents count too). */
+  async function place() {
+    setPlacing(true);
+    setError(null);
+    const r = await apiOrError<{ total: number; placed: number }>("/study/bank/place", { method: "POST", body: { course, again: true } });
+    setPlacing(false);
+    if (!r.data) return setError(r.error ?? "Chưa xếp được câu hỏi vào tài liệu.");
+    setPlacedRuns((n) => n + 1);
+    onChanged();
+  }
 
   /** Sends photos (or a scanned PDF) to the AI reader; nothing is saved until the student confirms the result. */
   async function scanFiles(files: File[]) {
@@ -205,7 +229,8 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, cha
     { id: "image", label: "Ảnh" },
   ];
 
-  const summary = provided > 0 ? `${provided} câu${chapters.filter((c) => c.name).length ? ` · ${chapters.filter((c) => c.name).length} chương` : ""} · môn ${courseName}` : "Tải CSV, JSON, PDF, DOCX, TXT hoặc quét ảnh. Câu của bạn được dùng trước, AI chỉ soạn phần thiếu.";
+  const placedNote = provided > 0 && hasDocs ? (placement.running || placing ? " · đang xếp vào tài liệu…" : ` · ${placement.placed}/${placement.total} câu đã xếp vào tài liệu`) : "";
+  const summary = provided > 0 ? `${provided} câu${chapters.filter((c) => c.name).length ? ` · ${chapters.filter((c) => c.name).length} chương` : ""} · môn ${courseName}${placedNote}` : "Tải CSV, JSON, PDF, DOCX, TXT hoặc quét ảnh. Câu của bạn được dùng trước, AI chỉ soạn phần thiếu.";
 
   return (
     <section aria-labelledby="question-bank" className="card p-4 sm:px-5">
@@ -227,6 +252,11 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, cha
           {open && provided > 0 && (
             <IconButton label={listOpen ? "Ẩn danh sách câu hỏi" : `Xem danh sách (${provided} câu)`} pressed={listOpen} onClick={() => setListOpen((v) => !v)}>
               <List className="h-[18px] w-[18px]" aria-hidden />
+            </IconButton>
+          )}
+          {open && provided > 0 && hasDocs && (
+            <IconButton label={placing || placement.running ? "Đang xếp câu hỏi vào tài liệu…" : "Xếp câu hỏi theo tài liệu"} disabled={busy || placing || placement.running} onClick={() => void place()}>
+              <MapPin className="h-[18px] w-[18px]" aria-hidden />
             </IconButton>
           )}
           {open && (
@@ -301,7 +331,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, cha
         </ul>
       )}
 
-      {provided > 0 && !scan && listOpen && <BankList course={course} version={provided} chapters={chapters} onChanged={onChanged} />}
+      {provided > 0 && !scan && listOpen && <BankList course={course} version={provided * 1000 + (placedRuns % 1000)} chapters={chapters} onChanged={onChanged} />}
 
       {scan && <ScanReview initial={scan.questions} errors={scan.errors.map((e) => e.message)} warnings={scan.warnings} busy={busy} onSave={(q) => void saveScan(q)} onCancel={() => setScan(null)} />}
 

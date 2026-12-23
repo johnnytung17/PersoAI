@@ -1,11 +1,11 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
+import { MapPin, Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { QuestionFields, type QuestionDraft } from "@/components/study/QuestionFields";
 import { apiOrError } from "@/lib/api";
 
-type Row = { id: number; stem: string; options: string[]; key: number; topic: string | null; attempts: number; correct: number; lastCorrect: boolean | null };
+type Row = { id: number; stem: string; options: string[]; key: number; topic: string | null; docTopic: string | null; place: { doc: string; pages: string } | null; placed: boolean; attempts: number; correct: number; lastCorrect: boolean | null };
 const LETTERS = ["A", "B", "C", "D", "E"];
 const PAGE = 20;
 
@@ -114,6 +114,17 @@ export function BankList({ course, version, chapters, onChanged }: { course: str
                     {r.topic && <span className="mr-1 rounded bg-slate-100 px-1.5 py-0.5 font-medium text-ink-700">{r.topic}</span>}
                     Đáp án {LETTERS[r.key]} · {r.options.length} lựa chọn ·{" "}
                     {r.attempts === 0 ? "chưa làm" : `đúng ${r.correct}/${r.attempts} lần${r.lastCorrect === false ? " · lần gần nhất sai" : ""}`}
+                  </p>
+                  <p className="mt-0.5 flex items-start gap-1 text-xs text-ink-500">
+                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                    {r.place ? (
+                      <span className="min-w-0 break-words">
+                        {r.docTopic && <span className="mr-1 font-medium text-ink-700">{r.docTopic} ·</span>}
+                        {r.place.doc} · {r.place.pages.replace(/^tr\./, "trang ")}
+                      </span>
+                    ) : (
+                      <span>{r.placed ? "Chưa thấy trong tài liệu của môn" : "Chưa xếp vào tài liệu"}</span>
+                    )}
                   </p>
                 </div>
                 <button type="button" className="shrink-0 rounded-lg p-1.5 text-ink-500 hover:bg-slate-100" aria-label={`Sửa câu ${i + 1}`} disabled={busy} onClick={() => setEditing({ id: r.id, chapter: r.topic ?? "", draft: { stem: r.stem, options: r.options, key: r.key } })}>

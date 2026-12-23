@@ -58,6 +58,13 @@ export class StudyController {
     return this.study.practiceBank(uid, body ?? {});
   }
 
+  /** Finds where each uploaded question is taught in the student's documents (their chapter label is kept). */
+  @Post('bank/place')
+  @HttpCode(200)
+  placeBank(@CurrentUser() uid: string, @Body() body: Record<string, unknown>) {
+    return this.study.placeBank(uid, body ?? {});
+  }
+
   /** Puts the questions that have no chapter into one chapter. */
   @Post('bank/chapter')
   @HttpCode(200)

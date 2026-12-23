@@ -1,6 +1,6 @@
 import { DUE_EXERCISES, MAX_SQL_REVIEWS } from '../quiz/review';
 import { today } from '../common/dates';
-import { BadGatewayException, BadRequestException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
 import { InsightsService, SKILLS } from '../insights/insights.service';
@@ -19,6 +19,12 @@ export const SCANS_PER_DAY = 10;
 const SCAN_MAX_FILES = 6;
 const SCAN_MAX_B64 = 14_000_000; // per file, base64 characters (a 10 MB scanned PDF; photos are shrunk by the browser first)
 const SCAN_MAX_TOTAL_B64 = 24_000_000;
+
+/** Texts per call to /study/place (ai-service accepts 40). */
+const PLACE_BATCH = 40;
+/** Placements running right now ("user:course"), so a second upload does not start a second run. */
+const placing = new Set<string>();
+type PlaceHit = { chunk: string; doc: string; pages: string; score: number };
 
 type Llm = { model: string; tokensIn: number; tokensOut: number; costUsd: number };
 const PRACTICE_MAX = 200; // one round: the most answers a session accepts
@@ -79,6 +85,7 @@ export class StudyService {
       maxDocuments: MAX_DOCS,
       provided: await this.providedCount(uid, course),
       chapters: await this.bankChapters(uid, course),
+      placement: await this.placementCounts(uid, course),
     };
   }
 
@@ -189,6 +196,7 @@ export class StudyService {
       return n;
     });
     parsed.errors.sort((a, b) => a.row - b.row);
+    if (added > 0) this.placeInBackground(uid, course);
     return { added, rejected: parsed.errors.length, errors: parsed.errors.slice(0, 50), total: await this.providedCount(uid, course) };
   }
 
@@ -253,15 +261,15 @@ export class StudyService {
   /** The student's own questions of a course, with how they did on each. The key is included: these are the student's own uploads. */
   async listBank(uid: string, courseId?: string) {
     const course = await this.data.resolveCourse(uid, courseId);
-    const rows = await this.db.query<{ id: number; stem: string; options: string[]; key: number; topic: string | null; attempts: string; correct: string; last_ok: boolean | null }>(
-      `SELECT q.id, q.stem, q.options, q.key, t.name AS topic, COUNT(a.id) AS attempts, COUNT(a.id) FILTER (WHERE a.correct) AS correct,
+    const rows = await this.db.query<{ id: number; stem: string; options: string[]; key: number; topic: string | null; doc_topic: string | null; place: { doc: string; pages: string } | null; placed_at: Date | null; attempts: string; correct: string; last_ok: boolean | null }>(
+      `SELECT q.id, q.stem, q.options, q.key, t.name AS topic, dt.name AS doc_topic, q.place, q.placed_at, COUNT(a.id) AS attempts, COUNT(a.id) FILTER (WHERE a.correct) AS correct,
               (ARRAY_AGG(a.correct ORDER BY a.created_at DESC))[1] AS last_ok
-         FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id LEFT JOIN quiz_attempt a ON a.item_id = q.id
+         FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id LEFT JOIN topic dt ON dt.id = q.doc_topic_id LEFT JOIN quiz_attempt a ON a.item_id = q.id
         WHERE q.user_id = $1 AND q.course_id = $2 AND q.origin = 'provided' AND q.status <> 'retired'
-        GROUP BY q.id, t.name ORDER BY q.id LIMIT ${MAX_PROVIDED_PER_COURSE}`,
+        GROUP BY q.id, t.name, dt.name ORDER BY q.id LIMIT ${MAX_PROVIDED_PER_COURSE}`,
       [uid, course],
     );
-    return { chapters: await this.bankChapters(uid, course), items: rows.map((r) => ({ id: r.id, stem: r.stem, options: r.options, key: r.key, topic: r.topic, attempts: Number(r.attempts), correct: Number(r.correct), lastCorrect: r.last_ok })) };
+    return { chapters: await this.bankChapters(uid, course), items: rows.map((r) => ({ id: r.id, stem: r.stem, options: r.options, key: r.key, topic: r.topic, docTopic: r.doc_topic, place: r.place ? { doc: r.place.doc, pages: r.place.pages } : null, placed: r.placed_at !== null, attempts: Number(r.attempts), correct: Number(r.correct), lastCorrect: r.last_ok })) };
   }
 
   /** Practice round from the uploaded bank (any number of questions, or all of them). Like new AI questions, it waits until today's reviews are done. */
@@ -292,8 +300,9 @@ export class StudyService {
     const chapter = body.chapter === undefined ? undefined : this.chapterName(body.chapter);
     await this.db.tx(async (t) => {
       const topic = chapter === undefined ? undefined : chapter ? await this.topicId(t, uid, row.course_id, chapter) : null;
-      await t(`UPDATE quiz_item SET stem = $3, options = $4, key = $5, why_correct = NULL, why_wrong = NULL, source = NULL${topic === undefined ? '' : ', topic_id = $6'} WHERE id = $1 AND user_id = $2`, [id, uid, q.stem, JSON.stringify(q.options), q.key, ...(topic === undefined ? [] : [topic])]);
+      await t(`UPDATE quiz_item SET stem = $3, options = $4, key = $5, why_correct = NULL, why_wrong = NULL, source = NULL, doc_topic_id = NULL, place = NULL, placed_at = NULL${topic === undefined ? '' : ', topic_id = $6'} WHERE id = $1 AND user_id = $2`, [id, uid, q.stem, JSON.stringify(q.options), q.key, ...(topic === undefined ? [] : [topic])]);
     });
+    this.placeInBackground(uid, row.course_id); // the new wording may belong somewhere else
     return { id, stem: q.stem, options: q.options, key: q.key };
   }
 
@@ -322,6 +331,178 @@ export class StudyService {
       [uid],
     );
     return Number(r.n);
+  }
+
+  /* ---------------- Placing questions in the documents ---------------- */
+
+  /** Asks ai-service where each text is taught (retrieval over the student's documents, no LLM); one list of passages per text, best first. */
+  private async placeTexts(uid: string, course: string, items: { text: string; doc?: string | null }[], top: number): Promise<PlaceHit[][]> {
+    const out: PlaceHit[][] = [];
+    for (let i = 0; i < items.length; i += PLACE_BATCH) {
+      const r = await this.ai<{ places: PlaceHit[][] }>(
+        uid,
+        'bank_place',
+        '/study/place',
+        { owner: uid, course, items: items.slice(i, i + PLACE_BATCH).map((it) => ({ text: it.text, ...(it.doc ? { doc: it.doc } : {}) })), top },
+        'xếp được câu hỏi vào tài liệu',
+      );
+      out.push(...r.places);
+    }
+    return out;
+  }
+
+  /** The topics of a document that contain a passage, the narrowest first. */
+  private topicsOfChunk(uid: string, documentId: number, chunk: string): Promise<{ id: number; name: string }[]> {
+    return this.db.query<{ id: number; name: string }>(
+      `SELECT t.id, t.name FROM topic_source ts JOIN topic t ON t.id = ts.topic_id
+        WHERE ts.user_id = $1 AND ts.document_id = $2 AND $3 = ANY(ts.chunk_ids) ORDER BY cardinality(ts.chunk_ids), t.id`,
+      [uid, documentId, chunk],
+    );
+  }
+
+  /** Several topics contain the passage: the one whose name is closest to the question (vectors, no LLM); the narrowest if ai-service cannot say. */
+  private async closestTopics(uid: string, texts: string[], candidates: { id: number; name: string }[][]): Promise<number[]> {
+    const out = candidates.map((c) => c[0].id);
+    const idx = candidates.map((c, i) => (c.length > 1 ? i : -1)).filter((i) => i >= 0);
+    for (let s = 0; s < idx.length; s += PLACE_BATCH) {
+      const part = idx.slice(s, s + PLACE_BATCH);
+      try {
+        const r = await this.ai<{ picks: number[] }>(uid, 'bank_topic', '/study/topic', { items: part.map((i) => ({ text: texts[i], topics: candidates[i].slice(0, 20).map((c) => c.name) })) }, 'chọn được chủ đề');
+        part.forEach((i, k) => {
+          const c = candidates[i][r.picks[k]];
+          if (c) out[i] = c.id;
+        });
+      } catch (e) {
+        this.logger.warn(`topic pick: ${(e as Error).message}`); // the narrowest topic stays
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Finds, for every uploaded question not looked at yet, the passage of the student's documents it belongs to and that passage's topic.
+   * Nothing is guessed: a question whose best passage is not clearly about it stays "not placed". The student's own chapter label is not touched.
+   */
+  private async placePending(uid: string, course: string, docs: Doc[]): Promise<void> {
+    const rows = await this.db.query<{ id: number; stem: string; options: string[]; key: number }>(
+      `SELECT id, stem, options, key FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired' AND placed_at IS NULL ORDER BY id LIMIT ${MAX_PROVIDED_PER_COURSE}`,
+      [uid, course],
+    );
+    if (!rows.length) return;
+    // The right answer is part of the query: many stems ("Đặc điểm của …:") say little on their own (same as /study/evidence).
+    const texts = rows.map((r) => `${r.stem} ${r.options[r.key] ?? ''}`.replace(/\s+/g, ' ').trim().slice(0, 500));
+    const hits = await this.placeTexts(uid, course, texts.map((text) => ({ text })), 1);
+    const courseName = await this.courseName(course);
+    const ready = new Set<number>();
+    // Each found passage and the topics that contain it; the topics of a document are found once per student.
+    const found: ({ doc: Doc; hit: PlaceHit; topics: { id: number; name: string }[] } | null)[] = [];
+    for (const [i] of rows.entries()) {
+      const hit = hits[i]?.[0];
+      const doc = hit ? docs.find((d) => d.name === hit.doc) : undefined;
+      if (!hit || !doc) {
+        found.push(null);
+        continue;
+      }
+      if (!ready.has(doc.id)) {
+        await this.ensureTopics(uid, course, courseName, doc);
+        ready.add(doc.id);
+      }
+      found.push({ doc, hit, topics: await this.topicsOfChunk(uid, doc.id, hit.chunk) });
+    }
+    const withTopic = found.map((f, i) => (f && f.topics.length ? i : -1)).filter((i) => i >= 0);
+    const chosen = new Map<number, number>();
+    (await this.closestTopics(uid, withTopic.map((i) => texts[i]), withTopic.map((i) => found[i]!.topics))).forEach((id, k) => chosen.set(withTopic[k], id));
+    for (const [i, r] of rows.entries()) {
+      const f = found[i];
+      const topic = chosen.get(i) ?? null;
+      const place = f ? { documentId: f.doc.id, doc: f.doc.name, pages: f.hit.pages, chunk: f.hit.chunk, score: f.hit.score, topic: f.topics.find((c) => c.id === topic)?.name ?? null } : null;
+      // Not saved when the question was edited while it was being placed.
+      await this.db.query(`UPDATE quiz_item SET doc_topic_id = $3, place = $4, placed_at = now() WHERE id = $1 AND user_id = $2 AND stem = $5`, [r.id, uid, topic, place ? JSON.stringify(place) : null, r.stem]);
+    }
+  }
+
+  /** After an upload or an edit: places the new questions without making the student wait. A failure is only logged; the button does it again. */
+  private placeInBackground(uid: string, course: string): void {
+    const key = `${uid}:${course}`;
+    if (placing.has(key)) return;
+    placing.add(key);
+    void (async () => {
+      try {
+        const docs = await this.docs(uid, course);
+        if (docs.length) await this.placePending(uid, course, docs);
+      } catch (e) {
+        this.logger.warn(`place ${course}: ${(e as Error).message}`);
+      } finally {
+        placing.delete(key);
+      }
+    })();
+  }
+
+  private async placementCounts(uid: string, course: string) {
+    const [r] = await this.db.query<{ total: string; placed: string; pending: string }>(
+      `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE place IS NOT NULL) AS placed, COUNT(*) FILTER (WHERE placed_at IS NULL) AS pending
+         FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired'`,
+      [uid, course],
+    );
+    return { total: Number(r.total), placed: Number(r.placed), pending: Number(r.pending), running: placing.has(`${uid}:${course}`) };
+  }
+
+  /** "Xếp theo tài liệu": places the questions not placed yet, or all of them again (`again`). Waits for the result. */
+  async placeBank(uid: string, body: { course?: unknown; again?: unknown }) {
+    const course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
+    const docs = await this.docs(uid, course);
+    if (!docs.length) throw new BadRequestException('Môn này chưa có tài liệu đã lập chỉ mục. Hãy tải tài liệu lên trước.');
+    const key = `${uid}:${course}`;
+    if (placing.has(key)) throw new ConflictException('Đang xếp câu hỏi vào tài liệu. Bạn đợi một lát rồi tải lại.');
+    placing.add(key);
+    try {
+      if (body.again === true) await this.db.query(`UPDATE quiz_item SET placed_at = NULL WHERE user_id = $1 AND course_id = $2 AND origin = 'provided'`, [uid, course]);
+      await this.placePending(uid, course, docs);
+    } finally {
+      placing.delete(key);
+    }
+    return this.placementCounts(uid, course);
+  }
+
+  /**
+   * Finds the topics a task is about (every topic of its material that contains a passage retrieved for its title and output), and the same for
+   * the finished tasks before it in the week, so the end-of-session quiz can follow the lesson. Best effort: if it fails the quiz keeps its old order.
+   */
+  async taskFocus(uid: string, taskId: number): Promise<void> {
+    try {
+      const [t] = await this.db.query<{ plan_id: number; date: string; course_id: string }>(
+        `SELECT t.plan_id, t.date::text AS date, g.course_id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
+        [taskId, uid],
+      );
+      if (!t) return;
+      const tasks = await this.db.query<{ id: number; title: string; output: string; material: string | null }>(
+        `SELECT id, title, output, material FROM task k WHERE plan_id = $1 AND minutes > 0 AND (id = $2 OR (date < $3::date AND status = 'done'))
+            AND NOT EXISTS (SELECT 1 FROM task_topic tt WHERE tt.task_id = k.id) ORDER BY date DESC, id LIMIT 7`,
+        [t.plan_id, taskId, t.date],
+      );
+      if (!tasks.length) return;
+      const docs = await this.docs(uid, t.course_id);
+      if (!docs.length) return;
+      const hits = await this.placeTexts(uid, t.course_id, tasks.map((k) => ({ text: `${k.title}. ${k.output}`.replace(/\s+/g, ' ').trim().slice(0, 500), doc: k.material })), 3);
+      const courseName = await this.courseName(t.course_id);
+      const ready = new Set<number>();
+      for (const [i, k] of tasks.entries()) {
+        for (const hit of hits[i] ?? []) {
+          const doc = docs.find((d) => d.name === hit.doc);
+          if (!doc) continue;
+          if (!ready.has(doc.id)) {
+            await this.ensureTopics(uid, t.course_id, courseName, doc);
+            ready.add(doc.id);
+          }
+          await this.db.query(
+            `INSERT INTO task_topic (task_id, topic_id) SELECT $1, topic_id FROM topic_source WHERE user_id = $2 AND document_id = $3 AND $4 = ANY(chunk_ids) ON CONFLICT DO NOTHING`,
+            [k.id, uid, doc.id, hit.chunk],
+          );
+        }
+      }
+    } catch (e) {
+      this.logger.warn(`task topic ${taskId}: ${(e as Error).message}`);
+    }
   }
 
   /* ---------------- Evidence for one answered question ---------------- */
@@ -381,7 +562,7 @@ export class StudyService {
       return [...new Set(v as number[])];
     };
     let docIds = ids(body.documentIds, 'tài liệu');
-    const topicIds = ids(body.topicIds, 'chủ đề');
+    let topicIds = ids(body.topicIds, 'chủ đề');
     // Only questions of one thinking skill.
     const skill = body.skill === undefined || body.skill === null ? null : String(body.skill);
     if (skill !== null && !Object.keys(SKILLS).includes(skill)) throw new BadRequestException('Kỹ năng không hợp lệ.');
@@ -397,6 +578,7 @@ export class StudyService {
       docs = await this.docs(uid, course);
       const material = docs.find((d) => d.name === task.material);
       docIds = (material ? [material] : docs.slice(0, 1)).map((d) => d.id);
+      if (task.topicIds.length && !topicIds.length) topicIds = task.topicIds; // the missing questions follow today's lesson too
     } else {
       course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
       docs = await this.docs(uid, course);
@@ -511,7 +693,7 @@ export class StudyService {
   }
 
   /** Call a /study endpoint of ai-service and log its LLM usage under `purpose`. */
-  private async ai<T>(uid: string, purpose: string, path: string, body: unknown): Promise<T> {
+  private async ai<T>(uid: string, purpose: string, path: string, body: unknown, doing = 'tạo được câu hỏi'): Promise<T> {
     let res: Response;
     try {
       res = await fetch(`${this.pyUrl}${path}`, {
@@ -522,7 +704,7 @@ export class StudyService {
       });
     } catch (e) {
       this.logger.warn(`${purpose}: ${(e as Error).message}`);
-      throw new ServiceUnavailableException('Dịch vụ AI không phản hồi nên chưa tạo được câu hỏi. Bạn thử lại sau ít phút.');
+      throw new ServiceUnavailableException(`Dịch vụ AI không phản hồi nên chưa ${doing}. Bạn thử lại sau ít phút.`);
     }
     const json = (await res.json().catch(() => null)) as (T & { llm?: Llm; detail?: { code?: string; message?: string } }) | null;
     if (!res.ok || !json) {

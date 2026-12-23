@@ -23,6 +23,7 @@ type Overview = {
   maxDocuments: number;
   provided: number;
   chapters: { name: string | null; n: number }[];
+  placement: { total: number; placed: number; pending: number; running: boolean };
 };
 type Quiz = { items: QuizItem[]; note: string | null; all?: boolean };
 type Topic = Insights["topics"][number];
@@ -270,7 +271,7 @@ export function StudyView() {
       )}
 
       <div className="mb-5">
-        <QuestionBankPanel course={courseId} courseName={course?.name ?? ""} provided={data.provided} onChanged={() => void load(courseId)} chapters={data.chapters} open={bankOpen} onOpenChange={setBankOpen} />
+        <QuestionBankPanel course={courseId} courseName={course?.name ?? ""} provided={data.provided} onChanged={() => void load(courseId)} chapters={data.chapters} placement={data.placement} hasDocs={data.documents.length > 0} open={bankOpen} onOpenChange={setBankOpen} />
       </div>
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
