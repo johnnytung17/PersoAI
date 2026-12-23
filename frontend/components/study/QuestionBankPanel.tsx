@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp, Download, FileText, Trash2, Upload, X } from "lucide-react";
+import { Camera, ChevronDown, CircleHelp, Download, FileText, FolderOpen, List, Trash2, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
 import { ChapterPicker, chapterBody, type ChapterChoice } from "@/components/study/ChapterPicker";
@@ -53,8 +53,9 @@ async function shrink(file: File): Promise<string> {
 }
 
 /** Upload a CSV/JSON question bank: these questions are used first in end-of-session quizzes, AI only fills what is missing. */
-export function QuestionBankPanel({ course, courseName, provided, onChanged, onPractice, practicing, chapters }: { course: string; courseName: string; provided: number; onChanged: () => void; onPractice: (count: number | "all", chapter?: string) => Promise<string | null>; practicing: boolean; chapters: { name: string | null; n: number }[] }) {
+export function QuestionBankPanel({ course, courseName, provided, onChanged, chapters, open, onOpenChange }: { course: string; courseName: string; provided: number; onChanged: () => void; chapters: { name: string | null; n: number }[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const photos = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<UploadResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,10 +66,6 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
 
   const [listOpen, setListOpen] = useState(false);
   const [chapter, setChapter] = useState<ChapterChoice>({ mode: "none", name: "" });
-  const [practiceChapter, setPracticeChapter] = useState("all"); // "all", "none" (no chapter) or a chapter name
-  const [practiceError, setPracticeError] = useState<string | null>(null);
-  const [practiceCount, setPracticeCount] = useState<string>("5"); // "5", "10", "20", "all" or "custom"
-  const [customCount, setCustomCount] = useState("15");
   const [scan, setScan] = useState<(ScanResult & { label: string }) | null>(null);
   const [scannable, setScannable] = useState<File | null>(null); // a PDF the server found no text in
 
@@ -106,14 +103,6 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
     setUploads((u) => [...u, { name: scan.label, added: r.data!.added, rejected: r.data!.rejected }]);
     setScan(null);
     onChanged();
-  }
-
-  async function startPractice() {
-    setPracticeError(null);
-    const n = practiceCount === "custom" ? Number(customCount) : practiceCount === "all" ? "all" : Number(practiceCount);
-    if (n !== "all" && (!Number.isInteger(n) || n < 1 || n > 200)) return setPracticeError("Số câu phải là số nguyên từ 1 đến 200.");
-    const stillThere = practiceChapter === "all" || chapters.some((c) => (c.name ?? "none") === practiceChapter);
-    setPracticeError(await onPractice(n, !stillThere || practiceChapter === "all" ? undefined : practiceChapter === "none" ? "" : practiceChapter));
   }
 
   async function pickMany(list: FileList | null | undefined) {
@@ -216,36 +205,50 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
     { id: "image", label: "Ảnh" },
   ];
 
+  const summary = provided > 0 ? `${provided} câu${chapters.filter((c) => c.name).length ? ` · ${chapters.filter((c) => c.name).length} chương` : ""} · môn ${courseName}` : "Tải CSV, JSON, PDF, DOCX, TXT hoặc quét ảnh. Câu của bạn được dùng trước, AI chỉ soạn phần thiếu.";
+
   return (
-    <section aria-labelledby="question-bank" className="card mb-6 p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+    <section aria-labelledby="question-bank" className="card p-4 sm:px-5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <FolderOpen className="h-5 w-5 shrink-0 text-indigo-600" aria-hidden />
+        <div className="min-w-0 flex-1 basis-60">
           <h2 id="question-bank" className="text-base font-semibold text-ink-900">
             Bộ câu hỏi của bạn
           </h2>
-          <p className="mt-1 text-sm text-ink-700">
-            {provided > 0 ? `${provided} câu cho môn ${courseName}.` : "Câu của bạn được dùng trước trong bài cuối buổi. AI chỉ soạn phần còn thiếu."}
-          </p>
+          <p className="text-sm text-ink-500">{summary}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {provided > 0 && (
-            <>
-              <label htmlFor="bank-file" className={`btn-ghost cursor-pointer whitespace-nowrap px-3 py-1.5 text-sm ${busy ? "pointer-events-none opacity-60" : ""}`}>
-                <Upload className="h-4 w-4" aria-hidden /> Thêm file
-              </label>
-              <button type="button" className="btn-ghost whitespace-nowrap px-3 py-1.5 text-sm text-rose-700" disabled={busy} onClick={() => void clear()}>
-                <Trash2 className="h-4 w-4" aria-hidden /> Xoá cả bộ
-              </button>
-            </>
+          <IconButton label="Tải file lên" disabled={busy} onClick={() => { onOpenChange(true); input.current?.click(); }}>
+            <Upload className="h-[18px] w-[18px]" aria-hidden />
+          </IconButton>
+          <IconButton label="Quét ảnh" disabled={busy} onClick={() => { onOpenChange(true); photos.current?.click(); }}>
+            <Camera className="h-[18px] w-[18px]" aria-hidden />
+          </IconButton>
+          {open && provided > 0 && (
+            <IconButton label={listOpen ? "Ẩn danh sách câu hỏi" : `Xem danh sách (${provided} câu)`} pressed={listOpen} onClick={() => setListOpen((v) => !v)}>
+              <List className="h-[18px] w-[18px]" aria-hidden />
+            </IconButton>
           )}
-          <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap text-sm text-indigo-600 hover:underline" aria-expanded={helpOpen} onClick={() => setHelpOpen((v) => !v)}>
-            {helpOpen ? <X className="h-4 w-4" aria-hidden /> : <CircleHelp className="h-4 w-4" aria-hidden />}
-            {helpOpen ? "Đóng" : "Xem định dạng file"}
+          {open && (
+            <IconButton label={helpOpen ? "Đóng phần định dạng file" : "Xem định dạng file"} pressed={helpOpen} onClick={() => setHelpOpen((v) => !v)}>
+              <CircleHelp className="h-[18px] w-[18px]" aria-hidden />
+            </IconButton>
+          )}
+          {open && provided > 0 && (
+            <IconButton label="Xoá cả bộ câu hỏi" danger disabled={busy} onClick={() => void clear()}>
+              <Trash2 className="h-[18px] w-[18px]" aria-hidden />
+            </IconButton>
+          )}
+          <button type="button" className="btn-secondary px-3 py-1.5 text-sm" aria-expanded={open} aria-controls="bank-body" onClick={() => onOpenChange(!open)}>
+            {open ? "Thu gọn" : "Quản lý"}
+            <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
           </button>
         </div>
       </div>
 
-      <input ref={input} type="file" accept=".csv,.json,.pdf,.docx,.txt,image/jpeg,image/png,image/webp" multiple className="sr-only" id="bank-file" onChange={(e) => void pickMany(e.target.files)} />
+      <div id="bank-body" hidden={!open}>
+      <input ref={input} type="file" accept=".csv,.json,.pdf,.docx,.txt,image/jpeg,image/png,image/webp" multiple className="sr-only" id="bank-file" tabIndex={-1} onChange={(e) => void pickMany(e.target.files)} />
+      <input ref={photos} type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void pickMany(e.target.files)} />
 
       {helpOpen && (
         <div className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-ink-700">
@@ -263,7 +266,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
 
       <ChapterPicker value={chapter} onChange={setChapter} disabled={busy} />
 
-      {provided === 0 && !scan && (
+      {!scan && (
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -298,56 +301,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
         </ul>
       )}
 
-      {provided > 0 && !scan && (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" className="btn-primary" disabled={busy || practicing} onClick={() => void startPractice()}>
-            {practicing ? "Đang chuẩn bị…" : "Luyện ngay"}
-          </button>
-          <label className="sr-only" htmlFor="practice-count">
-            Số câu luyện
-          </label>
-          <select id="practice-count" className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm" value={practiceCount} onChange={(e) => setPracticeCount(e.target.value)}>
-            <option value="5">5 câu</option>
-            <option value="10">10 câu</option>
-            <option value="20">20 câu</option>
-            <option value="all">Tất cả câu</option>
-            <option value="custom">Nhập số câu…</option>
-          </select>
-          {practiceCount === "custom" && (
-            <>
-              <label className="sr-only" htmlFor="practice-custom">
-                Số câu muốn luyện
-              </label>
-              <input id="practice-custom" type="number" inputMode="numeric" min={1} max={200} className="w-20 rounded-lg border border-slate-300 px-2 py-1.5 text-sm" value={customCount} onChange={(e) => setCustomCount(e.target.value)} />
-            </>
-          )}
-          {chapters.length > 1 || (chapters.length === 1 && chapters[0].name !== null) ? (
-            <>
-              <label className="sr-only" htmlFor="practice-chapter">
-                Chương
-              </label>
-              <select id="practice-chapter" className="min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm" value={practiceChapter} onChange={(e) => setPracticeChapter(e.target.value)}>
-                <option value="all">Tất cả chương ({provided})</option>
-                {chapters.map((c) => (
-                  <option key={c.name ?? "none"} value={c.name ?? "none"}>
-                    {c.name ?? "Chưa phân chương"} ({c.n})
-                  </option>
-                ))}
-              </select>
-            </>
-          ) : null}
-          <button type="button" className="ml-auto inline-flex items-center gap-1 whitespace-nowrap text-sm text-indigo-600 hover:underline" aria-expanded={listOpen} onClick={() => setListOpen((v) => !v)}>
-            {listOpen ? "Ẩn danh sách" : `Xem danh sách (${provided})`}
-          </button>
-        </div>
-      )}
-      {practiceError && (
-        <p className="mt-2 text-sm text-rose-700" role="alert">
-          {practiceError}
-        </p>
-      )}
       {provided > 0 && !scan && listOpen && <BankList course={course} version={provided} chapters={chapters} onChanged={onChanged} />}
-      {provided > 0 && !scan && <p className="mt-2 text-xs text-ink-500">Luyện ưu tiên câu chưa làm, rồi câu lần gần nhất sai. Câu bạn làm sai được nhắc lại sau 1, 3, 7, 16 ngày.</p>}
 
       {scan && <ScanReview initial={scan.questions} errors={scan.errors.map((e) => e.message)} warnings={scan.warnings} busy={busy} onSave={(q) => void saveScan(q)} onCancel={() => setScan(null)} />}
 
@@ -379,6 +333,26 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, onP
           )}
         </div>
       )}
+      </div>
     </section>
+  );
+}
+
+/** Icon-only button: the name is in aria-label and in the tooltip. */
+function IconButton({ label, children, onClick, disabled, danger, pressed }: { label: string; children: React.ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean; pressed?: boolean }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+      className={`focus-ring grid h-9 w-9 place-items-center rounded-lg border transition disabled:cursor-not-allowed disabled:opacity-50 ${
+        danger ? "border-rose-200 text-rose-600 hover:border-rose-600 hover:bg-rose-50" : pressed ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-line text-ink-700 hover:border-indigo-600 hover:text-indigo-600"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
