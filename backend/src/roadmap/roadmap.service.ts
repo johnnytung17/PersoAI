@@ -3,6 +3,7 @@ import { addDays, daysBetween, ddmm, ddmmyyyy, roadmapStartOf, today } from '../
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
 import { LlmClient } from '../llm/llm-client.service';
+import { fieldNumber, profileIssues } from '../profile/profile-checks';
 import { draftRoadmap, MAX_WEEKS, RoadmapRule } from './roadmap-rules';
 
 
@@ -140,6 +141,12 @@ export class RoadmapService {
     }
     // Ask first when something is missing and has not been answered yet; nothing is saved.
     if (questions.length && questions.some((q) => !given[q.key])) return { sessionId: null, questions };
+    // Same check as the profile: "4 tiếng" is refused with a message, not read as 4 minutes.
+    if (given.weekly_budget_min) {
+      const bad = profileIssues({ weekly_budget_min: given.weekly_budget_min }).find((i) => i.level === 'error');
+      if (bad) throw new BadRequestException(`Số phút tự học mỗi tuần: ${bad.message} Ví dụ 4 tiếng thì ghi 240.`);
+      given.weekly_budget_min = String(fieldNumber('weekly_budget_min', given.weekly_budget_min));
+    }
     for (const [k, v] of Object.entries(given)) {
       ctx.profile = { ...ctx.profile, [k]: v };
       if (k === 'weekly_budget_min' && num(v) > 0) ctx.budget = Math.min(2400, Math.max(30, Math.round(num(v))));

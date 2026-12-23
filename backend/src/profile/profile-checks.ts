@@ -9,6 +9,15 @@ const RANGES: Record<string, { min: number; max: number; unit: string }> = {
   session_length_min: { min: 10, max: 240, unit: 'phút' },
   work_hours_week: { min: 0, max: 80, unit: 'giờ/tuần' },
 };
+export const NUMERIC_FIELDS = Object.keys(RANGES);
+
+/** The number typed in a numeric field, with or without the field's own unit ("180", "180 phút"); NaN for anything else ("4 tiếng"). "Không có" part-time work is 0 hours. */
+export function fieldNumber(key: string, raw: string): number {
+  if (key === 'work_hours_week' && /^không(\s+(có|làm|làm thêm|đi làm|đi làm thêm))?\.?$/i.test(raw.trim().normalize('NFC'))) return 0;
+  const m = /^(\d+(?:[.,]\d+)?)\s*(phút|giờ)?(?:\s*\/\s*tuần)?$/i.exec(raw.trim());
+  if (!m || (m[2] && !RANGES[key].unit.startsWith(m[2].toLowerCase()))) return NaN;
+  return Number(m[1].replace(',', '.'));
+}
 const DAY_WINDOW = 15 * 60 + 30; // 07:00–22:30, the same study window the plan validator uses (V4)
 
 const toMin = (t: string) => {
@@ -48,12 +57,12 @@ export function profileIssues(values: Record<string, string | null | undefined>)
   for (const [key, r] of Object.entries(RANGES)) {
     const raw = values[key];
     if (raw === null || raw === undefined || raw === '') continue;
-    const n = Number(String(raw).replace(',', '.'));
+    const n = fieldNumber(key, String(raw));
     if (!Number.isFinite(n)) issues.push({ key, level: 'error', message: `Cần một số (${r.unit}).` });
     else if (n < r.min || n > r.max) issues.push({ key, level: 'error', message: `Ngoài khoảng hợp lý ${r.min}–${r.max} ${r.unit}.` });
   }
-  const budget = Number(values.weekly_budget_min);
-  const session = Number(values.session_length_min);
+  const budget = fieldNumber('weekly_budget_min', values.weekly_budget_min ?? '');
+  const session = fieldNumber('session_length_min', values.session_length_min ?? '');
   if (Number.isFinite(budget) && budget > 0) {
     const free = weeklyFreeMinutes(values);
     if (budget > free) {

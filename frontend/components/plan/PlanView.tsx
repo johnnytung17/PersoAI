@@ -24,6 +24,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiOrError, validatePlan } from "@/lib/api";
 import { realToday } from "@/lib/clock";
+import { OfflineState } from "@/components/ui/OfflineState";
 import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import { ProgressBar } from "@/components/today/TaskCard";
@@ -33,7 +34,6 @@ import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import { plan, planDays, planVersions, type PlanDay, type PlanTask, type PlanVersion } from "@/lib/mock";
-import { PlanWizard } from "./PlanWizard";
 
 /* ---------- Rule validator (re-run after each edit) ---------- */
 
@@ -482,7 +482,7 @@ function PlainHeader() {
 
 export function PlanView() {
   const { ready, setup, account, complete } = useDemo();
-  const { courses, courseId } = useCourseChoice();
+  const { courses, courseId, reload } = useCourseChoice();
   if (!ready) return null;
   if (!setup.roadmap)
     return (
@@ -498,14 +498,22 @@ export function PlanView() {
       </>
     );
   if (courses === undefined) return null;
+  if (courses === null)
+    return (
+      <>
+        <PlainHeader />
+        <OfflineState onRetry={reload} />
+      </>
+    );
   return <PlanBody key={`${account}-${courseId}`} courseId={courseId} onConfirmed={() => complete("plan")} showNext={!setup.plan} />;
 }
 
 function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onConfirmed: () => void; showNext: boolean }) {
   const toast = useToast();
   const course = encodeURIComponent(courseId);
-  // loading → live (plan from PostgreSQL) | none (no plan for this week yet: offer to write one) | offline (API not answering: sample data).
+  // loading → live (plan from PostgreSQL) | none (no plan for this week yet: offer to write one) | offline (the plan could not be loaded).
   const [mode, setMode] = useState<"loading" | "live" | "none" | "offline">("loading");
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [days, setDays] = useState<PlanDay[]>(planDays);
@@ -514,7 +522,6 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
   const [justConfirmed, setJustConfirmed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [edit, setEdit] = useState<EditForm | null>(null);
-  const [wizardOpen, setWizardOpen] = useState(false);
   const [regenOpen, setRegenOpen] = useState(false);
   const [regenBusy, setRegenBusy] = useState(false);
   const [regenError, setRegenError] = useState<string | null>(null);
@@ -595,14 +602,15 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
     return d.days;
   }
 
-  // Weekly plan read from PostgreSQL; when the API is not ready, sample data is used.
+  // Weekly plan read from PostgreSQL. A failed refresh keeps the plan on screen; a failed first load shows the offline screen.
   const reload = useCallback(async () => {
-    const { data: d, status } = await apiOrError<PlanResponse>(`/plan/current?course=${course}`);
+    const { data: d, status, error } = await apiOrError<PlanResponse>(`/plan/current?course=${course}`);
     if (d) {
       setMode("live");
       return apply(d);
     }
-    setMode(status === 404 ? "none" : "offline");
+    setLoadError(status === 0 ? null : error);
+    setMode((m) => (status === 404 ? "none" : m === "live" ? "live" : "offline"));
     return null;
   }, [course]);
 
@@ -673,13 +681,9 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
 
   async function confirm() {
     if (blocked) return;
-    if (live) {
-      const { error } = await apiOrError(`/plan/${meta.id}/confirm`, { method: "POST" });
-      if (error) return toast.show(error);
-      await reload();
-    } else {
-      setVersions((vs) => vs.map((v, i) => (i === 0 ? { ...v, status: "Đang áp dụng" } : v.status === "Đang áp dụng" ? { ...v, status: "Đã thay thế" } : v)));
-    }
+    const { error } = await apiOrError(`/plan/${meta.id}/confirm`, { method: "POST" });
+    if (error) return toast.show(error);
+    await reload();
     if (showNext) setJustConfirmed(true);
     onConfirmed();
     toast.show(`Đã xác nhận, kế hoạch phiên bản ${draft.version} đang áp dụng`);
@@ -702,33 +706,16 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
   async function saveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!edit) return;
-    if (live) {
-      const day = days.find((d) => d.key === edit.day);
-      const { data, error } = await apiOrError<{ taskId: string }>(`/tasks/${edit.id}`, {
-        method: "PUT",
-        body: { title: edit.title, minutes: Number(edit.minutes), date: day?.iso, time: edit.time },
-      });
-      if (error || !data) return toast.show(error ?? "Không lưu được nhiệm vụ.");
-      setEdit(null);
-      const next = await reload();
-      setSelectedId(data.taskId);
-      if (next) report(next);
-      return;
-    }
-    const original = days.flatMap((d) => d.tasks).find((x) => x.id === edit.id);
-    if (!original) return;
-    const moved: PlanTask = { ...original, title: edit.title.trim(), minutes: Number(edit.minutes), time: edit.time || undefined };
-    const withTask = days.map((d) => {
-      const rest = d.tasks.filter((x) => x.id !== edit.id);
-      return { ...d, tasks: d.key === edit.day ? [...rest, moved] : rest };
+    const day = days.find((d) => d.key === edit.day);
+    const { data, error } = await apiOrError<{ taskId: string }>(`/tasks/${edit.id}`, {
+      method: "PUT",
+      body: { title: edit.title, minutes: Number(edit.minutes), date: day?.iso, time: edit.time },
     });
-    setDays(withTask);
+    if (error || !data) return toast.show(error ?? "Không lưu được nhiệm vụ.");
     setEdit(null);
-    // Editing an applied plan creates a new draft and keeps the old snapshot unchanged.
-    if (confirmed) {
-      setVersions((vs) => [{ version: vs[0].version + 1, status: "Bản nháp", date: "05/11", note: "Sửa nhiệm vụ giữa tuần" }, ...vs]);
-    }
-    report(withTask);
+    const next = await reload();
+    setSelectedId(data.taskId);
+    if (next) report(next);
   }
 
   // Real data: ask Claude for a new draft of this week from the active roadmap; errors stay visible in the dialog.
@@ -756,24 +743,6 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
     toast.show(`Đã chuyển ${d.moved} nhiệm vụ. Hãy xem và xác nhận bản nháp.`);
   }
 
-  async function onNewDraft(version: number) {
-    setSelectedId(null);
-    if (live) {
-      const { data: d, error } = await apiOrError<PlanResponse>(`/plan/generate?course=${course}`, { method: "POST" });
-      if (d) {
-        apply(d);
-        return toast.show(`Bản nháp phiên bản ${d.plan.version} đã sẵn sàng để bạn xem và sửa`);
-      }
-      return toast.show(error ?? "Chưa soạn được bản nháp mới.");
-    }
-    setVersions((vs) => [
-      { version, status: "Bản nháp", date: "05/11", note: "Bản nháp mới do AI soạn sau 3 câu hỏi làm rõ" },
-      ...vs.map((v) => (v.status === "Bản nháp" ? { ...v, status: "Đã bỏ" as const } : v)),
-    ]);
-    setDays(planDays);
-    toast.show(`Bản nháp phiên bản ${version} đã sẵn sàng để bạn xem và sửa`);
-  }
-
   const allTasks = days.flatMap((d) => d.tasks);
   const doneCount = allTasks.filter((t) => t.done).length;
 
@@ -782,6 +751,13 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
       <>
         <PlainHeader />
         <p className="text-sm text-ink-500">Đang tải kế hoạch…</p>
+      </>
+    );
+  if (mode === "offline")
+    return (
+      <>
+        <PlainHeader />
+        <OfflineState onRetry={reload} message={loadError} />
       </>
     );
   if (mode === "none")
@@ -829,7 +805,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
             </p>
           </header>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="btn-secondary px-3 py-2" title="Lập kế hoạch mới" onClick={() => (live ? setRegenOpen(true) : setWizardOpen(true))}>
+            <button type="button" className="btn-secondary px-3 py-2" title="Lập kế hoạch mới" onClick={() => setRegenOpen(true)}>
               <CalendarPlus className="h-4 w-4" aria-hidden />
               Soạn lại
             </button>
@@ -1184,9 +1160,6 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
           </form>
         )}
       </Modal>
-
-      {/* Sample mode only (API offline): the illustrated wizard. With real data the plan is rewritten from the student's own goal and this week's milestone. */}
-      <PlanWizard open={wizardOpen} onClose={() => setWizardOpen(false)} nextVersion={versions[0].version + 1} onDone={onNewDraft} />
 
       <Modal
         open={regenOpen}

@@ -3,6 +3,8 @@ import { randomBytes } from 'crypto';
 import { appNow, addDays, daysBetween, ddmm, ddmmyyyy, isoWeekday, parseDeadline, today, weekStartOf, WEEKDAY, WEEKDAY_SHORT } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { parseBusySlots } from '../profile/busy-slots';
+import { fieldNumber, NUMERIC_FIELDS, profileIssues } from '../profile/profile-checks';
+import { fitChange, PlanChange, PlanState } from '../plan/plan-change';
 import { PlanValidatorService, ValidateOptions } from '../plan/plan-validator.service';
 import { QuizService } from '../quiz/quiz.service';
 import { ScheduleService } from '../schedule/schedule.service';
@@ -181,7 +183,18 @@ export class DataService {
     return { weekStart: plan.week_start, otherMinutes: other, ownedDocs: docs.map((d) => d.name), milestone: ms ? { minutes: ms.target_minutes, topic: ms.topic } : null };
   }
 
-  private async planDays(userId: string, plan: PlanRow) {
+  /** A plan as the suggestion check needs it: its days (with rest days), budget, deadline and rule inputs. */
+  async planState(userId: string, plan: { id: number; goal_id: number; week_start: string; budget_minutes: number }): Promise<PlanState> {
+    const [days, week, opts, [goal]] = await Promise.all([
+      this.planDays(userId, plan),
+      this.schedule.week(userId, plan.week_start, { goalId: plan.goal_id }),
+      this.validationContext(userId, plan),
+      this.db.query<{ deadline: string | null }>('SELECT deadline FROM goal WHERE id = $1', [plan.goal_id]),
+    ]);
+    return { days: days.map((d, i) => ({ ...d, rest: week[i].rest })) as PlanDayInput[], budget: plan.budget_minutes, deadline: goal?.deadline ?? null, opts };
+  }
+
+  private async planDays(userId: string, plan: { id: number; goal_id: number; week_start: string }) {
     const tasks = await this.db.query<TaskRow>('SELECT * FROM task WHERE plan_id = $1 ORDER BY date, start_time', [plan.id]);
     const week = await this.schedule.week(userId, plan.week_start, { goalId: plan.goal_id });
     return Array.from({ length: 7 }, (_, i) => {
@@ -506,15 +519,7 @@ export class DataService {
       `SELECT name, course_id FROM document WHERE owner_id = $1 AND course_id = ANY($2::text[]) AND status = 'indexed'`,
       [userId, list],
     );
-    for (const d of docs) {
-      try {
-        const r = await this.callAi('DELETE', `/ingest?owner=${encodeURIComponent(userId)}&course=${encodeURIComponent(d.course_id)}&doc=${encodeURIComponent(d.name)}`, undefined, 60000);
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      } catch (e) {
-        this.logger.warn(`Không gỡ được tài liệu khỏi chỉ mục: ${(e as Error).message}`);
-        throw new ServiceUnavailableException('Chưa xoá được môn học vì dịch vụ AI không phản hồi để gỡ tài liệu khỏi chỉ mục. Hãy thử lại.');
-      }
-    }
+    await this.unindex(userId, docs, 'Chưa xoá được môn học vì dịch vụ AI không phản hồi để gỡ tài liệu khỏi chỉ mục. Hãy thử lại.');
     await this.db.tx(async (q) => {
       const u = [userId, list];
       // Reports first: they point at plans without cascade (their suggestions go with them).
@@ -738,6 +743,19 @@ export class DataService {
     return this.documents(userId, course);
   }
 
+  /** Removes documents (chunks and stored PDF) from ai-service; throws 503 with `message` if it does not answer. */
+  async unindex(userId: string, docs: { name: string; course_id: string }[], message: string): Promise<void> {
+    for (const d of docs) {
+      try {
+        const r = await this.callAi('DELETE', `/ingest?owner=${encodeURIComponent(userId)}&course=${encodeURIComponent(d.course_id)}&doc=${encodeURIComponent(d.name)}`, undefined, 60000);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      } catch (e) {
+        this.logger.warn(`Không gỡ được tài liệu khỏi chỉ mục: ${(e as Error).message}`);
+        throw new ServiceUnavailableException(message);
+      }
+    }
+  }
+
   async deleteDocument(userId: string, id: number) {
     const [doc] = await this.db.query<{ name: string; status: string; course_id: string }>(
       `SELECT name, status, course_id FROM document WHERE id = $1 AND owner_id = $2`,
@@ -745,15 +763,7 @@ export class DataService {
     );
     if (!doc) throw new NotFoundException('Không tìm thấy tài liệu.');
     // Remove the chunks from the index first; if ai-service fails, keep the record so no "orphan" chunks remain that could still be retrieved (AUTH-04).
-    if (doc.status === 'indexed') {
-      try {
-        const r = await this.callAi('DELETE', `/ingest?owner=${encodeURIComponent(userId)}&course=${encodeURIComponent(doc.course_id)}&doc=${encodeURIComponent(doc.name)}`, undefined, 60000);
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      } catch (e) {
-        this.logger.warn(`Không gỡ được tài liệu khỏi chỉ mục: ${(e as Error).message}`);
-        throw new ServiceUnavailableException('Chưa gỡ được tài liệu khỏi chỉ mục vì dịch vụ AI không phản hồi. Hãy thử lại.');
-      }
-    }
+    if (doc.status === 'indexed') await this.unindex(userId, [doc], 'Chưa gỡ được tài liệu khỏi chỉ mục vì dịch vụ AI không phản hồi. Hãy thử lại.');
     await this.db.query(`DELETE FROM document WHERE id = $1 AND owner_id = $2`, [id, userId]);
     return this.documents(userId, doc.course_id);
   }
@@ -775,8 +785,8 @@ export class DataService {
   async decideSuggestion(userId: string, id: number, decision: unknown) {
     if (decision !== 'accepted' && decision !== 'rejected') throw new BadRequestException('Quyết định không hợp lệ.');
     return this.db.tx(async (q) => {
-      const [s] = await q<{ id: number; status: string; course_id: string; base_version_id: number | null; diff: { change?: { taskId: number | null; title?: string; minutes?: number; date?: string } } }>(
-        `SELECT s.id, s.status, r.course_id, s.base_version_id, s.diff FROM suggestion s JOIN report r ON r.id = s.report_id WHERE s.id = $1 AND r.user_id = $2`,
+      const [s] = await q<{ id: number; status: string; course_id: string; base_version_id: number | null; diff: { change?: PlanChange } }>(
+        `SELECT s.id, s.status, r.course_id, s.base_version_id, s.diff FROM suggestion s JOIN report r ON r.id = s.report_id WHERE s.id = $1 AND r.user_id = $2 FOR UPDATE OF s`,
         [id, userId],
       );
       if (!s) throw new NotFoundException('Không tìm thấy gợi ý.');
@@ -788,7 +798,7 @@ export class DataService {
       }
       // The plan of the report's own course: a student with several courses has one active plan in each.
       const [active] = await q<PlanRow>(
-        `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND g.course_id = $3 AND p.status = 'active' AND p.week_start <= $2 ORDER BY p.week_start DESC LIMIT 1`,
+        `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND g.course_id = $3 AND p.status = 'active' AND p.week_start <= $2 ORDER BY p.week_start DESC LIMIT 1 FOR UPDATE OF p`,
         [userId, this.weekStartOf(today()), s.course_id],
       );
       // RPT-03: a suggestion written against an older plan expires instead of being applied to a plan it never saw.
@@ -796,8 +806,26 @@ export class DataService {
         await q(`UPDATE suggestion SET status = 'expired' WHERE id = $1`, [id]);
         return { status: 'expired' };
       }
-      const newPlanId = active ? await this.cloneAsDraft(q, active, `Từ gợi ý #${id} trong báo cáo tuần`) : null;
-      const change = s.diff?.change;
+      let change = s.diff?.change;
+      let base = active;
+      if (active && change) {
+        // A draft already waiting (an earlier accepted suggestion, the student's own edits) is built on, never thrown away.
+        const [draft] = await q<PlanRow>(`SELECT * FROM plan WHERE goal_id = $1 AND week_start = $2 AND status = 'draft' ORDER BY version DESC LIMIT 1`, [active.goal_id, active.week_start]);
+        let target = change.taskId;
+        if (draft) {
+          base = draft;
+          if (target !== null) {
+            const [copy] = await q<{ id: number }>('SELECT id FROM task WHERE plan_id = $1 AND copied_from = $2', [draft.id, target]);
+            if (!copy) throw new BadRequestException('Tuần này đang có một bản nháp soạn mới, không còn nhiệm vụ mà gợi ý nhắc tới. Hãy xác nhận bản nháp đó rồi tạo lại báo cáo.');
+            target = copy.id;
+          }
+        }
+        // Checked again: days pass, busy hours change, and other suggestions may have used up the budget.
+        const fit = fitChange(this.validator, await this.planState(userId, base), { ...change, taskId: target }, today());
+        if (!fit) throw new BadRequestException('Gợi ý này không còn phù hợp: ngày đã qua, trùng ngày bận hoặc ngày nghỉ, hoặc làm vượt quỹ giờ tuần. Bạn có thể bỏ qua gợi ý hoặc tạo lại báo cáo.');
+        change = { ...fit.change, taskId: change.taskId };
+      }
+      const newPlanId = active ? await this.cloneAsDraft(q, base, `Từ gợi ý #${id} trong báo cáo tuần`) : null;
       if (newPlanId && change) {
         if (change.taskId === null) {
           await q(
@@ -807,8 +835,8 @@ export class DataService {
         } else {
           // cloneAsDraft records which task each copy comes from.
           await q(
-            `UPDATE task SET title = COALESCE($3, title), minutes = COALESCE($4, minutes), date = COALESCE($5::date, date) WHERE plan_id = $1 AND copied_from = $2`,
-            [newPlanId, change.taskId, change.title ?? null, change.minutes ?? null, change.date ?? null],
+            `UPDATE task SET title = COALESCE($3, title), minutes = COALESCE($4, minutes), date = COALESCE($5::date, date), start_time = CASE WHEN $6::boolean THEN NULL ELSE start_time END WHERE plan_id = $1 AND copied_from = $2`,
+            [newPlanId, change.taskId, change.title ?? null, change.minutes ?? null, change.date ?? null, change.time === null],
           );
         }
       }
@@ -859,6 +887,11 @@ export class DataService {
       data[f.key] = f.value && String(f.value).trim() ? String(f.value).trim().slice(0, 300) : null;
       if (data[f.key]) origins[f.key] = ORIGIN_IN[f.source ?? ''] === 'typed' ? 'typed' : 'confirmed';
     }
+    // ONB-02: a value of the wrong type or out of range is refused, not guessed ("4 tiếng" used to be read as 4 minutes). Warnings do not block.
+    const errors = profileIssues(data).filter((i) => i.level === 'error');
+    if (errors.length) throw new BadRequestException(errors.map((i) => `${PROFILE_FIELDS.find((f) => f.key === i.key)?.label ?? i.key}: ${i.message}`).join(' '));
+    for (const k of NUMERIC_FIELDS) if (data[k]) data[k] = String(fieldNumber(k, data[k]!));
+    // Editing single fields sends no narrative: keep the one from the survey.
     const sourceText = typeof body.sourceText === 'string' ? body.sourceText.slice(0, 2000) : null;
     // Saved only when the user confirms; each confirmation is a new version (PRO-04).
     // The fixed busy hours are copied into busy_slot in the same transaction: the weekly plan and its validator read that table.
@@ -866,7 +899,8 @@ export class DataService {
     await this.db.tx(async (q) => {
       await q(
         `INSERT INTO profile_version (user_id, version, data, origins, source_text, confirmed_at)
-         SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, $4, now() FROM profile_version WHERE user_id = $1`,
+         SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, COALESCE($4, (SELECT source_text FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 1)), now()
+           FROM profile_version WHERE user_id = $1`,
         [userId, JSON.stringify(data), JSON.stringify(origins), sourceText],
       );
       await q('DELETE FROM busy_slot WHERE user_id = $1', [userId]);

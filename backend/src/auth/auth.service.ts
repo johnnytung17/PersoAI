@@ -1,8 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { compare, hash } from 'bcryptjs';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { DbService } from '../db/db.service';
 import { parseAvatar } from './avatar';
+import { LoginThrottle } from './login-throttle';
 
 export const SESSION_COOKIE = 'persoai_session';
 /** Session expires after 8 hours of inactivity (NFR-08); each valid request extends it by 8 more hours. */
@@ -21,6 +22,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export class AuthService {
   private readonly logger = new Logger('AuthService');
   private readonly secret: Buffer;
+  private readonly throttle = new LoginThrottle();
 
   constructor(private readonly db: DbService) {
     // The session signing key lives only in an environment variable (NFR-07). If missing, a random one is generated: all sessions become invalid on restart.
@@ -101,12 +103,35 @@ export class AuthService {
     return this.toUser(rows[0], false);
   }
 
-  async login(body: { email?: unknown; password?: unknown }): Promise<AuthUser> {
-    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  private guard(email: string, ip: string): void {
+    const wait = this.throttle.begin(email, ip);
+    if (wait) throw new HttpException(`Bạn nhập sai mật khẩu quá nhiều lần. Hãy thử lại sau ${wait} phút.`, 429);
+  }
+
+  /** After a password reset by email code, earlier wrong passwords no longer count. */
+  clearLoginFailures(email: string): void {
+    this.throttle.clear(email);
+  }
+
+  /** Asks for the password again before something that cannot be undone (deleting the account). */
+  async requirePassword(userId: string, password: unknown, ip: string): Promise<void> {
+    const [row] = await this.db.query<{ email: string; password_hash: string }>('SELECT email, password_hash FROM app_user WHERE id = $1', [userId]);
+    if (!row) throw new UnauthorizedException('Tài khoản không còn tồn tại.');
+    this.guard(row.email, ip);
+    const ok = await compare(typeof password === 'string' ? password : '', row.password_hash).catch(() => false);
+    // 400, not 401: the session is still valid, and the browser treats a 401 as "logged out".
+    if (!ok) throw new BadRequestException('Mật khẩu không đúng.');
+    this.throttle.success(row.email, ip);
+  }
+
+  async login(body: { email?: unknown; password?: unknown }, ip: string): Promise<AuthUser> {
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
     const password = typeof body.password === 'string' ? body.password : '';
+    this.guard(email, ip);
     const [row] = await this.db.query<UserRow>('SELECT * FROM app_user WHERE email = $1', [email]);
     const ok = await compare(password, row?.password_hash ?? DUMMY_HASH).catch(() => false);
     if (!row || !ok) throw new UnauthorizedException('Email hoặc mật khẩu không đúng.');
+    this.throttle.success(email, ip);
     return this.toUser(row, await this.hasProfile(row.id));
   }
 

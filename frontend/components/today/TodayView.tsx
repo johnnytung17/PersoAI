@@ -8,6 +8,7 @@ import { api, apiOrError } from "@/lib/api";
 import { setCurrentTask } from "@/lib/assistant";
 import { DEFAULT_COURSE } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
+import { OfflineState } from "@/components/ui/OfflineState";
 import { course, quizItems, sessionSteps, todayLabel, type QuizItem, type SessionStepKey } from "@/lib/mock";
 import { CoachPanel } from "./CoachPanel";
 import { PracticePanel } from "./PracticePanel";
@@ -212,6 +213,7 @@ export function TodayView() {
   );
 
   if (today.status === "loading" || (real && today.hasTask && retestLive === null)) return <p className="text-sm text-ink-500">Đang tải buổi học…</p>;
+  if (today.status === "offline") return <OfflineState onRetry={reload} />;
   // Real data but nothing to do today: say why instead of showing a sample task.
   if (real && !today.hasTask)
     return (

@@ -22,8 +22,9 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(200)
-  async login(@Body() body: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
-    const user = await this.auth.login(body);
+  async login(@Body() body: Record<string, unknown>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    // The socket address, not a forwarded header: anyone could write a new one for every guess.
+    const user = await this.auth.login(body ?? {}, req.socket.remoteAddress ?? '?');
     setSessionCookie(res, this.auth.issueToken(user.id));
     return { user };
   }

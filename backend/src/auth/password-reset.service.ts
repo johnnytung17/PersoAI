@@ -92,6 +92,7 @@ export class PasswordResetService {
     );
     if (!spent) throw new BadRequestException(BAD_CODE);
     await this.auth.setPassword(u.id, password);
+    this.auth.clearLoginFailures(email);
     // Receiving the code proves the mailbox is theirs.
     await this.db.query(`UPDATE app_user SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1`, [u.id]);
     return { ok: true };

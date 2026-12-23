@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { AccountController } from './account/account.controller';
+import { AccountService } from './account/account.service';
 import { AuthController } from './auth/auth.controller';
 import { AccessGuard } from './auth/auth.guard';
 import { AuthService } from './auth/auth.service';
@@ -47,6 +49,7 @@ import { StudyService } from './study/study.service';
   controllers: [
     HealthController,
     AuthController,
+    AccountController,
     QaController,
     PlanController,
     DataController,
@@ -64,6 +67,7 @@ import { StudyService } from './study/study.service';
   providers: [
     { provide: APP_GUARD, useClass: AccessGuard },
     AuthService,
+    AccountService,
     PasswordResetService,
     DbService,
     QaService,

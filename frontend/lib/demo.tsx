@@ -42,6 +42,9 @@ type Ctx = {
   /** student (default) or mentor; a mentor only sees /mentor and the account pages. */
   role: Role;
   setup: Setup;
+  /** GET /setup did not answer: the steps are unknown, so no screen may claim they are not done. */
+  setupFailed: boolean;
+  reloadSetup: () => Promise<void>;
   user: Profile;
   /** The user has finished setup but has not studied any session yet. */
   firstWeek: boolean;
@@ -57,7 +60,7 @@ type Ctx = {
 
 const DemoCtx = createContext<Ctx | null>(null);
 
-// Fallback only: the real state comes from GET /api/setup (computed from the database) as soon as the user is known.
+// Only until the server answers: the real state comes from GET /api/setup (computed from the database) as soon as the user is known.
 function readSetup(id: string): Setup {
   try {
     const raw = window.localStorage.getItem(setupKey(id));
@@ -85,6 +88,14 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   const [setup, setSetup] = useState<Setup>(EMPTY);
   // Screens wait for the server's answer so a step never flashes as done/undone from stale browser data.
   const [setupLoaded, setSetupLoaded] = useState(false);
+  const [setupFailed, setSetupFailed] = useState(false);
+
+  const reloadSetup = useCallback(async () => {
+    const server = await api<Setup>("/setup");
+    if (server) setSetup(server);
+    setSetupFailed(!server);
+    setSetupLoaded(true);
+  }, []);
 
   const signedIn = useCallback((u: AuthUser) => {
     const s: Setup = { ...readSetup(u.id), survey: u.hasProfile };
@@ -92,16 +103,14 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     setSetup(s);
     setSetupLoaded(false);
     setSession("in");
-    void api<Setup>("/setup").then((server) => {
-      if (server) setSetup(server);
-      setSetupLoaded(true);
-    });
+    void reloadSetup();
     return { setup: s };
-  }, []);
+  }, [reloadSetup]);
 
   const signedOut = useCallback(() => {
     setAuthUser(null);
     setSetup(EMPTY);
+    setSetupFailed(false);
     setSetupLoaded(true);
     setSession("out");
   }, []);
@@ -162,6 +171,8 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       account,
       role: authUser?.role ?? "student",
       setup,
+      setupFailed,
+      reloadSetup,
       user: authUser ? toProfile(authUser) : GUEST,
       setupDone: nextStep === null,
       firstWeek: account === "lan" && nextStep === null,
@@ -171,7 +182,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       changeAvatar,
       complete,
     };
-  }, [session, authUser, setup, setupLoaded, signedIn, logout, changeAvatar, complete]);
+  }, [session, authUser, setup, setupLoaded, setupFailed, reloadSetup, signedIn, logout, changeAvatar, complete]);
 
   return <DemoCtx.Provider value={value}>{children}</DemoCtx.Provider>;
 }

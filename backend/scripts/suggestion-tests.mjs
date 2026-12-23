@@ -54,7 +54,31 @@ try {
   check('Hai môn cùng tuần: gợi ý của môn kia cũng áp dụng được, vào đúng kế hoạch môn đó', rb.json?.status === 'accepted' && minutes(b, 'draft') === 'B1=55', `${JSON.stringify(rb.json)} ${minutes(b, 'draft')}`);
   check('Bản nháp của môn đầu không bị ảnh hưởng', minutes(a, 'draft') === 'A1=77,A2=30', minutes(a, 'draft'));
   const added = await accept(suggest(b, { taskId: null, title: 'B2', minutes: 20, date: '2026-11-07' }));
-  check('Gợi ý thêm nhiệm vụ mới vào đúng môn', added.json?.status === 'accepted' && minutes(b, 'draft') === 'B1=30,B2=20', minutes(b, 'draft'));
+  check('Gợi ý thứ hai cộng vào bản nháp của gợi ý thứ nhất, không làm mất thay đổi trước', added.json?.status === 'accepted' && minutes(b, 'draft') === 'B1=55,B2=20', minutes(b, 'draft'));
+  const again = await accept(suggest(b, { taskId: taskB, minutes: 40 }));
+  check('Gợi ý thứ ba sửa đúng nhiệm vụ đã nằm trong bản nháp', again.json?.status === 'accepted' && minutes(b, 'draft') === 'B1=40,B2=20', `${JSON.stringify(again.json)} ${minutes(b, 'draft')}`);
+
+  psql(`INSERT INTO busy_slot (user_id, weekday, label, all_day) VALUES ('${uid}', 6, 'Đi làm', true)`);
+  const kept = minutes(b, 'draft');
+  const status = (s) => psql(`SELECT status FROM suggestion WHERE id = ${s}`);
+  for (const [name, change] of [
+    ['dời sang ngày đã qua', { taskId: taskB, date: '2026-11-04' }],
+    ['dời sang ngày bận cả ngày', { taskId: taskB, date: '2026-11-07' }],
+    ['thêm nhiệm vụ vượt quỹ giờ tuần', { taskId: null, title: 'B3', minutes: 90, date: '2026-11-08' }],
+  ]) {
+    const extra = name.includes('vượt') ? [1, 2, 3].map(() => change) : [change];
+    let last;
+    for (const c of extra) {
+      const s = suggest(b, c);
+      last = { res: await accept(s), s };
+      if (last.res.status === 400) break;
+    }
+    check(`Từ chối gợi ý ${name}, gợi ý vẫn chờ`, last.res.status === 400 && status(last.s) === 'pending', `${last.res.status} ${JSON.stringify(last.res.json)}`);
+    if (!name.includes('vượt')) check('…bản nháp giữ nguyên', minutes(b, 'draft') === kept, minutes(b, 'draft'));
+  }
+  psql(`DELETE FROM task WHERE copied_from IS NOT NULL AND plan_id IN (SELECT id FROM plan WHERE goal_id = ${b.goal} AND status = 'draft')`);
+  const fresh = await accept(suggest(b, { taskId: taskB, minutes: 35 }));
+  check('Bản nháp soạn mới không còn nhiệm vụ đó → báo rõ, không bỏ bản nháp', fresh.status === 400 && fresh.json.message.includes('bản nháp'), JSON.stringify(fresh.json));
   const old = await accept(suggest(b, { taskId: taskB, minutes: 60 }, a.plan));
   check('Gợi ý viết cho kế hoạch khác → hết hạn', old.json?.status === 'expired', JSON.stringify(old.json));
 } catch (e) {

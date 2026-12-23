@@ -1,15 +1,64 @@
 "use client";
 
-import { AlertOctagon, CheckCircle2, Download, Send, ShieldCheck, Trash2, XCircle } from "lucide-react";
-import { useState } from "react";
+import { AlertOctagon, CheckCircle2, Download, Loader2, Send, ShieldCheck, Trash2, XCircle } from "lucide-react";
+import { useRef, useState } from "react";
 import { FadeUp } from "@/components/ui/FadeUp";
 import { Modal } from "@/components/ui/Modal";
-import { useToast } from "@/components/ui/Toast";
+import { apiOrError } from "@/lib/api";
+import { useDemo } from "@/lib/demo";
 import { privacyNotSent, privacySent } from "@/lib/mock";
 
 export function PrivacyView() {
-  const toast = useToast();
+  const { logout } = useDemo();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+
+  async function download() {
+    setDownloading(true);
+    setDownloadError(null);
+    const { data, error } = await apiOrError<Record<string, unknown>>("/account/export");
+    setDownloading(false);
+    if (!data) return setDownloadError(error ?? "Chưa tải được dữ liệu. Bạn thử lại nhé.");
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `persoai-du-lieu-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function closeConfirm() {
+    if (deleting) return;
+    setConfirmOpen(false);
+    setPassword("");
+    setDeleteError(null);
+  }
+
+  async function removeAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (!password || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    const { data, error } = await apiOrError<{ ok: boolean }>("/account/delete", { method: "POST", body: { password } });
+    setDeleting(false);
+    if (!data) {
+      setPassword("");
+      passwordRef.current?.focus();
+      return setDeleteError(error ?? "Chưa xoá được tài khoản. Bạn thử lại nhé.");
+    }
+    // Study progress and quiz answers are also remembered in this browser.
+    try {
+      for (const k of Object.keys(window.localStorage)) if (k.startsWith("persoai.")) window.localStorage.removeItem(k);
+    } catch {
+      /* storage blocked: nothing was remembered */
+    }
+    await logout(); // the shell then goes to the login page
+  }
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -20,8 +69,8 @@ export function PrivacyView() {
             <div>
               <h2 className="text-xl font-semibold text-ink-900">Dữ liệu nào được gửi tới mô hình ngôn ngữ (LLM)?</h2>
               <p className="mt-1 text-sm leading-6 text-ink-700">
-                PersoAI chỉ gửi phần tối thiểu cần thiết để trả lời câu hỏi và viết nhận xét. Kế hoạch và số liệu được tính
-                bằng quy tắc và SQL, không cần gửi lịch của bạn cho LLM.
+                PersoAI dùng mô hình Claude của Anthropic để trả lời câu hỏi, soạn lộ trình, kế hoạch và viết nhận xét. Mỗi tính
+                năng chỉ gửi phần dữ liệu nêu dưới đây. Số liệu báo cáo được tính bằng SQL, không do mô hình tính.
               </p>
             </div>
           </div>
@@ -75,15 +124,21 @@ export function PrivacyView() {
           <div className="mt-4 flex flex-col gap-4 rounded-2xl bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-semibold text-ink-900">Tải bản sao dữ liệu</p>
-              <p className="text-sm text-ink-500">Hồ sơ, kế hoạch, nhật ký học và lịch sử hỏi đáp.</p>
+              <p className="text-sm text-ink-500">Hồ sơ, kế hoạch, nhật ký, kết quả làm bài, lịch sử hỏi đáp và tin nhắn (file JSON). Không gồm file tài liệu gốc và ảnh.</p>
+              {downloadError && (
+                <p className="mt-1 text-sm font-medium text-rose-700" role="alert">
+                  {downloadError}
+                </p>
+              )}
             </div>
             <button
               type="button"
               className="btn-secondary shrink-0"
-              onClick={() => toast.show("Đang chuẩn bị bản sao dữ liệu (bản mẫu)")}
+              onClick={() => void download()}
+              disabled={downloading}
             >
-              <Download className="h-4 w-4" aria-hidden />
-              Tải dữ liệu của tôi
+              {downloading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Download className="h-4 w-4" aria-hidden />}
+              {downloading ? "Đang chuẩn bị…" : "Tải dữ liệu của tôi"}
             </button>
           </div>
           <div className="mt-3 flex flex-col gap-4 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -101,7 +156,7 @@ export function PrivacyView() {
 
       <Modal
         open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        onClose={closeConfirm}
         title="Xoá tài khoản và toàn bộ dữ liệu?"
         description="Hành động này không thể hoàn tác."
         tone="danger"
@@ -109,22 +164,39 @@ export function PrivacyView() {
         icon={<AlertOctagon className="h-5 w-5" />}
         footer={
           <>
-            <button type="button" className="btn-secondary" onClick={() => setConfirmOpen(false)} data-autofocus>
+            <button type="button" className="btn-secondary" onClick={closeConfirm} disabled={deleting}>
               Huỷ
             </button>
-            <button type="button" className="btn-danger" onClick={() => setConfirmOpen(false)}>
-              <Trash2 className="h-4 w-4" aria-hidden />
-              Xoá vĩnh viễn
+            <button type="submit" form="delete-account" className="btn-danger" disabled={!password || deleting}>
+              {deleting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Trash2 className="h-4 w-4" aria-hidden />}
+              {deleting ? "Đang xoá…" : "Xoá vĩnh viễn"}
             </button>
           </>
         }
       >
         <p className="text-sm leading-6 text-ink-700">
-          Toàn bộ tài liệu đã tải lên, hồ sơ, các phiên bản kế hoạch, nhật ký học và lịch sử hỏi đáp sẽ bị xoá khỏi PersoAI.
+          Toàn bộ tài liệu đã tải lên, hồ sơ, các phiên bản kế hoạch, nhật ký học, lịch sử hỏi đáp và tin nhắn với mentor hoặc học viên (cả hai phía) sẽ bị xoá khỏi PersoAI. Chỉ còn lại số liệu chi phí AI, không gắn với bạn.
         </p>
-        <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-ink-500">
-          Đây là bản giao diện mẫu — không có dữ liệu nào thực sự bị xoá.
-        </p>
+        <form id="delete-account" onSubmit={(e) => void removeAccount(e)} className="mt-4">
+          <label htmlFor="delete-password" className="text-sm font-semibold text-ink-700">
+            Nhập mật khẩu để xác nhận
+          </label>
+          <input
+            id="delete-password"
+            ref={passwordRef}
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="field mt-1.5 w-full"
+            data-autofocus
+          />
+          {deleteError && (
+            <p className="mt-2 text-sm font-medium text-rose-700" role="alert">
+              {deleteError}
+            </p>
+          )}
+        </form>
       </Modal>
     </div>
   );
