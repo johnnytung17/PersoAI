@@ -13,7 +13,7 @@ import { CoachPanel } from "./CoachPanel";
 import { PracticePanel } from "./PracticePanel";
 import { QuizRunner, QuizSummary, type QuizResult } from "./QuizRunner";
 import { StudyCorner, TaskStudyCorner } from "./StudyCorner";
-import { LogStep, OtherTasks, ProgressBar, TaskBanner, TodayCourses, useToday } from "./TaskCard";
+import { LogStep, OtherTasks, TaskBanner, TodayCourses, useToday } from "./TaskCard";
 
 type StepState = "todo" | "done";
 type Saved = { state?: Partial<Record<SessionStepKey, StepState>>; current?: SessionStepKey; retestResults?: QuizResult[] | null; quizResults?: QuizResult[] | null };
@@ -206,16 +206,8 @@ export function TodayView() {
     <header>
       <h1 className="page-title">{user.name ? `Chào ${user.name} 👋` : "Hôm nay"}</h1>
       <p className="mt-0.5 text-sm text-ink-500">
-        {(real ? today.dateLabel : null) ?? todayLabel} · {weekLabel.split(" · ")[0]}
+        {(real ? today.dateLabel : null) ?? todayLabel} · {week ? `Tuần này ${week[1]}/${week[2]} nhiệm vụ` : weekLabel.split(" · ")[0]}
       </p>
-      {week && Number(week[2]) > 0 && (
-        <div className="mt-2 flex items-center gap-2 text-xs font-semibold text-ink-500">
-          <span>
-            Tuần này {week[1]}/{week[2]} nhiệm vụ
-          </span>
-          <ProgressBar className="w-40" done={Number(week[1])} total={Number(week[2])} label="Tiến độ tuần" color="bg-emerald-600" />
-        </div>
-      )}
     </header>
   );
 
@@ -278,6 +270,11 @@ export function TodayView() {
                   onReview={(open) => setReviewTask(open ? task.id : null)}
                   score={quizResults ? `${quizResults.filter((r) => r.correct).length}/${quizResults.length}` : null}
                   onPick={(key) => goTo(key as SessionStepKey)}
+                  onStart={(key) => {
+                    goTo(key as SessionStepKey);
+                    // After the step has rendered; the quiz narrows the page to the questions by itself.
+                    requestAnimationFrame(() => contentRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+                  }}
                   steps={steps.map((s) => ({
                     key: s.key,
                     label:
