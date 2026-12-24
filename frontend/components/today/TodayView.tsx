@@ -44,7 +44,7 @@ export function TodayView() {
   // Wrong quiz answers from an earlier day (real data only): the student must redo them before any new content, so a Redo step
   // comes first and the other steps stay locked until it is done. Otherwise the 4 steps of the Figma design: study, practice, log, quiz.
   const [retestLive, setRetestLive] = useState<QuizItem[] | null>(null); // null = not loaded yet
-  const [quizLive, setQuizLive] = useState<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number } | null>(null);
+  const [quizLive, setQuizLive] = useState<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null } | null>(null);
   const [making, setMaking] = useState(false);
   const openTask = useRef(task.id); // a quiz written for a task that is no longer open is not shown
   openTask.current = task.id;
@@ -75,7 +75,7 @@ export function TodayView() {
       return;
     }
     let alive = true;
-    Promise.all([api<{ items: QuizItem[] }>(`/quiz/retest?task=${task.id}`), api<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; finished?: QuizResult[] | null }>(`/quiz/session?task=${task.id}`)]).then(([r, s]) => {
+    Promise.all([api<{ items: QuizItem[] }>(`/quiz/retest?task=${task.id}`), api<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null; finished?: QuizResult[] | null }>(`/quiz/session?task=${task.id}`)]).then(([r, s]) => {
       if (!alive) return;
       setRetestLive(r?.items ?? []);
       setQuizLive(s ?? { items: [], canGenerate: false });
@@ -181,8 +181,8 @@ export function TodayView() {
     setMaking(false);
     if (!res.data) return toast.show(res.error ?? "Chưa tạo được câu hỏi.");
     // The new questions join the ones already in the bank, so ask the server for the whole set.
-    const all = await apiOrError<{ items: QuizItem[]; canGenerate: boolean; want?: number }>(`/quiz/session?task=${id}`);
-    if (openTask.current === id) setQuizLive({ items: all.data?.items ?? res.data.items, canGenerate: false, want: all.data?.want });
+    const all = await apiOrError<{ items: QuizItem[]; canGenerate: boolean; want?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null }>(`/quiz/session?task=${id}`);
+    if (openTask.current === id) setQuizLive({ items: all.data?.items ?? res.data.items, canGenerate: false, want: all.data?.want, focus: all.data?.focus });
   }
 
   const stepMeta = steps[stepIndex];
@@ -448,6 +448,13 @@ export function TodayView() {
                           {making ? "Đang soạn câu hỏi…" : "Soạn thêm"}
                         </button>
                       </div>
+                    )}
+                    {real && startedTask !== task.id && quizLive?.focus && (
+                      <p className="mb-3 text-sm text-ink-700">
+                        Bám theo bài hôm nay: <span className="font-medium text-ink-900">{quizLive.focus.topics.join(", ")}</span>. {quizLive.focus.today} câu theo bài
+                        {quizLive.focus.earlier > 0 && `, ${quizLive.focus.earlier} câu ôn lại các buổi trước`}
+                        {quizLive.focus.other > 0 && `, ${quizLive.focus.other} câu khác của môn`}.
+                      </p>
                     )}
                     <QuizRunner
                       saveKey={quizKey("quiz")}
