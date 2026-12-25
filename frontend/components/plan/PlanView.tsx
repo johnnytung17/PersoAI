@@ -3,6 +3,8 @@
 import { motion } from "framer-motion";
 import { CalendarClock,
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CalendarCheck2,
   CalendarPlus,
   CheckCircle2,
@@ -203,95 +205,134 @@ function WeekCalendar({ days, clashIds, selectedId, onSelect }: { days: PlanDay[
     el.scrollTop = Math.max(0, (from - startH * 60) * px);
   }, [firstTask, startH, px]);
 
+  // Tasks scrolled out of sight (evening tasks below, morning tasks above) are announced, so a day never looks empty by mistake.
+  const head = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<[number, number] | null>(null); // minutes of the day in sight
+  const measure = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const from = startH * 60 + el.scrollTop / px;
+    setView([from, from + (el.clientHeight - (head.current?.offsetHeight ?? 0)) / px]);
+  }, [startH, px]);
+  useEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure, days]);
+  const timed = days.flatMap((d) => d.tasks.filter((t) => t.time).map((t) => ({ from: toMin(t.time!), to: toMin(t.time!) + t.minutes })));
+  const above = view ? timed.filter((t) => t.to <= view[0] + 5) : [];
+  const below = view ? timed.filter((t) => t.from >= view[1] - 15) : [];
+  const show = (minute: number) => scroller.current?.scrollTo({ top: Math.max(0, top(minute)), behavior: "smooth" });
+  const hint = "focus-ring inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-lift hover:bg-indigo-700";
+
   return (
-    <div ref={scroller} className="scrollbar-thin max-h-[600px] overflow-auto rounded-lg border border-line bg-white" role="region" aria-label="Lịch tuần dạng calendar, cuộn lên xuống để xem các giờ, cuộn ngang nếu màn hình hẹp" tabIndex={0}>
-      <div className="min-w-[820px]">
-        <div className={`${cols} sticky top-0 z-20 border-b border-line bg-white`}>
-          <div />
-          {days.map((d) => {
-            const isToday = d.iso === todayIso;
-            const unscheduled = d.tasks.filter((t) => !t.time);
-            const allDay = d.busy.filter((b) => b.allDay);
-            return (
-              <div key={d.key} className="min-w-0 border-l border-line px-1.5 pb-2 pt-2 text-center">
-                <div className={`text-[11px] font-bold uppercase tracking-wide ${isToday ? "text-indigo-600" : "text-ink-500"}`}>{d.short}</div>
-                <div className={`mx-auto mt-0.5 flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${isToday ? "bg-indigo-600 text-white" : "text-ink-900"}`}>
-                  {d.date.split("/")[0]}
-                  <span className="sr-only"> ({d.full} {d.date})</span>
-                </div>
-                <div className="mt-1 space-y-1 text-left">
-                  {allDay.map((b) => (
-                    <div key={b.label} className="flex items-center gap-1 truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-500">
-                      <Lock className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{b.label}</span>
-                    </div>
-                  ))}
-                  {unscheduled.map((t) => (
-                    <button key={t.id} type="button" onClick={() => onSelect(t.id)} className={`focus-ring block w-full rounded px-1.5 py-0.5 text-left text-[11px] font-semibold [overflow-wrap:anywhere] ${selectedId === t.id ? "bg-indigo-600 text-white" : "bg-indigo-50 text-indigo-700"}`}>
-                      {t.title} · {t.minutes}′
-                    </button>
-                  ))}
-                  {d.rest && d.tasks.length === 0 && allDay.length === 0 && <div className="text-center text-[11px] font-semibold text-ink-400">Nghỉ</div>}
-                </div>
-              </div>
-            );
-          })}
+    <div className="relative">
+      {above.length > 0 && (
+        <div className="absolute inset-x-0 z-30 flex justify-center" style={{ top: (head.current?.offsetHeight ?? 0) + 8 }}>
+          <button type="button" className={hint} onClick={() => show(Math.min(...above.map((t) => t.from)) - 30)}>
+            <ArrowUp className="h-3.5 w-3.5" aria-hidden />
+            {above.length} nhiệm vụ sớm hơn
+          </button>
         </div>
-        <div className={cols}>
-          <div className="relative" style={{ height: hours.length * HOUR_PX }}>
-            {hours.map((h, i) => (
-              <span key={h} className="absolute right-1.5 -translate-y-1/2 text-[11px] font-semibold text-ink-400" style={{ top: i * HOUR_PX, display: i === 0 ? "none" : undefined }}>
-                {fmt(h * 60)}
-              </span>
+      )}
+      <div ref={scroller} onScroll={measure} className="scrollbar-thin max-h-[600px] overflow-auto rounded-lg border border-line bg-white" role="region" aria-label="Lịch tuần dạng calendar, cuộn lên xuống để xem các giờ, cuộn ngang nếu màn hình hẹp" tabIndex={0}>
+        <div className="min-w-[820px]">
+          <div ref={head} className={`${cols} sticky top-0 z-20 border-b border-line bg-white`}>
+            <div />
+            {days.map((d) => {
+              const isToday = d.iso === todayIso;
+              const unscheduled = d.tasks.filter((t) => !t.time);
+              const allDay = d.busy.filter((b) => b.allDay);
+              return (
+                <div key={d.key} className="min-w-0 border-l border-line px-1.5 pb-2 pt-2 text-center">
+                  <div className={`text-[11px] font-bold uppercase tracking-wide ${isToday ? "text-indigo-600" : "text-ink-500"}`}>{d.short}</div>
+                  <div className={`mx-auto mt-0.5 flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${isToday ? "bg-indigo-600 text-white" : "text-ink-900"}`}>
+                    {d.date.split("/")[0]}
+                    <span className="sr-only"> ({d.full} {d.date})</span>
+                  </div>
+                  <div className="mt-1 space-y-1 text-left">
+                    {allDay.map((b) => (
+                      <div key={b.label} className="flex items-center gap-1 truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-ink-500">
+                        <Lock className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{b.label}</span>
+                      </div>
+                    ))}
+                    {unscheduled.map((t) => (
+                      <button key={t.id} type="button" onClick={() => onSelect(t.id)} className={`focus-ring block w-full rounded px-1.5 py-0.5 text-left text-[11px] font-semibold [overflow-wrap:anywhere] ${selectedId === t.id ? "bg-indigo-600 text-white" : "bg-indigo-50 text-indigo-700"}`}>
+                        {t.title} · {t.minutes}′
+                      </button>
+                    ))}
+                    {d.rest && d.tasks.length === 0 && allDay.length === 0 && <div className="text-center text-[11px] font-semibold text-ink-400">Nghỉ</div>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className={cols}>
+            <div className="relative" style={{ height: hours.length * HOUR_PX }}>
+              {hours.map((h, i) => (
+                <span key={h} className="absolute right-1.5 -translate-y-1/2 text-[11px] font-semibold text-ink-400" style={{ top: i * HOUR_PX, display: i === 0 ? "none" : undefined }}>
+                  {fmt(h * 60)}
+                </span>
+              ))}
+            </div>
+            {days.map((d) => (
+              <div
+                key={d.key}
+                className={`relative min-w-0 border-l border-line ${d.iso === todayIso ? "bg-indigo-50/30" : ""}`}
+                style={{ height: hours.length * HOUR_PX, backgroundImage: `repeating-linear-gradient(to bottom, #DAE1ED 0 1px, transparent 1px ${HOUR_PX}px)` }}
+              >
+                {d.busy.filter((b) => !b.allDay && b.start && b.end).map((b) => (
+                  <div
+                    key={`${b.label}-${b.start}`}
+                    className="absolute inset-x-0.5 overflow-hidden rounded bg-slate-100 px-1.5 py-1 text-[11px] font-medium text-ink-500"
+                    style={{
+                      top: top(toMin(b.start!)),
+                      height: Math.max((toMin(b.end!) - toMin(b.start!)) * px, 20),
+                      backgroundImage: "repeating-linear-gradient(135deg, rgba(100,108,143,0.08) 0 6px, transparent 6px 12px)",
+                    }}
+                  >
+                    <span className="sr-only">Giờ bận: </span>
+                    <span className="flex items-start gap-1 [overflow-wrap:anywhere]">
+                      <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden /> {b.label}
+                    </span>
+                  </div>
+                ))}
+                {d.tasks.filter((t) => t.time).map((t) => {
+                  const s = toMin(t.time!);
+                  const h = Math.max(t.minutes * px, 28);
+                  const clash = clashIds.has(t.id);
+                  const sel = selectedId === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => onSelect(t.id)}
+                      aria-pressed={sel}
+                      title={`${t.title} · ${t.time}–${fmt(s + t.minutes)}`}
+                      className={`focus-ring absolute inset-x-1 min-w-0 overflow-hidden rounded-md border px-2 py-1 text-left shadow-soft transition hover:shadow-lift ${
+                        sel ? "border-indigo-700 bg-indigo-600 text-white" : clash ? "border-rose-400 bg-rose-50 text-ink-900" : t.minutes < 15 ? "border-dashed border-amber-400 bg-amber-50 text-ink-900" : "border-indigo-200 bg-indigo-100 text-indigo-900"
+                      }`}
+                      style={{ top: top(s), height: h }}
+                    >
+                      <span className="block break-words text-[12px] font-bold leading-tight [overflow-wrap:anywhere]">{t.title}</span>
+                      {h >= 46 && <span className={`mt-0.5 block text-[11px] font-semibold ${sel ? "text-white/90" : "text-indigo-700"}`}>{t.time}–{fmt(s + t.minutes)} · {t.minutes}′</span>}
+                    </button>
+                  );
+                })}
+              </div>
             ))}
           </div>
-          {days.map((d) => (
-            <div
-              key={d.key}
-              className={`relative min-w-0 border-l border-line ${d.iso === todayIso ? "bg-indigo-50/30" : ""}`}
-              style={{ height: hours.length * HOUR_PX, backgroundImage: `repeating-linear-gradient(to bottom, #DAE1ED 0 1px, transparent 1px ${HOUR_PX}px)` }}
-            >
-              {d.busy.filter((b) => !b.allDay && b.start && b.end).map((b) => (
-                <div
-                  key={`${b.label}-${b.start}`}
-                  className="absolute inset-x-0.5 overflow-hidden rounded bg-slate-100 px-1.5 py-1 text-[11px] font-medium text-ink-500"
-                  style={{
-                    top: top(toMin(b.start!)),
-                    height: Math.max((toMin(b.end!) - toMin(b.start!)) * px, 20),
-                    backgroundImage: "repeating-linear-gradient(135deg, rgba(100,108,143,0.08) 0 6px, transparent 6px 12px)",
-                  }}
-                >
-                  <span className="sr-only">Giờ bận: </span>
-                  <span className="flex items-start gap-1 [overflow-wrap:anywhere]">
-                    <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden /> {b.label}
-                  </span>
-                </div>
-              ))}
-              {d.tasks.filter((t) => t.time).map((t) => {
-                const s = toMin(t.time!);
-                const h = Math.max(t.minutes * px, 28);
-                const clash = clashIds.has(t.id);
-                const sel = selectedId === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => onSelect(t.id)}
-                    aria-pressed={sel}
-                    title={`${t.title} · ${t.time}–${fmt(s + t.minutes)}`}
-                    className={`focus-ring absolute inset-x-1 min-w-0 overflow-hidden rounded-md border px-2 py-1 text-left shadow-soft transition hover:shadow-lift ${
-                      sel ? "border-indigo-700 bg-indigo-600 text-white" : clash ? "border-rose-400 bg-rose-50 text-ink-900" : t.minutes < 15 ? "border-dashed border-amber-400 bg-amber-50 text-ink-900" : "border-indigo-200 bg-indigo-100 text-indigo-900"
-                    }`}
-                    style={{ top: top(s), height: h }}
-                  >
-                    <span className="block break-words text-[12px] font-bold leading-tight [overflow-wrap:anywhere]">{t.title}</span>
-                    {h >= 46 && <span className={`mt-0.5 block text-[11px] font-semibold ${sel ? "text-white/90" : "text-indigo-700"}`}>{t.time}–{fmt(s + t.minutes)} · {t.minutes}′</span>}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
         </div>
       </div>
+      {below.length > 0 && (
+        // Sticks to the bottom of the window while the calendar reaches below it; the negative margin keeps the layout unchanged.
+        <div className="pointer-events-none sticky bottom-4 z-30 -mt-12 flex h-12 items-start justify-center">
+          <button type="button" className={`${hint} pointer-events-auto`} onClick={() => show(Math.min(...below.map((t) => t.from)) - 30)}>
+            <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+            {below.length} nhiệm vụ muộn hơn
+          </button>
+        </div>
+      )}
     </div>
   );
 }

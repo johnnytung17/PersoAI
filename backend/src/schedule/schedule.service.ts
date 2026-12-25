@@ -61,9 +61,10 @@ export class ScheduleService {
 
   /** GET /availability: the drawn hours, the fixed busy hours, and how the week's budget compares with them. */
   async availability(userId: string) {
-    const [slots, budget, busy] = await Promise.all([
+    const [slots, budget, stated, busy] = await Promise.all([
       this.freeSlots(userId),
       this.budget(userId),
+      this.statedBudget(userId),
       this.db.query<{ weekday: number; label: string; all_day: boolean; start_at: string | null; end_at: string | null }>(
         'SELECT weekday, label, all_day, start_at, end_at FROM busy_slot WHERE user_id = $1 ORDER BY weekday, start_at',
         [userId],
@@ -76,6 +77,7 @@ export class ScheduleService {
       freeMinutes: totalMinutes(days.flatMap(freeRanges)),
       restDays: days.flatMap((d, i) => (d.rest ? [i + 1] : [])),
       budget,
+      budgetFromProfile: stated !== null,
     };
   }
 
@@ -91,11 +93,16 @@ export class ScheduleService {
 
   /** Weekly study budget of the profile in minutes (180 when the student gave none). */
   async budget(userId: string): Promise<number> {
+    return Math.min(2400, Math.max(30, (await this.statedBudget(userId)) ?? 180));
+  }
+
+  /** The minutes written in the latest profile, or null when there is no profile or no budget in it. */
+  private async statedBudget(userId: string): Promise<number | null> {
     const [p] = await this.db.query<{ v: string | null }>(
       `SELECT COALESCE(data->>'weekly_budget_min', data->>'budget') AS v FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 1`,
       [userId],
     );
-    return Math.min(2400, Math.max(30, Math.round(Number(String(p?.v ?? '').replace(/[^\d.]/g, ''))) || 180));
+    return Math.round(Number(String(p?.v ?? '').replace(/[^\d.]/g, ''))) || null;
   }
 
   /** Minutes per week for each course that has an active roadmap (see shareBudget). */

@@ -3,7 +3,7 @@
 The app runs a single variant: config/prod.yaml (hybrid + re-rank). A/B comparison runs separately via experiments/run_ab.py
 on the same rag/ core. Set PERSOAI_CONFIG to point to a different config file when needed.
 
-Run: python -m uvicorn main:app --port 5000
+Run: python -m uvicorn main:app --port 5000 --loop loop:new_event_loop   (why the --loop: see loop.py)
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import asyncio
 import binascii
 import logging
 import os
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
@@ -35,6 +36,7 @@ from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
 from study.followup import MAX_TURNS, merge_usage, standalone_question
+from study.requery import lacks_accents, vietnamese_question
 from rag.ingest import MAX_FILE_BYTES, ChunkStore, IngestError, IngestService, NoTextError, UnsupportedFormat, load_bge_counter, tokenizer_counter
 
 logging.basicConfig(level=logging.INFO)
@@ -93,6 +95,8 @@ class AppRagPipeline(RagPipeline):
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    if sys.platform == "win32" and not isinstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop):
+        logging.getLogger("main").warning("Start uvicorn with --loop loop:new_event_loop, otherwise a dropped connection can close the port (see loop.py)")
     # Load the model and encode the corpus once at startup; on error, stop outright instead of silently running a different config.
     rag = AppRagPipeline(load_config(CONFIG_PATH))
     state["rag"] = rag
@@ -174,6 +178,8 @@ async def qa(req: AskRequest) -> Dict:
             out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, req.question, req.mode, provider, cache, explain_language=req.explain_language)
         else:
             out = await asyncio.to_thread(answer_or_explain, rag, prep, req, provider, cache)
+            if out["refusal"] and lacks_accents(req.question) and not smalltalk.canned_reply(req.question):
+                out, req = await _search_in_vietnamese(rag, req, provider, cache, out)
     if out["sources"] and state.get("focus"):  # torch + PyMuPDF: main thread
         try:
             add_focus(out, req.question, state["focus"], lambda doc: _page_texts(req.owner, req.course, doc))
@@ -187,6 +193,23 @@ async def qa(req: AskRequest) -> Dict:
         out["standaloneQuestion"] = req.question
     out["taskId"] = req.task_id
     return out
+
+
+async def _search_in_vietnamese(rag, req: AskRequest, provider, cache, refused: Dict) -> tuple[Dict, AskRequest]:
+    """One more search with the question in accented Vietnamese (study/requery.py); a second refusal keeps the first one."""
+    question, usage = await asyncio.to_thread(vietnamese_question, provider, req.question, req.course_name)
+    if question != req.question:
+        again = req.model_copy(update={"question": question})
+        prep = qa_llm.prepare(rag, question, req.owner, req.course)  # torch: main thread
+        out = await asyncio.to_thread(answer_or_explain, rag, prep, again, provider, cache)
+        spent = refused.get("llm") or {}  # the first attempt may have called the model too
+        for key in ("tokensIn", "tokensOut", "costUsd"):
+            if spent.get(key) and isinstance(out.get("llm"), dict):
+                out["llm"][key] = (out["llm"].get(key) or 0) + spent[key]
+        merge_usage(out.get("llm"), usage)
+        return out, (req if out["refusal"] else again)
+    merge_usage(refused.get("llm"), usage)
+    return refused, req
 
 
 def _chat_instead_of_refusal(out: Dict, original: str, req: AskRequest, llm) -> Dict:
@@ -528,6 +551,29 @@ PLACE_MAX = 40  # texts per request: each one is a retrieval (hybrid + cross-enc
 PLACE_MIN = 0.03  # re-rank probability below which a passage is not "where the text is taught" (dev set: in the documents >= 0.062, outside <= 0.0012)
 
 
+# Placing questions runs in the background and every torch call holds the only thread, so it steps aside between texts.
+_BACKGROUND = {"/study/place", "/study/topic", "/health"}
+_waiting = 0  # requests a student is waiting for
+
+
+@app.middleware("http")
+async def count_waiting(request, call_next):
+    global _waiting
+    if request.url.path in _BACKGROUND:
+        return await call_next(request)
+    _waiting += 1
+    try:
+        return await call_next(request)
+    finally:
+        _waiting -= 1
+
+
+async def _let_others_first() -> None:
+    await asyncio.sleep(0.3)  # long enough for a new request, with its file, to be read and counted
+    while _waiting:
+        await asyncio.sleep(0.2)
+
+
 class PlaceItem(BaseModel):
     text: str = Field(..., min_length=1, max_length=500)
     doc: Optional[str] = Field(None, max_length=255)  # only passages of this document
@@ -547,6 +593,7 @@ async def study_place(req: PlaceRequest) -> Dict:
     rag = state["rag"]
     places: List[List[Dict]] = []
     for it in req.items:  # torch: main thread (see /qa)
+        await _let_others_first()
         hits: List[Dict] = []
         for i, score in rag.retrieve(it.text, req.owner, req.course).ranked:
             c = rag.chunks[i]
@@ -581,6 +628,7 @@ async def study_topic(req: TopicRequest) -> Dict:
         return {"picks": [-1] * len(req.items)}
     picks: List[int] = []
     for it in req.items:  # torch: main thread (see /qa)
+        await _let_others_first()
         vecs = enc.encode([it.text, *it.topics])
         picks.append(int(np.argmax(vecs[1:] @ vecs[0])))
     return {"picks": picks}

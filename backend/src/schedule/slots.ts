@@ -76,8 +76,32 @@ const MAX_PER_DAY = 3;
  * Moves every task into the student's free time: a task keeps its time when that is free, else takes the closest free
  * time of the same day, else of the nearest usable day. A task that fits nowhere is left as it is, so the plan rules
  * still report it. `notBefore` hides the part of today that is already over.
+ * The tasks keep their order ("the first 5 exercises" before "the next 5"), by their own day and hour: a task that has to
+ * move pushes the later ones along. Only when that leaves less placed is each task placed on its own.
  */
 export function placeTasks<T extends Placeable>(days: PlanDayInput[], usable: Set<string>, tasks: T[], notBefore?: { date: string; minute: number }): T[] {
+  const wanted = (t: T) => `${t.date} ${t.time ?? '99:99'}`; // no time: after the timed tasks of that day
+  const sorted = [...tasks].sort((a, b) => wanted(a).localeCompare(wanted(b)));
+  const inOrder = placeAll(days, usable, sorted, true, notBefore);
+  const alone = placeAll(days, usable, sorted, false, notBefore);
+  const placed = (list: (T | null)[]) => list.filter(Boolean).length;
+  const out = placed(inOrder) >= placed(alone) ? inOrder : restoreOrder(alone);
+  return out.map((t, i) => t ?? sorted[i]).sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''));
+}
+
+/** Tasks of the same length swap their places until they follow the wanted order again; the hours in use do not change. */
+function restoreOrder<T extends Placeable>(list: (T | null)[]): (T | null)[] {
+  const out = [...list];
+  for (const minutes of new Set(list.flatMap((t) => (t ? [t.minutes] : [])))) {
+    const at = list.flatMap((t, i) => (t?.minutes === minutes ? [i] : []));
+    const places = at.map((i) => ({ date: list[i]!.date, time: list[i]!.time })).sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    at.forEach((i, k) => (out[i] = { ...list[i]!, ...places[k] }));
+  }
+  return out;
+}
+
+/** One pass over `tasks`; null = fits nowhere. `ordered`: a task only goes after the ones before it. */
+function placeAll<T extends Placeable>(days: PlanDayInput[], usable: Set<string>, tasks: T[], ordered: boolean, notBefore?: { date: string; minute: number }): (T | null)[] {
   const open = new Map<string, Range[]>();
   const count = new Map<string, number>();
   for (const d of days) {
@@ -86,24 +110,27 @@ export function placeTasks<T extends Placeable>(days: PlanDayInput[], usable: Se
   }
   const dates = [...open.keys()].sort();
   const want = (t: T) => (t.time && /^([01]\d|2[0-3]):[0-5]\d$/.test(t.time) ? toMin(t.time) : null);
+  let last = { date: '', end: 0 }; // where the previous task ends (ordered only)
   const place = (t: T, date: string): T | null => {
-    const free = open.get(date);
+    let free = open.get(date);
+    if (ordered && free) free = date < last.date ? [] : date === last.date ? subtract(free, [[0, last.end]]) : free;
     if (!free || !(t.minutes > 0) || (count.get(date) ?? 0) >= MAX_PER_DAY) return null;
     const at = findStart(free, t.minutes, want(t));
     if (at === null) return null;
     open.set(date, subtract(free, [[at, at + t.minutes]]));
+    last = { date, end: at + t.minutes };
     count.set(date, (count.get(date) ?? 0) + 1);
     return { ...t, date, time: toTime(at) };
   };
   const out: (T | null)[] = tasks.map(() => null);
   const gap = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b));
-  // Tasks that can stay on their own day go first, so a moved task never pushes them out.
-  tasks.forEach((t, i) => (out[i] = place(t, t.date)));
+  // Without an order to keep, tasks that can stay on their own day go first, so a moved task never pushes them out.
+  if (!ordered) tasks.forEach((t, i) => (out[i] = place(t, t.date)));
   tasks.forEach((t, i) => {
-    if (out[i]) return;
+    if (out[i] || (out[i] = place(t, t.date))) return;
     for (const date of [...dates].sort((a, b) => gap(a, t.date) - gap(b, t.date) || a.localeCompare(b))) if ((out[i] = place(t, date))) return;
   });
-  return out.map((t, i) => t ?? tasks[i]).sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''));
+  return out;
 }
 
 export type FreeSlot = { weekday: number; start: string; end: string };

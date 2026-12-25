@@ -13,6 +13,7 @@ const BCRYPT_COST = 12;
 const DUMMY_HASH = '$2b$12$jXKtLlrw7RF//jSC1KcTY.eNoANM/d7zOBGqZcZXNcTefHYscgs1K';
 
 export type Role = 'student' | 'mentor';
+export type Session = { userId: string; sid: string; iat: number };
 export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null };
 type UserRow = { id: string; email: string; password_hash: string; display_name: string; class_name: string | null; role: Role; avatar: string | null };
 
@@ -41,13 +42,19 @@ export class AuthService {
     return createHmac('sha256', this.secret).update(payload).digest('base64url');
   }
 
-  issueToken(userId: string, now = Date.now()): string {
-    const payload = Buffer.from(JSON.stringify({ u: userId, exp: now + SESSION_MS }), 'utf8').toString('base64url');
+  /** `session` is passed when an existing session is extended; a new login gets its own id. */
+  issueToken(userId: string, now = Date.now(), session: { sid: string; iat: number } = { sid: randomUUID(), iat: now }): string {
+    const payload = Buffer.from(JSON.stringify({ u: userId, exp: now + SESSION_MS, sid: session.sid, iat: session.iat }), 'utf8').toString('base64url');
     return `${payload}.${this.sign(payload)}`;
   }
 
   /** Returns owner_id if the token has a valid signature and has not expired, otherwise null. */
   verifyToken(token: string | undefined, now = Date.now()): string | null {
+    return this.readToken(token, now)?.userId ?? null;
+  }
+
+  /** Signature and expiry only; whether the session was revoked is `isRevoked`. */
+  readToken(token: string | undefined, now = Date.now()): Session | null {
     if (!token) return null;
     const [payload, sig, extra] = token.split('.');
     if (!payload || !sig || extra !== undefined) return null;
@@ -55,12 +62,31 @@ export class AuthService {
     const given = Buffer.from(sig);
     if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
     try {
-      const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { u?: unknown; exp?: unknown };
+      const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { u?: unknown; exp?: unknown; sid?: unknown; iat?: unknown };
       if (typeof data.u !== 'string' || typeof data.exp !== 'number' || data.exp <= now) return null;
-      return data.u;
+      if (typeof data.sid !== 'string' || typeof data.iat !== 'number') return null;
+      return { userId: data.u, sid: data.sid, iat: data.iat };
     } catch {
       return null;
     }
+  }
+
+  /** True after logout, after a password reset (every earlier session) and for a deleted account. */
+  async isRevoked(session: Session): Promise<boolean> {
+    if (!this.db.available) return false; // without the database there is no account data to protect either
+    const [row] = await this.db.query<{ valid_from: Date | null; revoked: boolean }>(
+      `SELECT sessions_valid_from AS valid_from, EXISTS (SELECT 1 FROM revoked_session WHERE sid = $2) AS revoked FROM app_user WHERE id = $1`,
+      [session.userId, session.sid],
+    );
+    return !row || row.revoked || (row.valid_from !== null && session.iat < row.valid_from.getTime());
+  }
+
+  async revoke(token: string | undefined): Promise<void> {
+    const session = this.readToken(token);
+    if (!session || !this.db.available) return;
+    // Older rows can go: every copy of a session revoked that long ago has expired by itself.
+    await this.db.query('DELETE FROM revoked_session WHERE revoked_at < $1', [new Date(Date.now() - SESSION_MS)]);
+    await this.db.query('INSERT INTO revoked_session (sid, revoked_at) VALUES ($1, $2) ON CONFLICT (sid) DO NOTHING', [session.sid, new Date()]);
   }
 
   /* ---------- Accounts ---------- */
@@ -80,7 +106,8 @@ export class AuthService {
   }
 
   async setPassword(userId: string, password: string): Promise<void> {
-    await this.db.query('UPDATE app_user SET password_hash = $2 WHERE id = $1', [userId, await hash(password, BCRYPT_COST)]);
+    // The app's clock, the same one that stamps sessions (the database container may drift).
+    await this.db.query('UPDATE app_user SET password_hash = $2, sessions_valid_from = $3 WHERE id = $1', [userId, await hash(password, BCRYPT_COST), new Date()]);
   }
 
   async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown }): Promise<AuthUser> {

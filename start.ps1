@@ -13,7 +13,7 @@ $venvPython = Join-Path $py '.venv\Scripts\python.exe'
 $pyCmd = if (Test-Path $venvPython) { "& '$venvPython'" } else { 'python' }
 Start-Process powershell -WorkingDirectory $py -ArgumentList @(
   '-NoExit', '-Command',
-  "`$host.UI.RawUI.WindowTitle = 'ai-service :5000'; $pyCmd -m uvicorn main:app --port 5000"
+  "`$host.UI.RawUI.WindowTitle = 'ai-service :5000'; $pyCmd -m uvicorn main:app --port 5000 --loop loop:new_event_loop"
 )
 
 # 2) NestJS backend — port 4000

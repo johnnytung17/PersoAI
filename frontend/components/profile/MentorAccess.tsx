@@ -90,7 +90,7 @@ export function MentorAccess() {
 
   return (
     <div className="mb-6 grid gap-4 lg:grid-cols-2">
-      <section id="mentor" aria-labelledby="mentor-heading" className="card scroll-mt-24 p-5">
+      <section id="mentor" aria-labelledby="mentor-heading" className="card min-w-0 scroll-mt-24 p-5">
         <h2 id="mentor-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
           <UserCheck className="h-5 w-5 text-indigo-600" aria-hidden />
           Mentor theo dõi tiến độ
@@ -162,7 +162,7 @@ export function MentorAccess() {
         )}
       </section>
 
-      <section id="nhac-nho" aria-labelledby="remind-heading" className="card scroll-mt-24 p-5">
+      <section id="nhac-nho" aria-labelledby="remind-heading" className="card min-w-0 scroll-mt-24 p-5">
         <h2 id="remind-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
           <BellRing className="h-5 w-5 text-indigo-600" aria-hidden />
           Nhắc nhở

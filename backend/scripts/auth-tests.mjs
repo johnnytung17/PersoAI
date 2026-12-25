@@ -130,6 +130,17 @@ async function main() {
   check('Đăng xuất → 200, cookie bị xoá', lo.status === 200 && out1.cookie === '', `cookie sau đăng xuất: "${out1.cookie}"`);
   check('Sau đăng xuất /today → 401', (await out1.call('GET', '/today')).status === 401);
 
+  // A copy of the cookie taken before logging out must stop working too; another session of the same account stays.
+  const out2 = client();
+  await out2.call('POST', '/auth/login', { email: 'tung@persoai.demo', password: DEMO_PASSWORD });
+  const copy = out2.cookie;
+  const out3 = client();
+  await out3.call('POST', '/auth/login', { email: 'tung@persoai.demo', password: DEMO_PASSWORD });
+  await out2.call('POST', '/auth/logout');
+  out2.cookie = copy;
+  check('Cookie chép trước khi đăng xuất → 401', (await out2.call('GET', '/auth/me')).status === 401);
+  check('Phiên khác của cùng tài khoản vẫn dùng được', (await out3.call('GET', '/auth/me')).status === 200);
+
   /* ---- AUTH-03: 10 cross-access scenarios (Lan and a new user try to read/write Tùng's data) ---- */
   section('AUTH-03 · truy cập chéo (người dùng B thao tác lên id của Tùng)');
   const plan = (await tung.call('GET', '/plan/current')).json;

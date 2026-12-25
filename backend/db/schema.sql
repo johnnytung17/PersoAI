@@ -687,3 +687,10 @@ CREATE TABLE IF NOT EXISTS task_topic (
   topic_id INT NOT NULL REFERENCES topic(id) ON DELETE CASCADE,
   PRIMARY KEY (task_id, topic_id)
 );
+
+-- Sessions are signed cookies; these two make them revocable: a row per logged-out session, and a cut-off set by a password reset.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS sessions_valid_from TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS revoked_session (
+  sid        TEXT PRIMARY KEY,
+  revoked_at TIMESTAMPTZ NOT NULL
+);

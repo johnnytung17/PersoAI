@@ -19,7 +19,7 @@ const env = {
 };
 
 const services = {
-  ai: { cwd: 'ai-service', cmd: python, args: ['-m', 'uvicorn', 'main:app', '--port', '5000'], color: 35 },
+  ai: { cwd: 'ai-service', cmd: python, args: ['-m', 'uvicorn', 'main:app', '--port', '5000', '--loop', 'loop:new_event_loop'], color: 35 },
   be: { cwd: 'backend', cmd: 'npm', args: ['run', 'start:dev'], color: 33 },
   fe: { cwd: 'frontend', cmd: 'npm', args: ['run', 'dev'], color: 36 },
 };

@@ -574,7 +574,7 @@ function CoursesBody({
                     Hạn chót lấy từ khảo sát: {suggestion.deadline.split("-").reverse().join("/")}. Bạn vẫn sửa được trước khi lưu.
                   </p>
                 ) : (
-                  <p className="mt-1.5 text-xs text-ink-500">Khảo sát chưa ghi ngày cụ thể nên bạn chọn hạn chót khi lưu. Nội dung vẫn sửa được.</p>
+                  <p className="mt-1.5 text-xs text-ink-500">Bạn chọn hạn chót khi lưu: khảo sát chưa ghi ngày, hoặc ngày đó đã qua hay cách hơn 20 tuần. Nội dung vẫn sửa được.</p>
                 )}
                 <button type="button" className="btn-primary mt-2.5 px-3 py-1.5 text-xs" onClick={useSurveyGoal}>
                   Dùng mục tiêu này

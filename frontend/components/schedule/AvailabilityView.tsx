@@ -13,6 +13,7 @@ type Availability = {
   freeMinutes: number;
   restDays: number[];
   budget: number;
+  budgetFromProfile?: boolean;
 };
 
 const DAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -181,7 +182,9 @@ export function AvailabilityView() {
         <div>
           <p className="text-sm text-ink-500">Giờ rảnh đã chọn</p>
           <p className="text-2xl font-semibold text-ink-900">{cells.size ? hours(total) : "Chưa chọn"}</p>
-          <p className="mt-1 text-sm text-ink-500">Quỹ học trong hồ sơ: {hours(data.budget)} mỗi tuần.</p>
+          <p className="mt-1 text-sm text-ink-500">
+            {data.budgetFromProfile === false ? `Quỹ học mặc định: ${hours(data.budget)} mỗi tuần (hồ sơ chưa ghi quỹ giờ).` : `Quỹ học trong hồ sơ: ${hours(data.budget)} mỗi tuần.`}
+          </p>
           {cells.size > 0 && total < data.budget && (
             <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Giờ rảnh ít hơn quỹ học, nên kế hoạch có thể không xếp đủ. Hãy chọn thêm giờ hoặc giảm quỹ trong hồ sơ.</p>
           )}
