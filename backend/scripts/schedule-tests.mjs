@@ -37,8 +37,25 @@ test('placeTasks: giữ giờ đang rảnh, dời giờ trùng, chuyển ngày k
   const out = placeTasks(days, usable, [T(iso(0), '19:30', 60, 'giữ'), T(iso(2), '08:00', 60, 'dời giờ'), T(iso(1), '19:00', 60, 'đổi ngày')]);
   const by = (t) => out.find((x) => x.title === t);
   assert.deepEqual([by('giữ').date, by('giữ').time], [iso(0), '19:30']);
-  assert.deepEqual([by('dời giờ').date, by('dời giờ').time], [iso(2), '19:00']);
-  assert.deepEqual([by('đổi ngày').date, by('đổi ngày').time], [iso(2), '20:00']);
+  // Day 1 comes before day 2, so the task moved from day 1 stays first.
+  assert.deepEqual([by('đổi ngày').date, by('đổi ngày').time], [iso(2), '19:00']);
+  assert.deepEqual([by('dời giờ').date, by('dời giờ').time], [iso(2), '20:00']);
+});
+
+test('placeTasks: giờ của nhiệm vụ đầu đã qua thì các nhiệm vụ sau vẫn đứng sau nó', () => {
+  const free = [{ start: '19:00', end: '21:00' }];
+  const days = [0, 1, 2].map((i) => day(i, { free }));
+  const tasks = [T(iso(0), '19:00', 60, '1'), T(iso(1), '19:00', 60, '2'), T(iso(2), '19:00', 60, '3')];
+  const out = placeTasks(days, new Set([0, 1, 2].map(iso)), tasks, { date: iso(0), minute: toMin('22:00') });
+  assert.deepEqual(out.map((t) => `${t.title} ${t.date} ${t.time}`), [`1 ${iso(1)} 19:00`, `2 ${iso(1)} 20:00`, `3 ${iso(2)} 19:00`]);
+});
+
+test('placeTasks: giữ thứ tự mà xếp được ít hơn thì vẫn xếp đủ, nhiệm vụ cùng độ dài về đúng thứ tự', () => {
+  // The last day has one hour, the days before are free: keeping the order day by day would leave a task out.
+  const days = [day(0, { free: [{ start: '19:00', end: '21:00' }] }), day(1, { free: [{ start: '19:00', end: '20:00' }] })];
+  const tasks = [T(iso(1), '18:00', 60, '1'), T(iso(1), '19:00', 60, '2'), T(iso(1), '20:00', 60, '3')];
+  const out = placeTasks(days, new Set([iso(0), iso(1)]), tasks);
+  assert.deepEqual(out.map((t) => `${t.title} ${t.date} ${t.time}`), [`1 ${iso(0)} 19:00`, `2 ${iso(0)} 20:00`, `3 ${iso(1)} 19:00`]);
 });
 
 test('placeTasks: không trùng nhau, không quá 3 nhiệm vụ một ngày, không xếp vào giờ đã qua', () => {

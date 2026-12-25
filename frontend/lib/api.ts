@@ -154,6 +154,7 @@ export async function apiOrError<T>(path: string, init?: { method?: string; body
 
 export type Role = "student" | "mentor";
 export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null };
+/** offline: the server did not answer or failed (5xx), so nothing is known about the session. */
 type AuthResult = { user: AuthUser | null; error: string | null; offline?: boolean };
 
 async function authCall(path: string, method: "GET" | "POST" | "PUT", body?: unknown): Promise<AuthResult> {
@@ -166,7 +167,7 @@ async function authCall(path: string, method: "GET" | "POST" | "PUT", body?: unk
       cache: "no-store",
     });
     const json = await res.json().catch(() => null);
-    if (!res.ok) return { user: null, error: (json && typeof json.message === "string" && json.message) || `Lỗi ${res.status}` };
+    if (!res.ok) return { user: null, offline: res.status >= 500, error: (json && typeof json.message === "string" && json.message) || `Lỗi ${res.status}` };
     return { user: (json?.user as AuthUser) ?? null, error: null };
   } catch {
     return { user: null, error: "Không kết nối được máy chủ. Hãy kiểm tra backend (cổng 4000) đang chạy.", offline: true };

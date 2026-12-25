@@ -271,7 +271,7 @@ const AUTH_ROUTES = ["/dang-nhap", "/dang-ky", "/quen-mat-khau"];
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const router = useRouter();
-  const { session, role, setupFailed, reloadSetup } = useDemo();
+  const { session, role, setupFailed, reloadSetup, checkSession } = useDemo();
   const isAuthRoute = AUTH_ROUTES.some((r) => pathname.startsWith(r));
   const mentorAway = role === "mentor" && !MENTOR_ROUTES.some((r) => pathname.startsWith(r));
 
@@ -282,6 +282,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [isAuthRoute, session, mentorAway, router]);
 
   if (isAuthRoute) return <>{children}</>;
+  if (session === "offline")
+    return (
+      <main className="mx-auto max-w-page px-4 py-16 sm:px-6 lg:px-8">
+        <OfflineState onRetry={checkSession} />
+      </main>
+    );
   if (session !== "in" || mentorAway) {
     return (
       <div className="grid min-h-screen place-items-center bg-white" role="status" aria-live="polite">

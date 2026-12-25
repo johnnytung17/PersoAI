@@ -29,8 +29,8 @@ export type Profile = { name: string; className: string; initials: string; email
 const EMPTY: Setup = { survey: false, course: false, roadmap: false, plan: false };
 const setupKey = (id: string) => `persoai.setup.${id}`;
 
-/** loading: asking /auth/me · in: valid session · out: not logged in or expired (AUTH-02). */
-export type SessionState = "loading" | "in" | "out";
+/** loading: asking /auth/me · in: valid session · out: not logged in or expired (AUTH-02) · offline: the server did not answer, so unknown. */
+export type SessionState = "loading" | "in" | "out" | "offline";
 
 const GUEST: Profile = { name: "", className: "", initials: "?", email: "", avatar: null };
 
@@ -45,6 +45,8 @@ type Ctx = {
   /** GET /setup did not answer: the steps are unknown, so no screen may claim they are not done. */
   setupFailed: boolean;
   reloadSetup: () => Promise<void>;
+  /** Asks the server again who is signed in (after `offline`). */
+  checkSession: () => Promise<void>;
   user: Profile;
   /** The user has finished setup but has not studied any session yet. */
   firstWeek: boolean;
@@ -116,17 +118,16 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Restore the session when the page is opened/reloaded: if the cookie is still valid go straight in, otherwise go to /dang-nhap.
-  useEffect(() => {
-    let alive = true;
-    authApi.me().then((r) => {
-      if (!alive) return;
-      if (r.user) signedIn(r.user);
-      else signedOut();
-    });
-    return () => {
-      alive = false;
-    };
+  // No answer from the server says nothing about the cookie, so the user is not sent to login for that.
+  const checkSession = useCallback(async () => {
+    const r = await authApi.me();
+    if (r.user) signedIn(r.user);
+    else if (r.offline) setSession("offline");
+    else signedOut();
   }, [signedIn, signedOut]);
+  useEffect(() => {
+    void checkSession();
+  }, [checkSession]);
 
   // Any API returning 401 (session expired after 8 hours of inactivity, NFR-08) sends the user to login.
   useEffect(() => {
@@ -167,12 +168,13 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     const account: AccountId = authUser?.id === "u-tung" ? "tung" : "lan";
     return {
       session,
-      ready: session !== "loading" && (session === "out" || setupLoaded),
+      ready: session !== "loading" && session !== "offline" && (session === "out" || setupLoaded),
       account,
       role: authUser?.role ?? "student",
       setup,
       setupFailed,
       reloadSetup,
+      checkSession,
       user: authUser ? toProfile(authUser) : GUEST,
       setupDone: nextStep === null,
       firstWeek: account === "lan" && nextStep === null,
@@ -182,7 +184,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       changeAvatar,
       complete,
     };
-  }, [session, authUser, setup, setupLoaded, setupFailed, reloadSetup, signedIn, logout, changeAvatar, complete]);
+  }, [session, authUser, setup, setupLoaded, setupFailed, reloadSetup, checkSession, signedIn, logout, changeAvatar, complete]);
 
   return <DemoCtx.Provider value={value}>{children}</DemoCtx.Provider>;
 }
