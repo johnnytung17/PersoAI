@@ -16,6 +16,9 @@ const root = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
 const fixture = JSON.parse(readFileSync(root('tests/fixtures/sql-exercises.json'), 'utf8'));
 const attacksText = readFileSync(root('tests/fixtures/attacks.sql'), 'utf8');
 
+const rootEnv = () => { try { return readFileSync(root('.env'), 'utf8'); } catch { return ''; } };
+const SANDBOX_PASSWORD = process.env.SANDBOX_DB_PASSWORD || /^SANDBOX_DB_PASSWORD=(.+)$/m.exec(rootEnv())?.[1].trim() || 'sv_sandbox_local';
+
 let pass = 0;
 let fail = 0;
 const out = [];
@@ -186,7 +189,7 @@ async function body(tung, lan, uidA, uidB) {
   check('Dấu ; và chữ DROP nằm trong chuỗi ký tự không bị chặn nhầm', strWithSemi.json?.kind === 'rows', JSON.stringify(strWithSemi.json).slice(0, 120));
 
   section('Quyền của vai trò sv_sandbox (lớp bảo vệ thứ hai, nối thẳng CSDL)');
-  const sb = new pg.Client({ connectionString: `postgresql://sv_sandbox:${process.env.SANDBOX_DB_PASSWORD || 'sv_sandbox_local'}@localhost:5432/persoai_sandbox` });
+  const sb = new pg.Client({ connectionString: `postgresql://sv_sandbox:${SANDBOX_PASSWORD}@localhost:5432/persoai_sandbox` });
   await sb.connect();
   try {
     const denied = async (name, sql) => {

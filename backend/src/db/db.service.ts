@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableEx
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Pool, QueryResultRow, types } from 'pg';
+import { databaseUrl } from './db-url';
 
 // Return DATE/TIME as strings ("2026-11-05", "19:00:00") instead of Date to avoid timezone shifts.
 types.setTypeParser(1082, (v: string) => v);
@@ -11,7 +12,7 @@ types.setTypeParser(1083, (v: string) => v);
 export class DbService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('DbService');
   private readonly pool = new Pool({
-    connectionString: process.env.DATABASE_URL || 'postgresql://persoai:persoai@localhost:5432/persoai',
+    connectionString: databaseUrl(),
     connectionTimeoutMillis: 3000,
   });
   private ready = false;

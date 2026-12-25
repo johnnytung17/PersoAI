@@ -11,10 +11,12 @@ const BLOCKED_WORDS = [
   'create', 'alter', 'drop', 'truncate', 'copy', 'grant', 'revoke', 'reset', 'show', 'call', 'execute', 'prepare', 'deallocate',
   'listen', 'notify', 'unlisten', 'vacuum', 'analyze', 'cluster', 'reindex', 'lock', 'begin', 'commit', 'rollback', 'savepoint',
   'declare', 'discard', 'load', 'import', 'refresh', 'comment', 'checkpoint', 'security', 'explain',
+  'ts_stat', 'ts_rewrite', // run SQL given as a string
   'generate_series', 'repeat', 'lpad', 'rpad', 'dblink', 'current_setting', 'set_config', 'information_schema', 'current_database',
 ];
 const BLOCKED_WORD_RE = new RegExp(`\\b(${BLOCKED_WORDS.join('|')})\\b`);
 const BLOCKED_PREFIX_RE = /\b(pg_\w*|lo_\w+|txid_\w+)/; // pg_sleep, pg_read_file, pg_catalog, pg_user, lo_import…
+const SQL_RUNNER_RE = /\b\w+_to_xml\w*/; // query_to_xml('select …') runs the string
 const SET_ABUSE_RE = /\bset\s+(role|session|local|constraints|transaction)\b/;
 
 function fail(message: string): GuardResult {
@@ -23,7 +25,7 @@ function fail(message: string): GuardResult {
 
 /**
  * Remove comments and string contents, keep the shape. Returns null with a reason when the text uses syntax we do not analyse
- * (block comments, E'…' strings, dollar quoting): those could hide a second statement from a simple scanner.
+ * (block comments, E'…' strings, U& escapes, dollar quoting): those could hide a second statement from a simple scanner.
  */
 function scan(sql: string): { code: string } | { error: string } {
   let out = '';
@@ -38,6 +40,9 @@ function scan(sql: string): { code: string } | { error: string } {
       return { error: 'Chưa hỗ trợ chú thích /* … */ trong sandbox; dùng -- cho chú thích.' };
     } else if (c === '$') {
       return { error: 'Không dùng ký tự $ (chuỗi dollar-quoting) trong sandbox.' };
+    } else if ((c === 'u' || c === 'U') && next === '&' && (sql[i + 2] === '"' || sql[i + 2] === "'")) {
+      // U&"pg\005Fsleep" spells a blocked name with escapes the checks below cannot see.
+      return { error: "Không dùng cú pháp U&'…' hoặc U&\"…\" trong sandbox." };
     } else if (c === "'") {
       const prev = sql[i - 1];
       if ((prev === 'e' || prev === 'E') && !/[\w]/.test(sql[i - 2] ?? ' ')) return { error: "Không dùng chuỗi kiểu E'…' trong sandbox." };
@@ -84,7 +89,7 @@ export function checkSql(raw: unknown): GuardResult {
   if (!['select', 'insert', 'update', 'delete', 'with'].includes(first) && !(first === '' && code.startsWith('('))) {
     return fail(first ? `Lệnh “${first.toUpperCase()}” không được phép; sandbox chỉ nhận SELECT, INSERT, UPDATE, DELETE.` : 'Chỉ chấp nhận SELECT, INSERT, UPDATE hoặc DELETE.');
   }
-  const bad = BLOCKED_WORD_RE.exec(code) ?? BLOCKED_PREFIX_RE.exec(code) ?? SET_ABUSE_RE.exec(code);
+  const bad = BLOCKED_WORD_RE.exec(code) ?? BLOCKED_PREFIX_RE.exec(code) ?? SQL_RUNNER_RE.exec(code) ?? SET_ABUSE_RE.exec(code);
   if (bad) return fail(`“${bad[0].toUpperCase()}” không được phép trong sandbox.`);
 
   const isQuery = first === 'select' || first === 'with' || first === '';

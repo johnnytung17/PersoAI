@@ -73,7 +73,7 @@ async function main() {
   await new Promise((r) => fake.listen(AI_PORT, r));
   const backend = spawn(process.execPath, ['dist/main.js'], {
     cwd: root,
-    env: { ...process.env, PORT: String(PORT), PY_URL: `http://localhost:${AI_PORT}`, DEMO_TODAY: '2026-11-05', DATABASE_URL: process.env.DATABASE_URL || 'postgresql://persoai:persoai@localhost:5432/persoai', PUBLIC_GATE: 'off' },
+    env: { ...process.env, PORT: String(PORT), PY_URL: `http://localhost:${AI_PORT}`, DEMO_TODAY: '2026-11-05', PUBLIC_GATE: 'off' },
     stdio: 'ignore',
   });
   try {
