@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { randomBytes } from 'crypto';
 import { join } from 'path';
 import { Pool, PoolClient } from 'pg';
+import { databaseUrl, sandboxPassword } from '../db/db-url';
 
 export const SANDBOX_DB = 'persoai_sandbox';
 export const SANDBOX_ROLE = 'sv_sandbox';
@@ -62,8 +63,8 @@ export class SandboxService {
   }
 
   private async setup(): Promise<void> {
-    const base = process.env.DATABASE_URL || 'postgresql://persoai:persoai@localhost:5432/persoai';
-    const password = process.env.SANDBOX_DB_PASSWORD || 'sv_sandbox_local';
+    const base = databaseUrl();
+    const password = sandboxPassword();
     if (!/^[A-Za-z0-9_.-]{6,64}$/.test(password)) throw new Error('SANDBOX_DB_PASSWORD chỉ gồm chữ, số, _ . - (6–64 ký tự).');
 
     const admin = new Pool({ connectionString: base, connectionTimeoutMillis: 3000 });
@@ -76,6 +77,9 @@ export class SandboxService {
       await admin.query(`ALTER ROLE ${SANDBOX_ROLE} SET statement_timeout = '${STATEMENT_TIMEOUT_MS}ms'`);
       await admin.query(`ALTER ROLE ${SANDBOX_ROLE} SET lock_timeout = '500ms'`);
       await admin.query(`ALTER ROLE ${SANDBOX_ROLE} SET idle_in_transaction_session_timeout = '10s'`);
+      // The student role must not be able to connect to the application database at all.
+      const { rows: main } = await admin.query<{ name: string }>('SELECT quote_ident(current_database()) AS name');
+      await admin.query(`REVOKE CONNECT ON DATABASE ${main[0].name} FROM PUBLIC`);
     } finally {
       await admin.end();
     }
@@ -83,6 +87,17 @@ export class SandboxService {
     const owner = new Pool({ connectionString: dbUrl(base, { database: SANDBOX_DB }), connectionTimeoutMillis: 3000 });
     try {
       await owner.query(readFileSync(join(__dirname, '..', '..', 'db', 'sandbox', 'schema.sql'), 'utf8'));
+      // Functions that run SQL given as a string (or change settings) would get around the text checks in sql-guard.
+      await owner.query(`
+        DO $$
+        DECLARE f regprocedure;
+        BEGIN
+          FOR f IN SELECT oid FROM pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace
+            AND (proname ~ '^(query|table|cursor|schema|database)_to_xml' OR proname IN ('ts_stat', 'ts_rewrite', 'set_config'))
+          LOOP
+            EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
+          END LOOP;
+        END $$`);
     } finally {
       await owner.end();
     }
@@ -99,8 +114,8 @@ export class SandboxService {
   /** Connection string of the student role (used by tests that check what the role can and cannot do). */
   async studentUrl(): Promise<string> {
     await this.ensure();
-    const base = process.env.DATABASE_URL || 'postgresql://persoai:persoai@localhost:5432/persoai';
-    return dbUrl(base, { database: SANDBOX_DB, user: SANDBOX_ROLE, password: process.env.SANDBOX_DB_PASSWORD || 'sv_sandbox_local' });
+    const base = databaseUrl();
+    return dbUrl(base, { database: SANDBOX_DB, user: SANDBOX_ROLE, password: sandboxPassword() });
   }
 
   /**

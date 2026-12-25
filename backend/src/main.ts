@@ -18,7 +18,7 @@ async function bootstrap(): Promise<void> {
   });
   app.setGlobalPrefix('api');
   const port = Number(process.env.PORT) || 4000;
-  await app.listen(port);
+  await app.listen(port, '127.0.0.1'); // this machine only; phones come in through the tunnel (scripts/tunnel.ps1)
   // eslint-disable-next-line no-console
   console.log(`[ban-2 backend] http://localhost:${port}/api/health  (PY_URL=${process.env.PY_URL || 'http://localhost:5000'})`);
   // eslint-disable-next-line no-console

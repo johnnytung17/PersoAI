@@ -20,7 +20,7 @@ Start-Process powershell -WorkingDirectory $py -ArgumentList @(
 $be = Join-Path $root 'backend'
 Start-Process powershell -WorkingDirectory $be -ArgumentList @(
   '-NoExit', '-Command',
-  "`$host.UI.RawUI.WindowTitle = 'backend :4000'; `$env:PORT='4000'; `$env:PY_URL='http://localhost:5000'; `$env:DATABASE_URL='postgresql://persoai:persoai@localhost:5432/persoai'; npm run start:dev"
+  "`$host.UI.RawUI.WindowTitle = 'backend :4000'; `$env:PORT='4000'; `$env:PY_URL='http://localhost:5000'; npm run start:dev"
 )
 
 # 3) Next.js frontend — port 3000
@@ -34,4 +34,4 @@ Write-Host 'Đã mở 3 cửa sổ:'
 Write-Host '  Frontend : http://localhost:3000'
 Write-Host '  Backend  : http://localhost:4000/api/health'
 Write-Host '  AI (Py)  : http://localhost:5000/health'
-Write-Host '  Postgres : localhost:5432 (persoai/persoai)'
+Write-Host '  Postgres : localhost:5432 (user persoai, mật khẩu trong .env)'

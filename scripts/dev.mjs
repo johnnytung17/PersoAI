@@ -15,7 +15,6 @@ const env = {
   ...process.env,
   PORT: '4000',
   PY_URL: 'http://localhost:5000',
-  DATABASE_URL: 'postgresql://persoai:persoai@localhost:5432/persoai',
   NEXT_PUBLIC_API_URL: 'http://localhost:4000',
 };
 

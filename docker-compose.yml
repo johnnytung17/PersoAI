@@ -5,10 +5,10 @@ services:
     container_name: persoai-postgres
     environment:
       POSTGRES_USER: persoai
-      POSTGRES_PASSWORD: persoai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-persoai}
       POSTGRES_DB: persoai
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432" # this machine only
     volumes:
       - persoai-pgdata:/var/lib/postgresql/data
 volumes:
