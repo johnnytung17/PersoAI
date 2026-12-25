@@ -292,7 +292,11 @@ export class DataService {
     const days = await this.planDays(userId, plan);
     const [goal] = await this.db.query<{ deadline: string }>('SELECT deadline FROM goal WHERE id = $1', [plan.goal_id]);
     const report = this.validator.check(days as PlanDayInput[], plan.budget_minutes, goal?.deadline, await this.validationContext(userId, plan));
-    if (!report.canConfirm) throw new BadRequestException('Kế hoạch còn vi phạm quy tắc chặn, chưa thể xác nhận.');
+    if (!report.canConfirm) {
+      // Name the failing rules: some (documents, other courses' minutes) are only known here, so the screen cannot show them.
+      const why = report.checks.filter((c) => c.blocking && !c.ok).map((c) => (c.detail ? `${c.label} (${c.detail})` : c.label));
+      throw new BadRequestException(`Kế hoạch còn vi phạm quy tắc chặn, chưa thể xác nhận: ${why.join('; ')}.`);
+    }
     await this.db.tx(async (q) => {
       await q(`UPDATE plan SET status = 'superseded' WHERE goal_id = $1 AND week_start = $2 AND status = 'active'`, [plan.goal_id, plan.week_start]);
       await q(`UPDATE plan SET status = 'active' WHERE id = $1`, [plan.id]);

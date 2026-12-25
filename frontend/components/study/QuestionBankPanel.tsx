@@ -1,7 +1,7 @@
 "use client";
 
 import { Camera, ChevronDown, CircleHelp, Download, FileText, FolderOpen, List, MapPin, Trash2, Upload, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { apiOrError } from "@/lib/api";
 import { ChapterPicker, chapterBody, type ChapterChoice } from "@/components/study/ChapterPicker";
 import { BankList } from "@/components/study/BankList";
