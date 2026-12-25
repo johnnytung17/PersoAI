@@ -12,7 +12,7 @@ import { OfflineState } from "@/components/ui/OfflineState";
 import { course, quizItems, sessionSteps, todayLabel, type QuizItem, type SessionStepKey } from "@/lib/mock";
 import { CoachPanel } from "./CoachPanel";
 import { PracticePanel } from "./PracticePanel";
-import { QuizRunner, QuizSummary, type QuizResult } from "./QuizRunner";
+import { goalState, QuizRunner, QuizSummary, type QuizGoal, type QuizResult } from "./QuizRunner";
 import { StudyCorner, TaskStudyCorner } from "./StudyCorner";
 import { LogStep, OtherTasks, TaskBanner, TodayCourses, useToday } from "./TaskCard";
 
@@ -44,7 +44,7 @@ export function TodayView() {
   // Wrong quiz answers from an earlier day (real data only): the student must redo them before any new content, so a Redo step
   // comes first and the other steps stay locked until it is done. Otherwise the 4 steps of the Figma design: study, practice, log, quiz.
   const [retestLive, setRetestLive] = useState<QuizItem[] | null>(null); // null = not loaded yet
-  const [quizLive, setQuizLive] = useState<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null } | null>(null);
+  const [quizLive, setQuizLive] = useState<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; goal?: QuizGoal | null; focus?: { topics: string[]; today: number; earlier: number; other: number } | null } | null>(null);
   const [making, setMaking] = useState(false);
   const openTask = useRef(task.id); // a quiz written for a task that is no longer open is not shown
   openTask.current = task.id;
@@ -83,7 +83,7 @@ export function TodayView() {
       // Wrong answers stay queued after a redo, so only jump back to Redo when it was not already done in this session.
       if (r?.items.length && readSaved(storeKey)?.state?.retest !== "done") setCurrent("retest");
     });
-    api<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null; finished?: QuizResult[] | null }>(`/quiz/session?task=${task.id}`).then((s) => {
+    api<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null; goal?: QuizGoal | null; finished?: QuizResult[] | null }>(`/quiz/session?task=${task.id}`).then((s) => {
       if (!alive) return;
       setQuizLive(s ?? { items: [], canGenerate: false });
       // Already finished (on another device, or the browser data was cleared): show the saved result, not a new quiz.
@@ -187,7 +187,7 @@ export function TodayView() {
     if (!res.data) return toast.show(res.error ?? "Chưa tạo được câu hỏi.");
     // The new questions join the ones already in the bank, so ask the server for the whole set.
     const all = await apiOrError<{ items: QuizItem[]; canGenerate: boolean; want?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null }>(`/quiz/session?task=${id}`);
-    if (openTask.current === id) setQuizLive({ items: all.data?.items ?? res.data.items, canGenerate: false, want: all.data?.want, focus: all.data?.focus });
+    if (openTask.current === id) setQuizLive({ items: all.data?.items ?? res.data.items, canGenerate: false, want: all.data?.want, focus: all.data?.focus, goal: quizLive?.goal });
   }
 
   const stepMeta = steps[stepIndex];
@@ -275,6 +275,8 @@ export function TodayView() {
                   quizPending={quizPending}
                   review={reviewTask === task.id}
                   onReview={(open) => setReviewTask(open ? task.id : null)}
+                  goal={quizLive?.goal}
+                  goalMet={quizLive?.goal && quizResults && goalState(quizResults, quizLive.goal) !== "short" ? goalState(quizResults, quizLive.goal) === "met" : null}
                   score={quizResults ? `${quizResults.filter((r) => r.correct).length}/${quizResults.length}` : null}
                   onPick={(key) => goTo(key as SessionStepKey)}
                   onStart={(key) => {
@@ -410,7 +412,14 @@ export function TodayView() {
           {current === "quiz" &&
             (quizResults ? (
               <div className="max-w-2xl space-y-4">
-                <QuizSummary results={quizResults} />
+                <QuizSummary
+                  results={quizResults}
+                  goal={quizLive?.goal}
+                  onReread={() => {
+                    setReviewTask(task.id); // a finished card hides the lesson until asked
+                    goTo("study");
+                  }}
+                />
                 {logged ? (
                   <p className="text-sm text-ink-500">Buổi học đã xong. Kết quả được tính vào báo cáo tuần.</p>
                 ) : (

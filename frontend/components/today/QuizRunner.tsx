@@ -341,7 +341,27 @@ function Citation({ source, onOpen }: { source: SourceRef; onOpen: (s: SourceRef
 }
 
 /** Score, one number per question (press to read it again) and "correct X/Y" by topic; reported questions are not counted (SES-04, SES-09). */
-export function QuizSummary({ results, wrongNote = "được đưa vào hàng đợi làm lại, hỏi lại trước buổi học kế tiếp của môn này." }: { results: QuizResult[]; wrongNote?: string }) {
+/** A score the task asks for ("16/20 câu"); the server reads it from the task's done criterion. */
+export type QuizGoal = { need: number; total: number };
+
+/** Whether the answers reach the task's score. "short": fewer questions were answered than it asks about, so no verdict. */
+export function goalState(results: QuizResult[], goal: QuizGoal): "met" | "missed" | "short" {
+  if (results.filter((r) => !r.flagged && r.correct).length >= goal.need) return "met";
+  return results.length < goal.total ? "short" : "missed";
+}
+
+export function QuizSummary({
+  results,
+  wrongNote = "được đưa vào hàng đợi làm lại, hỏi lại trước buổi học kế tiếp của môn này.",
+  goal,
+  onReread,
+}: {
+  results: QuizResult[];
+  wrongNote?: string;
+  goal?: QuizGoal | null;
+  /** Back to the lesson, offered when the goal was missed. */
+  onReread?: () => void;
+}) {
   const [shown, setShown] = useState<number | null>(null);
   const [source, setSource] = useState<SourceRef | null>(null);
   const counted = results.filter((r) => !r.flagged);
@@ -349,6 +369,9 @@ export function QuizSummary({ results, wrongNote = "được đưa vào hàng đ
   const wrong = counted.filter((r) => !r.correct).length;
   const picked = shown === null ? null : results[shown];
   const reviewable = results.every((r) => r.review);
+  const state = goal ? goalState(results, goal) : null;
+  const correct = counted.length - wrong;
+  const firstWrong = results.findIndex((r) => !r.flagged && !r.correct);
   return (
     <div>
       <p className="text-ink-900">
@@ -356,7 +379,21 @@ export function QuizSummary({ results, wrongNote = "được đưa vào hàng đ
           {counted.length - wrong}/{counted.length}
         </span>{" "}
         <span className="text-sm text-ink-500">câu đúng</span>
+        {goal && state && (
+          <span className={`ml-2 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 align-middle text-sm font-semibold ${state === "met" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+            {state === "met" ? "Đạt mục tiêu" : state === "missed" ? `Chưa đạt, thiếu ${goal.need - correct} câu` : `Chưa đủ câu để xét (mới có ${results.length}/${goal.total})`}
+          </span>
+        )}
       </p>
+      {goal && (
+        <>
+          <div className="relative mt-2 h-2 rounded-full bg-line" role="progressbar" aria-label={`Mục tiêu đúng ${goal.need}/${goal.total} câu`} aria-valuemin={0} aria-valuemax={goal.total} aria-valuenow={correct}>
+            <span className={`absolute inset-y-0 left-0 rounded-full ${state === "met" ? "bg-emerald-600" : "bg-amber-500"}`} style={{ width: `${Math.min(100, (correct / goal.total) * 100)}%` }} />
+            <span className="absolute -top-1 h-4 w-0.5 bg-ink-900" style={{ left: `${Math.min(99.5, (goal.need / goal.total) * 100)}%` }} />
+          </div>
+          <p className="mt-1.5 text-xs text-ink-500">Vạch đen là mục tiêu {goal.need} câu, tính theo lần làm đầu.</p>
+        </>
+      )}
       <div className="mt-3">
         <Dots states={results.map((r) => (r.flagged ? "flagged" : r.correct ? "right" : "wrong"))} current={shown} reach={reviewable ? results.length - 1 : -1} onPick={(i) => setShown(i === shown ? null : i)} />
         {reviewable && <p className="mt-1.5 text-xs text-ink-500">Bấm số để xem lại câu hỏi.</p>}
@@ -387,6 +424,20 @@ export function QuizSummary({ results, wrongNote = "được đưa vào hàng đ
         })}
       </ul>
       {wrong > 0 && <p className="mt-3 text-sm text-ink-500">{wrong} câu sai {wrongNote}</p>}
+      {state === "missed" && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {reviewable && firstWrong >= 0 && (
+            <button type="button" className="btn-secondary px-3 py-1.5 text-sm" onClick={() => setShown(firstWrong)}>
+              Xem {wrong} câu sai
+            </button>
+          )}
+          {onReread && (
+            <button type="button" className="btn-ghost px-3 py-1.5 text-sm" onClick={onReread}>
+              Đọc lại tài liệu
+            </button>
+          )}
+        </div>
+      )}
       <SourceModal source={source} onClose={() => setSource(null)} />
     </div>
   );

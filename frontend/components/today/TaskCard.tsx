@@ -158,6 +158,8 @@ export function TaskBanner({
   onStart,
   quizPending,
   score,
+  goal,
+  goalMet,
   review,
   onReview,
 }: {
@@ -171,6 +173,9 @@ export function TaskBanner({
   quizPending: boolean;
   /** "7/10" once the questions are answered. */
   score: string | null;
+  /** The score the task asks for, and whether it was reached (null while unknown). */
+  goal?: { need: number; total: number } | null;
+  goalMet: boolean | null;
   /** A finished task's steps were opened again with "Xem lại". */
   review: boolean;
   onReview: (open: boolean) => void;
@@ -189,6 +194,7 @@ export function TaskBanner({
             </h2>
             <p className="text-sm text-ink-500 [overflow-wrap:anywhere]">
               {task.title} · {task.minutes} phút{score ? ` · bài luyện ${score}` : ""}
+              {goalMet === null ? "" : goalMet ? " · đạt mục tiêu" : " · chưa đạt mục tiêu"}
               {quizPending ? " · còn bài luyện" : ""}
             </p>
           </div>
@@ -208,6 +214,7 @@ export function TaskBanner({
               <span>
                 {courseName ? `${courseName} · ` : ""}
                 {task.minutes} phút{task.status === "Bỏ qua" ? " · Bỏ qua" : ""}
+                {goal ? ` · Mục tiêu: đúng từ ${goal.need}/${goal.total}` : ""}
               </span>
               {task.material && (
                 <span className="flex min-w-0 max-w-full items-center gap-1 text-indigo-600">

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { today, appNow } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { nextCard } from './review';
+import { quizGoal, type QuizGoal } from './goal';
 
 type ItemRow = {
   id: number;
@@ -88,16 +89,20 @@ export class QuizService {
   constructor(private readonly db: DbService) {}
 
   /** Course of a task the student owns (404 for anyone else's task). */
-  private async courseOfTask(userId: string, taskId: number): Promise<{ course: string; minutes: number; material: string | null }> {
-    const [t] = await this.db.query<{ course_id: string; minutes: number; material: string | null }>(
-      `SELECT g.course_id, t.minutes, t.material FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
+  private async courseOfTask(userId: string, taskId: number): Promise<{ course: string; minutes: number; material: string | null; goal: QuizGoal | null }> {
+    const [t] = await this.db.query<{ course_id: string; minutes: number; material: string | null; title: string; output: string | null; done_criterion: string | null }>(
+      `SELECT g.course_id, t.minutes, t.material, t.title, t.output, t.done_criterion FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
       [taskId, userId],
     );
     if (!t) throw new NotFoundException('Không tìm thấy nhiệm vụ.');
-    return { course: t.course_id, minutes: t.minutes, material: t.material };
+    const goal = quizGoal({ title: t.title, output: t.output ?? '', criterion: t.done_criterion ?? '' });
+    return { course: t.course_id, minutes: t.minutes, material: t.material, goal };
   }
 
-  /** SES-02: a short task (< 60 min) → 10 questions, 60–120 → 15, longer → 20 (limited by what the bank and documents give). */
+  /**
+   * SES-02: a short task (< 60 min) → 10 questions, 60–120 → 15, longer → 20 (limited by what the bank and documents give).
+   * A task that names a score ("16/20 câu") gets that many instead.
+   */
   private countFor(minutes: number): number {
     return minutes < 60 ? 10 : minutes <= 120 ? 15 : 20;
   }
@@ -106,7 +111,7 @@ export class QuizService {
   async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; topicIds: number[]; count: number; have: number }> {
     if (!Number.isInteger(taskId)) throw new BadRequestException('Thiếu nhiệm vụ.');
     const t = await this.courseOfTask(userId, taskId);
-    const count = this.countFor(t.minutes);
+    const count = t.goal?.total ?? this.countFor(t.minutes);
     const have = (await this.pickItems(userId, taskId, t.course, count)).rows.length;
     const topics = await this.db.query<{ topic_id: number }>('SELECT topic_id FROM task_topic WHERE task_id = $1 ORDER BY topic_id', [taskId]);
     return { course: t.course, material: t.material, topicIds: topics.map((r) => r.topic_id), count, have };
@@ -282,9 +287,9 @@ export class QuizService {
    * another course are never shown instead. `finished` is the saved result when this task's quiz was already done, and
    * `queued` counts the course's questions held back in the redo queue (so an empty list can be explained).
    */
-  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; queued: number; focus: QuizFocus }> {
-    const { course, minutes } = await this.courseOfTask(userId, taskId);
-    const want = this.countFor(minutes);
+  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; queued: number; focus: QuizFocus; goal: QuizGoal | null }> {
+    const { course, minutes, goal } = await this.courseOfTask(userId, taskId);
+    const want = goal?.total ?? this.countFor(minutes);
     const { rows, topics } = await this.pickItems(userId, taskId, course, want);
     const inBucket = (b: Bucket) => rows.filter((r) => r.bucket === b).length;
     const focus: QuizFocus = topics.length ? { topics: topics.slice(0, 4), today: inBucket('today'), earlier: inBucket('earlier'), other: inBucket('other') } : null;
@@ -293,7 +298,7 @@ export class QuizService {
       ? []
       : await this.db.query(`SELECT 1 FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) LIMIT 1`, [userId, course]);
     const [held] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM retest_item WHERE user_id = $1 AND course_id = $2 AND kind = 'quiz' AND status = 'pending'`, [userId, course]);
-    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: await this.finishedResults(userId, taskId), queued: Number(held.n), focus };
+    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: await this.finishedResults(userId, taskId), queued: Number(held.n), focus, goal };
   }
 
   /** Results of the last finished end-of-session quiz of a task, or null. The keys are safe to send: every question was answered. */
