@@ -52,7 +52,7 @@ INSERT INTO plan (id, goal_id, version, profile_version_id, parent_id, status, w
   (1, 1, 1, 1, NULL, 'superseded', '2026-10-26', 240, 'Kế hoạch tuần đầu', '2026-10-25T20:00:00+07');
 
 INSERT INTO task (id, plan_id, date, start_time, minutes, title, output, done_criterion, material, status) VALUES
-  (9,  1, '2026-10-26', '19:00', 30, 'Khóa chính',   'Ghi chú các loại khoá',          'Phân biệt khoá chính, khoá ngoại', 'Slide_CSDL_Chuong3.pdf', 'done'),
+  (9,  1, '2026-10-26', '19:00', 30, 'Khóa chính',   'Ghi chú các loại khoá',          'Phân biệt khoá chính, khoá ngoại', 'GiaoTrinh_CSDL.pdf', 'done'),
   (10, 1, '2026-10-27', '19:00', 30, 'Lọc WHERE',    '5 truy vấn WHERE',               'Chạy đúng cả 5 câu',               'Slide_CSDL_Chuong4.pdf', 'done'),
   (11, 1, '2026-10-27', '20:00', 45, 'Ôn HAVING',    'Tóm tắt HAVING',                 'Nêu khác biệt với WHERE',          'Slide_CSDL_Chuong4.pdf', 'skipped'),
   (12, 1, '2026-10-29', '14:00', 45, 'JOIN',         '5 truy vấn JOIN',                'Chạy đúng cả 5 câu',               'Slide_CSDL_Chuong4.pdf', 'in_progress'),
@@ -87,13 +87,13 @@ INSERT INTO plan (id, goal_id, version, profile_version_id, parent_id, status, w
   (4, 1, 3, 2, 3,    'draft',      '2026-11-02', 180, 'Từ gợi ý "Chia nhỏ nhiệm vụ JOIN" (báo cáo 26/10 – 01/11)', '2026-11-05T08:00:00+07');
 
 INSERT INTO task (id, plan_id, date, start_time, minutes, title, output, done_criterion, material, status) VALUES
-  (100, 2, '2026-11-02', '20:00', 30, 'Khóa chính',   'Ghi chú các loại khoá', 'Phân biệt khoá chính, khoá ngoại', 'Slide_CSDL_Chuong3.pdf', 'planned'),
-  (101, 3, '2026-11-02', '19:00', 30, 'Khóa chính',   'Ghi chú các loại khoá kèm 3 ví dụ', 'Phân biệt được khoá chính, khoá ứng viên, khoá ngoại', 'Slide_CSDL_Chuong3.pdf', 'done'),
+  (100, 2, '2026-11-02', '20:00', 30, 'Khóa chính',   'Ghi chú các loại khoá', 'Phân biệt khoá chính, khoá ngoại', 'GiaoTrinh_CSDL.pdf', 'planned'),
+  (101, 3, '2026-11-02', '19:00', 30, 'Khóa chính',   'Ghi chú các loại khoá kèm 3 ví dụ', 'Phân biệt được khoá chính, khoá ứng viên, khoá ngoại', 'GiaoTrinh_CSDL.pdf', 'done'),
   (102, 3, '2026-11-03', '19:00', 30, 'Lọc WHERE',    '5 truy vấn có điều kiện WHERE', 'Chạy đúng cả 5 câu', 'Slide_CSDL_Chuong4.pdf', 'planned'),
   (103, 3, '2026-11-05', '14:00', 45, 'JOIN và GROUP BY qua ví dụ', '5 truy vấn', 'Chạy đúng cả 5 câu', 'Slide_CSDL_Chuong4.pdf', 'in_progress'),
   (104, 3, '2026-11-06', '19:00', 30, 'GROUP BY',     '4 truy vấn gom nhóm có HAVING', 'Giải thích được thứ tự xử lý của từng câu', 'GiaoTrinh_CSDL.pdf', 'planned'),
   (105, 3, '2026-11-07', '09:00', 35, 'Bài tập JOIN', 'Lời giải 3 bài tập LEFT JOIN', 'Kết quả khớp đáp án mẫu', 'BaiTap_SQL_Tuan5.docx', 'planned'),
-  (201, 4, '2026-11-02', '19:00', 30, 'Khóa chính',   'Ghi chú các loại khoá kèm 3 ví dụ', 'Phân biệt được khoá chính, khoá ứng viên, khoá ngoại', 'Slide_CSDL_Chuong3.pdf', 'planned'),
+  (201, 4, '2026-11-02', '19:00', 30, 'Khóa chính',   'Ghi chú các loại khoá kèm 3 ví dụ', 'Phân biệt được khoá chính, khoá ứng viên, khoá ngoại', 'GiaoTrinh_CSDL.pdf', 'planned'),
   (202, 4, '2026-11-03', '19:00', 30, 'Lọc WHERE',    '5 truy vấn có điều kiện WHERE', 'Chạy đúng cả 5 câu', 'Slide_CSDL_Chuong4.pdf', 'planned'),
   (203, 4, '2026-11-05', '14:00', 45, 'JOIN ví dụ',   '5 truy vấn', 'Chạy đúng cả 5 câu', 'Slide_CSDL_Chuong4.pdf', 'planned'),
   (204, 4, '2026-11-06', '19:00', 30, 'GROUP BY',     '4 truy vấn gom nhóm có HAVING', 'Giải thích được thứ tự xử lý của từng câu', 'GiaoTrinh_CSDL.pdf', 'planned'),
