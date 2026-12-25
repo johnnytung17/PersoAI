@@ -574,7 +574,16 @@ export class DataService {
     if (!text) return { output: null, deadline: null };
     const [used] = await this.db.query('SELECT 1 FROM goal WHERE user_id = $1 AND lower(output) = lower($2)', [userId, text]);
     // The deadline is only taken when the student wrote a date in the goal itself (e.g. "thi ngày 20/12"); otherwise they pick it.
-    return { output: used ? null : text, deadline: used ? null : parseDeadline(text, today()) };
+    // Only a date the goal form accepts: a past day rolls to next year, which is far beyond the 20-week limit.
+    let deadline = used ? null : parseDeadline(text, today());
+    if (deadline) {
+      try {
+        this.goalHorizon(deadline);
+      } catch {
+        deadline = null;
+      }
+    }
+    return { output: used ? null : text, deadline };
   }
 
   async updateGoal(userId: string, id: number, body: { output?: unknown; deadline?: unknown; priority?: unknown }) {

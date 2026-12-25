@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { clearSessionCookie, CurrentUser, Public, setSessionCookie } from './auth.guard';
-import { AuthService } from './auth.service';
+import { clearSessionCookie, CurrentUser, Public, readCookie, setSessionCookie } from './auth.guard';
+import { AuthService, SESSION_COOKIE } from './auth.service';
 import { PasswordResetService } from './password-reset.service';
 
 @Controller('auth')
@@ -50,7 +50,8 @@ export class AuthController {
   @Public()
   @Post('logout')
   @HttpCode(200)
-  logout(@Res({ passthrough: true }) res: Response) {
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.auth.revoke(readCookie(req.headers.cookie, SESSION_COOKIE));
     clearSessionCookie(res);
     return { ok: true };
   }

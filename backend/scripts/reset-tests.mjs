@@ -141,10 +141,13 @@ try {
   check('Mật khẩu mới < 8 hoặc > 72 byte → 400 và không tốn mã', short.status === 400 && long.status === 400 && psql(`SELECT tries FROM password_reset WHERE user_id = '${a.id}'`) === '1');
   check('Mã không phải 6 chữ số → 400', (await call('POST', 'auth/reset', '', { email: a.email, code: '12ab56', password: NEW })).status === 400);
   const unverifiedBefore = psql(`SELECT email_verified_at IS NULL FROM app_user WHERE id = '${a.id}'`) === 't';
+  const earlier = (await login(call, a.email, OLD)).cookie;
+  const earlierOk = (await call('GET', 'auth/me', earlier)).status === 200;
   const ok = await call('POST', 'auth/reset', '', { email: a.email, code: code1, password: NEW });
   check('Mã đúng + mật khẩu hợp lệ → 200, không tạo phiên đăng nhập', ok.status === 200 && ok.json.ok === true && !ok.cookie, `${ok.status}`);
   check('Sau đổi: mật khẩu cũ bị từ chối, mật khẩu mới đăng nhập được', (await login(call, a.email, OLD)).status === 401 && (await login(call, a.email, NEW)).status === 200);
   check('Mật khẩu trong CSDL là băm bcrypt, không phải bản gốc', /^\$2[aby]\$12\$/.test(psql(`SELECT password_hash FROM app_user WHERE id = '${a.id}'`)));
+  check('Phiên mở trước khi đổi mật khẩu không còn dùng được', earlierOk && (await call('GET', 'auth/me', earlier)).status === 401);
   check('Nhận được mã tức là chứng minh email: tài khoản chưa xác minh trở thành đã xác minh', unverifiedBefore && psql(`SELECT email_verified_at IS NOT NULL FROM app_user WHERE id = '${a.id}'`) === 't');
   check('Cùng một mã không dùng lại được lần hai', (await call('POST', 'auth/reset', '', { email: a.email, code: code1, password: `${NEW}-2` })).status === 400 && (await login(call, a.email, NEW)).status === 200);
   check('Đổi mật khẩu không bật nhắc nhở email', psql(`SELECT email_reminders FROM app_user WHERE id = '${a.id}'`) === 'f');

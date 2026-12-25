@@ -17,7 +17,7 @@ export class QaService {
     const info = await this.data.courseInfo(userId, course).catch(() => ({ name: '', documents: new Map<string, number>() }));
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 30000);
+      const timer = setTimeout(() => controller.abort(), 90000); // retrieval on a CPU alone takes about 30 s
       const res = await fetch(`${this.pyUrl}/qa`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -75,9 +75,16 @@ export function TodayView() {
       return;
     }
     let alive = true;
-    Promise.all([api<{ items: QuizItem[] }>(`/quiz/retest?task=${task.id}`), api<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null; finished?: QuizResult[] | null }>(`/quiz/session?task=${task.id}`)]).then(([r, s]) => {
+    setQuizLive(null); // another task's questions are not shown while these load
+    // Loaded apart: the redo queue decides what is locked and is quick; the quiz may need the AI and must not hold up the page.
+    api<{ items: QuizItem[] }>(`/quiz/retest?task=${task.id}`).then((r) => {
       if (!alive) return;
       setRetestLive(r?.items ?? []);
+      // Wrong answers stay queued after a redo, so only jump back to Redo when it was not already done in this session.
+      if (r?.items.length && readSaved(storeKey)?.state?.retest !== "done") setCurrent("retest");
+    });
+    api<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null; finished?: QuizResult[] | null }>(`/quiz/session?task=${task.id}`).then((s) => {
+      if (!alive) return;
       setQuizLive(s ?? { items: [], canGenerate: false });
       // Already finished (on another device, or the browser data was cleared): show the saved result, not a new quiz.
       const finished = s?.finished;
@@ -85,8 +92,6 @@ export function TodayView() {
         setQuizResults((prev) => prev ?? finished);
         setState((st) => ({ ...st, quiz: "done" }));
       }
-      // Wrong answers stay queued after a redo, so only jump back to Redo when it was not already done in this session.
-      if (r?.items.length && readSaved(storeKey)?.state?.retest !== "done") setCurrent("retest");
     });
     return () => {
       alive = false;

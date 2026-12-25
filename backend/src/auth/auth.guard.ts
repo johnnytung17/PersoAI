@@ -42,14 +42,14 @@ export class AccessGuard implements CanActivate {
     private readonly auth: AuthService,
   ) {}
 
-  canActivate(ctx: ExecutionContext): boolean {
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
     if (this.reflector.getAllAndOverride<boolean>(PUBLIC_KEY, [ctx.getHandler(), ctx.getClass()])) return true;
     const http = ctx.switchToHttp();
     const req = http.getRequest<AuthedRequest>();
-    const userId = this.auth.verifyToken(readCookie(req.headers.cookie, SESSION_COOKIE));
-    if (!userId) throw new UnauthorizedException('Bạn cần đăng nhập.');
-    req.userId = userId;
-    setSessionCookie(http.getResponse<Response>(), this.auth.issueToken(userId));
+    const session = this.auth.readToken(readCookie(req.headers.cookie, SESSION_COOKIE));
+    if (!session || (await this.auth.isRevoked(session))) throw new UnauthorizedException('Bạn cần đăng nhập.');
+    req.userId = session.userId;
+    setSessionCookie(http.getResponse<Response>(), this.auth.issueToken(session.userId, Date.now(), session));
     return true;
   }
 }
