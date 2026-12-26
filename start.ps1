@@ -11,6 +11,10 @@ if (Get-Command docker -ErrorAction SilentlyContinue) { docker compose -f (Join-
 $py = Join-Path $root 'ai-service'
 $venvPython = Join-Path $py '.venv\Scripts\python.exe'
 $pyCmd = if (Test-Path $venvPython) { "& '$venvPython'" } else { 'python' }
+# Both models already downloaded: load them from disk without contacting Hugging Face.
+# Set HF_HUB_OFFLINE=0 to go online again (e.g. to finish an interrupted download).
+$models = Join-Path $root 'data\models'
+if (-not $env:HF_HUB_OFFLINE -and (Test-Path "$models\models--BAAI--bge-m3") -and (Test-Path "$models\models--BAAI--bge-reranker-v2-m3")) { $env:HF_HUB_OFFLINE = '1' }
 Start-Process powershell -WorkingDirectory $py -ArgumentList @(
   '-NoExit', '-Command',
   "`$host.UI.RawUI.WindowTitle = 'ai-service :5000'; $pyCmd -m uvicorn main:app --port 5000 --loop loop:new_event_loop"

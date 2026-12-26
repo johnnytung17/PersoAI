@@ -18,6 +18,11 @@ const env = {
   NEXT_PUBLIC_API_URL: 'http://localhost:4000',
 };
 
+// Both models already downloaded: load them from disk without contacting Hugging Face.
+// Set HF_HUB_OFFLINE=0 to go online again (e.g. to finish an interrupted download).
+const models = ['models--BAAI--bge-m3', 'models--BAAI--bge-reranker-v2-m3'];
+if (!env.HF_HUB_OFFLINE && models.every((m) => existsSync(join(root, 'data', 'models', m)))) env.HF_HUB_OFFLINE = '1';
+
 const services = {
   ai: { cwd: 'ai-service', cmd: python, args: ['-m', 'uvicorn', 'main:app', '--port', '5000', '--loop', 'loop:new_event_loop'], color: 35 },
   be: { cwd: 'backend', cmd: 'npm', args: ['run', 'start:dev'], color: 33 },
