@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiOrError } from "@/lib/api";
 import type { ProfileField } from "@/lib/mock";
+import { useLang } from "@/lib/i18n";
 
 export type ProfileIssue = { key: string; level: "error" | "warning"; message: string };
 
@@ -25,13 +26,14 @@ export function useProfileIssues(fields: ProfileField[]): ProfileIssue[] {
 }
 
 export function ProfileIssues({ issues, fields }: { issues: ProfileIssue[]; fields: ProfileField[] }) {
+  const { tr } = useLang();
   if (!issues.length) return null;
   return (
     <ul className="mt-3 space-y-1.5 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-2.5 text-sm text-ink-900" role="status">
       {issues.map((i) => (
         <li key={`${i.key}-${i.message}`}>
           <span className="font-semibold">{fields.find((f) => f.key === i.key)?.label ?? i.key}:</span> {i.message}
-          {i.level === "error" ? " Hãy sửa trường này." : " Bạn kiểm tra lại nhé."}
+          {i.level === "error" ? tr(" Hãy sửa trường này.", " Please fix this field.") : tr(" Bạn kiểm tra lại nhé.", " Please check it.")}
         </li>
       ))}
     </ul>

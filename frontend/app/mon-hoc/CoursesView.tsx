@@ -41,8 +41,17 @@ import {
   type Priority,
 } from "@/lib/mock";
 
-const TITLE = "Môn học & tài liệu";
-const SUBTITLE = "Mục tiêu, hạn chót và tài liệu của từng môn. PersoAI chỉ trả lời từ tài liệu đã lập chỉ mục.";
+const TITLE: Pair = ["Môn học & tài liệu", "Courses & materials"];
+const SUBTITLE: Pair = ["Mục tiêu, hạn chót và tài liệu của từng môn. PersoAI chỉ trả lời từ tài liệu đã lập chỉ mục.", "Goals, deadlines and materials of each course. PersoAI answers only from indexed materials."];
+
+const KIND_TEXT: Record<DocKind, Pair> = { "Tài liệu môn": ["Tài liệu môn", "Course material"], "Bài làm của tôi": ["Bài làm của tôi", "My own work"], "Tham khảo": ["Tham khảo", "Reference"] };
+const STATUS_TEXT: Record<Doc["status"], Pair> = { "Đã lập chỉ mục": ["Đã lập chỉ mục", "Indexed"], "Đang xử lý": ["Đang xử lý", "Processing"], Lỗi: ["Lỗi", "Failed"] };
+const PRIORITY_TEXT: Record<Priority, Pair> = { Cao: ["Cao", "High"], "Trung bình": ["Trung bình", "Medium"], Thấp: ["Thấp", "Low"] };
+/** "12 trang" comes from the server; only the unit is translated. */
+const pagesText = (pages: string, tr: Tr) => tr(pages, pages.replace("trang", "pages"));
+import type { Pair, Tr } from "@/lib/i18n";
+import { useLang } from "@/lib/i18n";
+
 const MAX_BYTES = 20 * 1024 * 1024;
 
 const kindStyle: Record<DocKind, string> = {
@@ -51,10 +60,10 @@ const kindStyle: Record<DocKind, string> = {
   "Tham khảo": "bg-cyan-50 text-cyan-700",
 };
 
-const kindHelp: Record<DocKind, string> = {
-  "Tài liệu môn": "Slide, giáo trình. Nguồn tin cậy, được ưu tiên khi trả lời.",
-  "Tham khảo": "Tài liệu thêm ngoài chương trình.",
-  "Bài làm của tôi": "Bài bạn tự làm. Dùng để góp ý, không xem là nguồn đúng.",
+const kindHelp: Record<DocKind, Pair> = {
+  "Tài liệu môn": ["Slide, giáo trình. Nguồn tin cậy, được ưu tiên khi trả lời.", "Slides and textbooks. A trusted source, preferred when answering."],
+  "Tham khảo": ["Tài liệu thêm ngoài chương trình.", "Extra reading outside the syllabus."],
+  "Bài làm của tôi": ["Bài bạn tự làm. Dùng để góp ý, không xem là nguồn đúng.", "Your own work. Used for feedback, not treated as a correct source."],
 };
 
 const priorityStyle: Record<Priority, string> = {
@@ -65,32 +74,34 @@ const priorityStyle: Record<Priority, string> = {
 
 /** Built-in document of the course: shared by every account, so it has no delete button. */
 function SharedPill() {
+  const { tr } = useLang();
   return (
-    <span className="pill bg-slate-100 text-ink-500" title="Tài liệu có sẵn của môn học, dùng chung cho mọi tài khoản">
-      Có sẵn
+    <span className="pill bg-slate-100 text-ink-500" title={tr("Tài liệu có sẵn của môn học, dùng chung cho mọi tài khoản", "Built-in course material, shared by all accounts")}>
+      {tr("Có sẵn", "Built-in")}
     </span>
   );
 }
 
 function StatusPill({ doc }: { doc: Doc }) {
+  const { tr } = useLang();
   if (doc.status === "Đã lập chỉ mục")
     return (
       <span className="pill bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-        {doc.status}
+        {tr(...STATUS_TEXT[doc.status])}
       </span>
     );
   if (doc.status === "Lỗi")
     return (
       <span className="pill bg-rose-50 text-rose-700 ring-1 ring-rose-200">
         <AlertCircle className="h-3.5 w-3.5" aria-hidden />
-        Lỗi
+        {tr("Lỗi", "Failed")}
       </span>
     );
   return (
     <span className="pill bg-amber-50 text-amber-700 ring-1 ring-amber-200">
       <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden />
-      {doc.status}
+      {tr(...STATUS_TEXT[doc.status])}
     </span>
   );
 }
@@ -105,13 +116,14 @@ function FileIcon({ name }: { name: string }) {
 }
 
 function DeleteButton({ name, onClick }: { name: string; onClick: () => void }) {
+  const { tr } = useLang();
   return (
     <button
       type="button"
       onClick={onClick}
       className="focus-ring rounded-lg p-1.5 text-ink-400 transition hover:bg-rose-50 hover:text-rose-600"
-      aria-label={`Xoá ${name}`}
-      title="Xoá tài liệu"
+      aria-label={tr(`Xoá ${name}`, `Delete ${name}`)}
+      title={tr("Xoá tài liệu", "Delete document")}
     >
       <Trash2 className="h-4 w-4" aria-hidden />
     </button>
@@ -130,18 +142,19 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 export function CoursesView() {
+  const { tr } = useLang();
   const { ready, setup, account, complete } = useDemo();
   if (!ready) return null;
   if (!setup.survey)
     return (
       <>
-      <PageHeader title={TITLE} description={SUBTITLE} />
+      <PageHeader title={tr(...TITLE)} description={tr(...SUBTITLE)} />
       <EmptyState
         icon={<Target className="h-8 w-8" />}
-        title="Làm khảo sát trước khi thêm môn"
-        text="PersoAI cần quỹ giờ và giờ bận trong hồ sơ để kiểm tra mục tiêu và hạn chót của môn có khả thi không."
+        title={tr("Làm khảo sát trước khi thêm môn", "Take the survey before adding a course")}
+        text={tr("PersoAI cần quỹ giờ và giờ bận trong hồ sơ để kiểm tra mục tiêu và hạn chót của môn có khả thi không.", "PersoAI needs your weekly hours and busy times to check whether a course goal and deadline are realistic.")}
         href="/khao-sat"
-        action="Làm khảo sát"
+        action={tr("Làm khảo sát", "Take the survey")}
       />
       </>
     );
@@ -160,6 +173,7 @@ function CoursesBody({
   onReady: () => void;
   showNext: boolean;
 }) {
+  const { tr } = useLang();
   const toast = useToast();
   const [docs, setDocs] = useState<Doc[]>(initialDocs);
   const [goals, setGoals] = useState<Goal[]>(initialGoalList);
@@ -260,7 +274,7 @@ function CoursesBody({
     setDeletingCourses(false);
     if (!data) {
       setConfirmCourses(false);
-      return toast.show(error ?? "Không xoá được môn học.");
+      return toast.show(error ?? tr("Không xoá được môn học.", "Could not delete the course."));
     }
     setCourses(data.courses);
     if (picked.includes(courseId)) {
@@ -271,16 +285,16 @@ function CoursesBody({
       storeCourse(next); // header, Roadmap and Plan follow the new choice
       setCourseId(next);
     }
-    toast.show(`Đã xoá ${data.deleted} môn học cùng dữ liệu của môn`);
+    toast.show(tr(`Đã xoá ${data.deleted} môn học cùng dữ liệu của môn`, `Deleted ${data.deleted} courses and their data`));
     setConfirmCourses(false);
     stopSelecting();
   }
 
   async function saveCourse(e: React.FormEvent) {
     e.preventDefault();
-    if (courseForm.name.trim().length < 2) return setCourseError("Hãy nhập tên môn học (ít nhất 2 ký tự).");
+    if (courseForm.name.trim().length < 2) return setCourseError(tr("Hãy nhập tên môn học (ít nhất 2 ký tự).", "Enter the course name (at least 2 characters)."));
     const { data, error } = await apiOrError<{ id: string; builtIn?: boolean; courses: CourseInfo[] }>("/courses", { method: "POST", body: courseForm });
-    if (!data) return setCourseError(error ?? "Không thêm được môn học.");
+    if (!data) return setCourseError(error ?? tr("Không thêm được môn học.", "Could not add the course."));
     setCourses(data.courses);
     selectCourse(data.id);
     setCourseOpen(false);
@@ -288,23 +302,23 @@ function CoursesBody({
     setCourseError(null);
     // A name such as "Cơ sở dữ liệu" joins the built-in course, whose documents are already indexed.
     const added = data.courses.find((c) => c.id === data.id);
-    toast.show(data.builtIn && added ? `Đã thêm môn ${added.label}, kèm ${added.documents} tài liệu có sẵn` : "Đã thêm môn học mới");
+    toast.show(data.builtIn && added ? tr(`Đã thêm môn ${added.label}, kèm ${added.documents} tài liệu có sẵn`, `Added ${added.label} with ${added.documents} built-in documents`) : tr("Đã thêm môn học mới", "Course added"));
   }
 
   // Send the file content (base64) to NestJS; NestJS forwards to ai-service /ingest and returns the updated list.
   async function uploadLive(file: File) {
     const { name, size } = file;
     setDocs((d) => [...d, { name, kind: pendingKind, status: "Đang xử lý" }]);
-    toast.show(size > MAX_BYTES ? `"${name}" vượt quá 20 MB` : `Đang trích chữ và lập chỉ mục "${name}"`);
+    toast.show(size > MAX_BYTES ? tr(`"${name}" vượt quá 20 MB`, `"${name}" is larger than 20 MB`) : tr(`Đang trích chữ và lập chỉ mục "${name}"`, `Extracting and indexing "${name}"`));
     const contentB64 = size > MAX_BYTES ? "" : await fileToBase64(file);
     const { data: d, error } = await apiOrError<Doc[]>(`/documents?course=${encodeURIComponent(courseId)}`, { method: "POST", body: { name, kind: pendingKind, size, contentB64 } });
     if (!d) {
       setDocs((x) => x.filter((y) => !(y.name === name && !y.id)));
-      return toast.show(error ?? "Không tải lên được tài liệu.");
+      return toast.show(error ?? tr("Không tải lên được tài liệu.", "Could not upload the document."));
     }
     setDocs(d);
     const mine = d.filter((x) => x.name === name).pop();
-    toast.show(mine?.status === "Lỗi" ? `Không lập chỉ mục được "${name}"` : `Đã lập chỉ mục "${name}"`);
+    toast.show(mine?.status === "Lỗi" ? tr(`Không lập chỉ mục được "${name}"`, `Could not index "${name}"`) : tr(`Đã lập chỉ mục "${name}"`, `Indexed "${name}"`));
   }
 
   function handleFiles(files: FileList | null) {
@@ -320,12 +334,12 @@ function CoursesBody({
     setPendingFile(null);
     if (live) return void uploadLive(file);
     if (size > MAX_BYTES) {
-      setDocs((d) => [...d, { name, kind: pendingKind, status: "Lỗi", error: "File vượt quá 20 MB." }]);
-      toast.show(`"${name}" vượt quá 20 MB`);
+      setDocs((d) => [...d, { name, kind: pendingKind, status: "Lỗi", error: tr("File vượt quá 20 MB.", "The file is larger than 20 MB.") }]);
+      toast.show(tr(`"${name}" vượt quá 20 MB`, `"${name}" is larger than 20 MB`));
       return;
     }
     setDocs((d) => [...d, { name, kind: pendingKind, status: "Đang xử lý" }]);
-    toast.show(`Đang trích chữ và lập chỉ mục "${name}"`);
+    toast.show(tr(`Đang trích chữ và lập chỉ mục "${name}"`, `Extracting and indexing "${name}"`));
     // Sample: a file with "scan" in its name simulates a scanned PDF without a text layer.
     const scanned = /scan/i.test(name);
     window.setTimeout(() => {
@@ -345,10 +359,10 @@ function CoursesBody({
     if (!toDelete) return;
     if (live && toDelete.id) {
       const d = await api<Doc[]>(`/documents/${toDelete.id}`, { method: "DELETE" });
-      if (!d) return toast.show("Không xoá được tài liệu.");
+      if (!d) return toast.show(tr("Không xoá được tài liệu.", "Could not delete the document."));
       setDocs(d);
     } else setDocs((d) => d.filter((x) => x.name !== toDelete.name));
-    toast.show(`Đã xoá "${toDelete.name}" và các đoạn đã lập chỉ mục`);
+    toast.show(tr(`Đã xoá "${toDelete.name}" và các đoạn đã lập chỉ mục`, `Deleted "${toDelete.name}" and its indexed passages`));
     setToDelete(null);
   }
 
@@ -380,25 +394,25 @@ function CoursesBody({
     setGoalToDelete(null);
     if (live) {
       const { data, error } = await apiOrError<Goal[]>(`/goals/${g.id}`, { method: "DELETE" });
-      if (error || !data) return toast.show(error ?? "Không xoá được mục tiêu");
+      if (error || !data) return toast.show(error ?? tr("Không xoá được mục tiêu", "Could not delete the goal"));
       setGoals(data);
       if (data.length === 0) void loadSuggestion();
     } else {
       setGoals((list) => list.filter((x) => x.id !== g.id));
     }
-    toast.show("Đã xoá mục tiêu");
+    toast.show(tr("Đã xoá mục tiêu", "Goal deleted"));
   }
 
   async function saveGoal(e: React.FormEvent) {
     e.preventDefault();
-    if (!goalForm.output.trim()) return setGoalError("Hãy nhập đầu ra mong muốn.");
-    if (!goalForm.deadline) return setGoalError("Mục tiêu cần có hạn chót.");
+    if (!goalForm.output.trim()) return setGoalError(tr("Hãy nhập đầu ra mong muốn.", "Enter the outcome you want."));
+    if (!goalForm.deadline) return setGoalError(tr("Mục tiêu cần có hạn chót.", "A goal needs a deadline."));
     const editing = editingGoal;
     if (live) {
       const { data, error } = editing
         ? await apiOrError<Goal[]>(`/goals/${editing.id}`, { method: "PUT", body: goalForm })
         : await apiOrError<Goal[]>(`/goals?course=${encodeURIComponent(courseId)}`, { method: "POST", body: goalForm });
-      if (error || !data) return setGoalError(error ?? "Không lưu được mục tiêu.");
+      if (error || !data) return setGoalError(error ?? tr("Không lưu được mục tiêu.", "Could not save the goal."));
       setGoals(data);
       setSuggestion(null);
     } else if (editing) {
@@ -412,7 +426,7 @@ function CoursesBody({
       ]);
     }
     closeGoal();
-    toast.show(editing ? "Đã cập nhật mục tiêu" : "Đã tạo mục tiêu mới");
+    toast.show(editing ? tr("Đã cập nhật mục tiêu", "Goal updated") : tr("Đã tạo mục tiêu mới", "Goal created"));
   }
 
   const indexed = docs.filter((d) => d.status === "Đã lập chỉ mục").length;
@@ -422,7 +436,7 @@ function CoursesBody({
   if (failed)
     return (
       <>
-        <PageHeader title={TITLE} description={SUBTITLE} />
+        <PageHeader title={tr(...TITLE)} description={tr(...SUBTITLE)} />
         <OfflineState
           onRetry={() => {
             setFailed(false);
@@ -438,12 +452,12 @@ function CoursesBody({
   return (
     <>
     {/* Same shape as the top of the Today page: heading, small actions on the right, course chips below; raised as one card. */}
-    <section aria-label="Môn học" className="mb-5 rounded-lg border border-line bg-white p-4 shadow-lift sm:px-6 sm:py-5">
+    <section aria-label={tr("Môn học", "Courses")} className="mb-5 rounded-lg border border-line bg-white p-4 shadow-lift sm:px-6 sm:py-5">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <header className="min-w-0 flex-1 basis-72">
-          <h1 className="page-title">{TITLE}</h1>
+          <h1 className="page-title">{tr(...TITLE)}</h1>
           <p className="mt-0.5 text-sm text-ink-500">
-            {hasList && `${courses.length} môn · `}PersoAI chỉ trả lời từ tài liệu đã lập chỉ mục.
+            {hasList && tr(`${courses.length} môn · `, `${courses.length} courses · `)}{tr("PersoAI chỉ trả lời từ tài liệu đã lập chỉ mục.", "PersoAI answers only from indexed materials.")}
           </p>
         </header>
         {hasList && (
@@ -452,22 +466,22 @@ function CoursesBody({
               <>
                 <button type="button" className="btn-ghost px-3 py-2" onClick={() => setPicked(allPicked ? [] : courses.map((c) => c.id))}>
                   {allPicked ? <SquareX className="h-4 w-4" aria-hidden /> : <CheckSquare className="h-4 w-4" aria-hidden />}
-                  {allPicked ? "Bỏ chọn" : "Chọn tất cả"}
+                  {allPicked ? tr("Bỏ chọn", "Clear") : tr("Chọn tất cả", "Select all")}
                 </button>
-                <button type="button" className="btn-danger px-3 py-2" disabled={picked.length === 0} onClick={() => setConfirmCourses(true)} aria-label={`Xoá ${picked.length} môn đã chọn`}>
+                <button type="button" className="btn-danger px-3 py-2" disabled={picked.length === 0} onClick={() => setConfirmCourses(true)} aria-label={tr(`Xoá ${picked.length} môn đã chọn`, `Delete ${picked.length} selected courses`)}>
                   <Trash2 className="h-4 w-4" aria-hidden />
-                  Xoá{picked.length > 0 && ` ${picked.length}`}
+                  {tr("Xoá", "Delete")}{picked.length > 0 && ` ${picked.length}`}
                 </button>
-                <button type="button" className="focus-ring grid h-10 w-10 place-items-center rounded-lg text-ink-500 hover:bg-slate-50" onClick={stopSelecting} aria-label="Thoát chế độ xoá" title="Thoát chế độ xoá">
+                <button type="button" className="focus-ring grid h-10 w-10 place-items-center rounded-lg text-ink-500 hover:bg-slate-50" onClick={stopSelecting} aria-label={tr("Thoát chế độ xoá", "Leave delete mode")} title={tr("Thoát chế độ xoá", "Leave delete mode")}>
                   <X className="h-4 w-4" aria-hidden />
                 </button>
               </>
             ) : (
               <>
-                <button type="button" className="focus-ring grid h-10 w-10 place-items-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-600" onClick={() => setCourseOpen(true)} aria-label="Thêm môn học" title="Thêm môn học">
+                <button type="button" className="focus-ring grid h-10 w-10 place-items-center rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-600" onClick={() => setCourseOpen(true)} aria-label={tr("Thêm môn học", "Add a course")} title={tr("Thêm môn học", "Add a course")}>
                   <Plus className="h-4 w-4" aria-hidden />
                 </button>
-                <button type="button" className="focus-ring grid h-10 w-10 place-items-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:border-rose-600" onClick={() => setSelecting(true)} aria-label="Xoá môn học" title="Xoá môn học">
+                <button type="button" className="focus-ring grid h-10 w-10 place-items-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:border-rose-600" onClick={() => setSelecting(true)} aria-label={tr("Xoá môn học", "Delete courses")} title={tr("Xoá môn học", "Delete courses")}>
                   <Trash2 className="h-4 w-4" aria-hidden />
                 </button>
               </>
@@ -476,10 +490,10 @@ function CoursesBody({
         )}
       </div>
       {hasList && (
-        <div className="scrollbar-thin mt-3 flex gap-2 overflow-x-auto p-0.5" role="group" aria-label="Chọn môn học">
+        <div className="scrollbar-thin mt-3 flex gap-2 overflow-x-auto p-0.5" role="group" aria-label={tr("Chọn môn học", "Choose a course")}>
           {courses.map((c) => {
             const on = selecting ? picked.includes(c.id) : c.id === courseId;
-            const missing = c.goals === 0 ? "thiếu mục tiêu" : c.documents === 0 ? "thiếu tài liệu" : null;
+            const missing = c.goals === 0 ? tr("thiếu mục tiêu", "no goal") : c.documents === 0 ? tr("thiếu tài liệu", "no material") : null;
             return (
               <button
                 key={c.id}
@@ -497,7 +511,7 @@ function CoursesBody({
               >
                 {selecting && <input type="checkbox" readOnly checked={on} tabIndex={-1} aria-hidden className="mr-2 align-middle accent-rose-600" />}
                 {c.name}
-                <span className={`ml-2 text-xs font-normal ${missing ? "text-amber-700" : "text-ink-500"}`}>{missing ?? `${c.documents} tài liệu`}</span>
+                <span className={`ml-2 text-xs font-normal ${missing ? "text-amber-700" : "text-ink-500"}`}>{missing ?? tr(`${c.documents} tài liệu`, `${c.documents} docs`)}</span>
               </button>
             );
           })}
@@ -508,12 +522,12 @@ function CoursesBody({
       <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-indigo-600 bg-indigo-50 px-4 py-3 text-sm" role="status">
         <span className="min-w-[220px] flex-1 text-ink-900">
           {ready
-            ? "Đã có mục tiêu và tài liệu đã lập chỉ mục. Bước tiếp theo: chọn hướng học và xác nhận lộ trình."
-            : `Bước 2/4: thêm ${goals.length === 0 ? "một mục tiêu (kết quả mong muốn và hạn chót)" : ""}${goals.length === 0 && indexed === 0 ? " và " : ""}${indexed === 0 ? "ít nhất một tài liệu môn học" : ""}.`}
+            ? tr("Đã có mục tiêu và tài liệu đã lập chỉ mục. Bước tiếp theo: chọn hướng học và xác nhận lộ trình.", "Goal and indexed material are ready. Next: pick a direction and confirm the roadmap.")
+            : tr(`Bước 2/4: thêm ${goals.length === 0 ? "một mục tiêu (kết quả mong muốn và hạn chót)" : ""}${goals.length === 0 && indexed === 0 ? " và " : ""}${indexed === 0 ? "ít nhất một tài liệu môn học" : ""}.`, `Step 2/4: add ${goals.length === 0 ? "a goal (outcome and deadline)" : ""}${goals.length === 0 && indexed === 0 ? " and " : ""}${indexed === 0 ? "at least one course document" : ""}.`)}
         </span>
         {ready && (
           <Link href="/lo-trinh" className="btn-primary px-3 py-1.5">
-            Chọn hướng học
+            {tr("Chọn hướng học", "Pick a direction")}
           </Link>
         )}
       </div>
@@ -521,11 +535,11 @@ function CoursesBody({
     {live && courses.length === 0 && (
       <div className="card p-8 text-center">
         <BookOpen className="mx-auto h-10 w-10 text-indigo-600" aria-hidden />
-        <h2 className="mt-3 text-lg font-semibold text-ink-900">Chưa có môn học nào</h2>
-        <p className="mx-auto mt-1 max-w-md text-sm text-ink-500">Thêm môn bạn muốn học, rồi đặt mục tiêu và tải tài liệu cho môn đó.</p>
+        <h2 className="mt-3 text-lg font-semibold text-ink-900">{tr("Chưa có môn học nào", "No courses yet")}</h2>
+        <p className="mx-auto mt-1 max-w-md text-sm text-ink-500">{tr("Thêm môn bạn muốn học, rồi đặt mục tiêu và tải tài liệu cho môn đó.", "Add the course you want to study, then set a goal and upload its materials.")}</p>
         <button type="button" className="btn-primary mt-4 px-4 py-2" onClick={() => setCourseOpen(true)}>
           <Plus className="h-4 w-4" aria-hidden />
-          Thêm môn học đầu tiên
+          {tr("Thêm môn học đầu tiên", "Add your first course")}
         </button>
       </div>
     )}
@@ -536,34 +550,34 @@ function CoursesBody({
             {current && !current.builtIn ? <BookOpen className="h-10 w-10 text-indigo-600" /> : <Database className="h-10 w-10 text-indigo-600" />}
           </div>
           <div className="p-6">
-            <p className="label-eyebrow">Môn học</p>
+            <p className="label-eyebrow">{tr("Môn học", "Course")}</p>
             <h2 className="mt-1 text-xl font-semibold text-ink-900">{courseLabel}</h2>
             {current && !current.builtIn && (
-              <p className="mt-2 text-sm text-ink-500">Môn bạn tự thêm. Hỏi đáp chỉ trả lời từ tài liệu bạn tải lên cho môn này.</p>
+              <p className="mt-2 text-sm text-ink-500">{tr("Môn bạn tự thêm. Hỏi đáp chỉ trả lời từ tài liệu bạn tải lên cho môn này.", "A course you added. Answers come only from the materials you upload for it.")}</p>
             )}
             <div className="mt-4 flex flex-wrap gap-1.5">
-              <span className="pill bg-indigo-50 text-indigo-700">{docs.length} tài liệu</span>
-              <span className="pill bg-emerald-50 text-emerald-700">{indexed} đã lập chỉ mục</span>
+              <span className="pill bg-indigo-50 text-indigo-700">{tr(`${docs.length} tài liệu`, `${docs.length} documents`)}</span>
+              <span className="pill bg-emerald-50 text-emerald-700">{indexed} {tr("đã lập chỉ mục", "indexed")}</span>
             </div>
 
             <div className="mt-6 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-ink-900">Mục tiêu</h3>
+              <h3 className="text-sm font-bold text-ink-900">{tr("Mục tiêu", "Goal")}</h3>
               {/* One goal per course: the roadmap and the weekly plan follow a single goal. */}
               <button
                 type="button"
                 className="btn-secondary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => setGoalOpen(true)}
                 disabled={live && goals.length > 0}
-                title={live && goals.length > 0 ? "Mỗi môn có một mục tiêu. Thêm môn khác để đặt mục tiêu mới." : undefined}
+                title={live && goals.length > 0 ? tr("Mỗi môn có một mục tiêu. Thêm môn khác để đặt mục tiêu mới.", "Each course has one goal. Add another course for a new goal.") : undefined}
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden />
-                Thêm mục tiêu
+                {tr("Thêm mục tiêu", "Add a goal")}
               </button>
             </div>
-            {live && goals.length > 0 && <p className="mt-2 text-xs text-ink-500">Mỗi môn có một mục tiêu. Muốn học thêm, hãy thêm môn khác.</p>}
+            {live && goals.length > 0 && <p className="mt-2 text-xs text-ink-500">{tr("Mỗi môn có một mục tiêu. Muốn học thêm, hãy thêm môn khác.", "Each course has one goal. To study more, add another course.")}</p>}
             {goals.length === 0 && suggestion && (
               <div className="mt-3 rounded-2xl border border-line bg-slate-50 p-3">
-                <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Mục tiêu bạn ghi trong khảo sát</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">{tr("Mục tiêu bạn ghi trong khảo sát", "The goal you wrote in the survey")}</p>
                 <p className="mt-1.5 flex items-start gap-2 text-sm font-semibold text-ink-900">
                   <Target className="mt-0.5 h-4 w-4 shrink-0 text-violet-500" aria-hidden />
                   {suggestion.output}
@@ -571,17 +585,17 @@ function CoursesBody({
                 {suggestion.deadline ? (
                   <p className="mt-1.5 flex items-center gap-1.5 text-xs text-ink-500">
                     <CalendarClock className="h-3.5 w-3.5 text-cyan-500" aria-hidden />
-                    Hạn chót lấy từ khảo sát: {suggestion.deadline.split("-").reverse().join("/")}. Bạn vẫn sửa được trước khi lưu.
+                    {tr("Hạn chót lấy từ khảo sát:", "Deadline from the survey:")} {suggestion.deadline.split("-").reverse().join("/")}. {tr("Bạn vẫn sửa được trước khi lưu.", "You can still change it before saving.")}
                   </p>
                 ) : (
-                  <p className="mt-1.5 text-xs text-ink-500">Bạn chọn hạn chót khi lưu: khảo sát chưa ghi ngày, hoặc ngày đó đã qua hay cách hơn 20 tuần. Nội dung vẫn sửa được.</p>
+                  <p className="mt-1.5 text-xs text-ink-500">{tr("Bạn chọn hạn chót khi lưu: khảo sát chưa ghi ngày, hoặc ngày đó đã qua hay cách hơn 20 tuần. Nội dung vẫn sửa được.", "Choose a deadline when saving: the survey has no date, or it has passed or is more than 20 weeks away. The text can still be edited.")}</p>
                 )}
                 <button type="button" className="btn-primary mt-2.5 px-3 py-1.5 text-xs" onClick={useSurveyGoal}>
-                  Dùng mục tiêu này
+                  {tr("Dùng mục tiêu này", "Use this goal")}
                 </button>
               </div>
             )}
-            {goals.length === 0 && !suggestion && <p className="mt-3 text-sm text-ink-500">Chưa có mục tiêu. Bấm “Thêm mục tiêu” để nhập kết quả mong muốn và hạn chót.</p>}
+            {goals.length === 0 && !suggestion && <p className="mt-3 text-sm text-ink-500">{tr("Chưa có mục tiêu. Bấm “Thêm mục tiêu” để nhập kết quả mong muốn và hạn chót.", "No goal yet. Press “Add a goal” to enter the outcome and deadline.")}</p>}
             <ul className="mt-3 space-y-2">
               {goals.map((g) => (
                 <li key={g.id} className="rounded-2xl bg-slate-50 p-3">
@@ -590,17 +604,17 @@ function CoursesBody({
                       <Target className="mt-0.5 h-4 w-4 shrink-0 text-violet-500" aria-hidden />
                       {g.output}
                     </p>
-                    <button type="button" className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-ink-500 hover:bg-white hover:text-indigo-600" onClick={() => openEditGoal(g)} aria-label={`Sửa mục tiêu ${g.output}`}>
+                    <button type="button" className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-ink-500 hover:bg-white hover:text-indigo-600" onClick={() => openEditGoal(g)} aria-label={tr(`Sửa mục tiêu ${g.output}`, `Edit goal ${g.output}`)}>
                       <Pencil className="h-4 w-4" aria-hidden />
                     </button>
-                    <button type="button" className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-ink-500 hover:bg-white hover:text-rose-600" onClick={() => setGoalToDelete(g)} aria-label={`Xoá mục tiêu ${g.output}`}>
+                    <button type="button" className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-ink-500 hover:bg-white hover:text-rose-600" onClick={() => setGoalToDelete(g)} aria-label={tr(`Xoá mục tiêu ${g.output}`, `Delete goal ${g.output}`)}>
                       <Trash2 className="h-4 w-4" aria-hidden />
                     </button>
                   </div>
                   <p className="mt-2 flex flex-wrap items-center gap-1.5 pl-6 text-xs text-ink-500">
                     <CalendarClock className="h-3.5 w-3.5 text-cyan-500" aria-hidden />
-                    Hạn {g.deadline}
-                    <span className={`pill ${priorityStyle[g.priority]}`}>Ưu tiên {g.priority.toLowerCase()}</span>
+                    {tr("Hạn", "Due")} {g.deadline}
+                    <span className={`pill ${priorityStyle[g.priority]}`}>{tr(`Ưu tiên ${g.priority.toLowerCase()}`, `${PRIORITY_TEXT[g.priority][1]} priority`)}</span>
                   </p>
                 </li>
               ))}
@@ -614,26 +628,26 @@ function CoursesBody({
           <section aria-labelledby="docs-heading" className="card overflow-hidden">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
               <h2 id="docs-heading" className="text-base font-bold text-ink-900">
-                Tài liệu
+                {tr("Tài liệu", "Materials")}
               </h2>
-              <span className="text-xs font-medium text-ink-400">{docs.length} file</span>
+              <span className="text-xs font-medium text-ink-400">{docs.length} {tr("file", "files")}</span>
             </div>
 
             <table className="hidden w-full text-left text-sm sm:table">
               <thead>
                 <tr className="text-xs font-semibold uppercase tracking-wide text-ink-400">
-                  <th scope="col" className="px-5 py-3 font-semibold">Tên file</th>
-                  <th scope="col" className="px-3 py-3 font-semibold">Loại</th>
-                  <th scope="col" className="px-3 py-3 font-semibold">Số trang</th>
-                  <th scope="col" className="px-3 py-3 font-semibold">Trạng thái</th>
-                  <th scope="col" className="px-5 py-3"><span className="sr-only">Thao tác</span></th>
+                  <th scope="col" className="px-5 py-3 font-semibold">{tr("Tên file", "File name")}</th>
+                  <th scope="col" className="px-3 py-3 font-semibold">{tr("Loại", "Type")}</th>
+                  <th scope="col" className="px-3 py-3 font-semibold">{tr("Số trang", "Pages")}</th>
+                  <th scope="col" className="px-3 py-3 font-semibold">{tr("Trạng thái", "Status")}</th>
+                  <th scope="col" className="px-5 py-3"><span className="sr-only">{tr("Thao tác", "Actions")}</span></th>
                 </tr>
               </thead>
               <tbody>
                 {docs.length === 0 && (
                   <tr className="border-t border-slate-100">
                     <td colSpan={5} className="px-5 py-6 text-center text-ink-500">
-                      Chưa có tài liệu. Tải slide hoặc giáo trình ở ô bên dưới.
+                      {tr("Chưa có tài liệu. Tải slide hoặc giáo trình ở ô bên dưới.", "No materials yet. Upload slides or a textbook below.")}
                     </td>
                   </tr>
                 )}
@@ -649,9 +663,9 @@ function CoursesBody({
                       </span>
                     </td>
                     <td className="px-3 py-3">
-                      <span className={`pill ${kindStyle[d.kind]}`}>{d.kind}</span>
+                      <span className={`pill ${kindStyle[d.kind]}`}>{tr(...KIND_TEXT[d.kind])}</span>
                     </td>
-                    <td className="px-3 py-3 text-ink-500">{d.pages ?? "—"}</td>
+                    <td className="px-3 py-3 text-ink-500">{d.pages ? pagesText(d.pages, tr) : "—"}</td>
                     <td className="px-3 py-3">
                       <StatusPill doc={d} />
                     </td>
@@ -664,7 +678,7 @@ function CoursesBody({
             </table>
 
             <ul className="divide-y divide-slate-100 sm:hidden">
-              {docs.length === 0 && <li className="px-4 py-6 text-center text-sm text-ink-500">Chưa có tài liệu. Tải slide hoặc giáo trình ở ô bên dưới.</li>}
+              {docs.length === 0 && <li className="px-4 py-6 text-center text-sm text-ink-500">{tr("Chưa có tài liệu. Tải slide hoặc giáo trình ở ô bên dưới.", "No materials yet. Upload slides or a textbook below.")}</li>}
               {docs.map((d) => (
                 <li key={d.id ?? d.name} className="flex gap-3 px-4 py-3">
                   <FileIcon name={d.name} />
@@ -672,8 +686,8 @@ function CoursesBody({
                     <p className="break-all text-sm font-semibold text-ink-900">{d.name}</p>
                     {d.error && <p className="mt-0.5 text-xs font-medium text-rose-600">{d.error}</p>}
                     <p className="mt-1.5 flex flex-wrap gap-1.5">
-                      <span className={`pill ${kindStyle[d.kind]}`}>{d.kind}</span>
-                      {d.pages && <span className="pill bg-slate-100 text-ink-500">{d.pages}</span>}
+                      <span className={`pill ${kindStyle[d.kind]}`}>{tr(...KIND_TEXT[d.kind])}</span>
+                      {d.pages && <span className="pill bg-slate-100 text-ink-500">{pagesText(d.pages, tr)}</span>}
                       <StatusPill doc={d} />
                     </p>
                   </div>
@@ -687,7 +701,7 @@ function CoursesBody({
         <FadeUp delay={0.12}>
           <section aria-labelledby="upload-heading">
             <h2 id="upload-heading" className="sr-only">
-              Tải tài liệu lên
+              {tr("Tải tài liệu lên", "Upload materials")}
             </h2>
             <motion.label
               htmlFor="file-upload"
@@ -708,10 +722,10 @@ function CoursesBody({
             >
               <UploadCloud className="h-10 w-10 text-indigo-600" aria-hidden />
               <span className="text-base font-semibold text-ink-900">
-                Kéo-thả file vào đây hoặc <span className="text-gradient">chọn file</span>
+                {tr("Kéo-thả file vào đây hoặc", "Drop a file here or")} <span className="text-gradient">{tr("chọn file", "choose a file")}</span>
               </span>
-              <span className="text-sm text-ink-500">{uploadHint}</span>
-              <span className="text-xs text-ink-400">PDF quét (ảnh) chưa được hỗ trợ vì không có lớp chữ.</span>
+              <span className="text-sm text-ink-500">{tr(...uploadHint)}</span>
+              <span className="text-xs text-ink-400">{tr("PDF quét (ảnh) chưa được hỗ trợ vì không có lớp chữ.", "Scanned (image) PDFs are not supported: they have no text layer.")}</span>
               <input
                 ref={inputRef}
                 id="file-upload"
@@ -731,22 +745,22 @@ function CoursesBody({
       <Modal
         open={pendingFile !== null}
         onClose={() => setPendingFile(null)}
-        title="Tài liệu này thuộc loại nào?"
+        title={tr("Tài liệu này thuộc loại nào?", "What kind of document is this?")}
         description={pendingFile?.name}
         icon={<UploadCloud className="h-5 w-5" />}
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setPendingFile(null)}>
-              Huỷ
+              {tr("Huỷ", "Cancel")}
             </button>
             <button type="button" className="btn-primary" onClick={startUpload}>
-              Tải lên và lập chỉ mục
+              {tr("Tải lên và lập chỉ mục", "Upload and index")}
             </button>
           </>
         }
       >
         <fieldset className="space-y-2">
-          <legend className="sr-only">Loại tài liệu</legend>
+          <legend className="sr-only">{tr("Loại tài liệu", "Document type")}</legend>
           {docKinds.map((k) => (
             <label
               key={k}
@@ -756,8 +770,8 @@ function CoursesBody({
             >
               <input type="radio" name="kind" checked={pendingKind === k} onChange={() => setPendingKind(k)} className="mt-0.5 h-4 w-4 accent-indigo-600" />
               <span>
-                <span className="block text-sm font-semibold text-ink-900">{k}</span>
-                <span className="text-xs text-ink-500">{kindHelp[k]}</span>
+                <span className="block text-sm font-semibold text-ink-900">{tr(...KIND_TEXT[k])}</span>
+                <span className="text-xs text-ink-500">{tr(...kindHelp[k])}</span>
               </span>
             </label>
           ))}
@@ -767,39 +781,39 @@ function CoursesBody({
       <Modal
         open={toDelete !== null}
         onClose={() => setToDelete(null)}
-        title="Xoá tài liệu này?"
+        title={tr("Xoá tài liệu này?", "Delete this document?")}
         description={toDelete?.name}
         tone="danger"
         icon={<Trash2 className="h-5 w-5" />}
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setToDelete(null)} data-autofocus>
-              Huỷ
+              {tr("Huỷ", "Cancel")}
             </button>
             <button type="button" className="btn-danger" onClick={confirmDelete}>
-              Xoá tài liệu
+              {tr("Xoá tài liệu", "Delete document")}
             </button>
           </>
         }
       >
         <p className="text-sm text-ink-700">
-          File và toàn bộ đoạn đã lập chỉ mục sẽ bị xoá. Sau khi xoá, hỏi đáp sẽ không trích dẫn từ tài liệu này nữa.
+          {tr("File và toàn bộ đoạn đã lập chỉ mục sẽ bị xoá. Sau khi xoá, hỏi đáp sẽ không trích dẫn từ tài liệu này nữa.", "The file and all its indexed passages will be deleted. Answers will no longer cite it.")}
         </p>
       </Modal>
 
       <Modal
         open={goalOpen}
         onClose={closeGoal}
-        title={editingGoal ? "Sửa mục tiêu" : "Thêm mục tiêu"}
-        description={`Môn ${courseLabel}`}
+        title={editingGoal ? "Sửa mục tiêu" : tr("Thêm mục tiêu", "Add a goal")}
+        description={tr(`Môn ${courseLabel}`, `Course: ${courseLabel}`)}
         icon={<Target className="h-5 w-5" />}
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={closeGoal}>
-              Huỷ
+              {tr("Huỷ", "Cancel")}
             </button>
             <button type="submit" form="goal-form" className="btn-primary">
-              Lưu mục tiêu
+              {tr("Lưu mục tiêu", "Save goal")}
             </button>
           </>
         }
@@ -813,20 +827,20 @@ function CoursesBody({
           )}
           <div>
             <label htmlFor="goal-output" className="text-sm font-semibold text-ink-700">
-              Đầu ra mong muốn
+              {tr("Đầu ra mong muốn", "Desired outcome")}
             </label>
             <input
               id="goal-output"
               value={goalForm.output}
               onChange={(e) => setGoalForm({ ...goalForm, output: e.target.value })}
-              placeholder={current?.builtIn === false ? "Ví dụ: Đạt trên 8 điểm thi cuối kỳ" : "Ví dụ: Thi cuối kỳ CSDL đạt trên 8"}
+              placeholder={current?.builtIn === false ? tr("Ví dụ: Đạt trên 8 điểm thi cuối kỳ", "E.g. score above 8 in the final exam") : tr("Ví dụ: Thi cuối kỳ CSDL đạt trên 8", "E.g. score above 8 in the database final")}
               className="focus-ring mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm placeholder:text-ink-400"
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="goal-deadline" className="text-sm font-semibold text-ink-700">
-                Hạn chót
+                {tr("Hạn chót", "Deadline")}
               </label>
               <input
                 id="goal-deadline"
@@ -838,7 +852,7 @@ function CoursesBody({
             </div>
             <div>
               <label htmlFor="goal-priority" className="text-sm font-semibold text-ink-700">
-                Mức ưu tiên
+                {tr("Mức ưu tiên", "Priority")}
               </label>
               <select
                 id="goal-priority"
@@ -846,9 +860,11 @@ function CoursesBody({
                 onChange={(e) => setGoalForm({ ...goalForm, priority: e.target.value as Priority })}
                 className="focus-ring mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
               >
-                <option>Cao</option>
-                <option>Trung bình</option>
-                <option>Thấp</option>
+                {(Object.keys(PRIORITY_TEXT) as Priority[]).map((p) => (
+                  <option key={p} value={p}>
+                    {tr(...PRIORITY_TEXT[p])}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -858,65 +874,65 @@ function CoursesBody({
       <Modal
         open={goalToDelete !== null}
         onClose={() => setGoalToDelete(null)}
-        title="Xoá mục tiêu này?"
+        title={tr("Xoá mục tiêu này?", "Delete this goal?")}
         description={goalToDelete?.output}
         tone="danger"
         icon={<Trash2 className="h-5 w-5" />}
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setGoalToDelete(null)} data-autofocus>
-              Huỷ
+              {tr("Huỷ", "Cancel")}
             </button>
             <button type="button" className="btn-danger" onClick={confirmDeleteGoal}>
-              Xoá mục tiêu
+              {tr("Xoá mục tiêu", "Delete goal")}
             </button>
           </>
         }
       >
         <p className="text-sm text-ink-700">
           {goalToDelete && (goalToDelete.plans ?? 0) > 0
-            ? `Mục tiêu này đang có ${goalToDelete.plans} kế hoạch hoặc lộ trình. Xoá mục tiêu sẽ xoá cả chúng, cùng nhiệm vụ và nhật ký học đi kèm. Không hoàn tác được.`
-            : "Mục tiêu chưa có kế hoạch hay lộ trình nào gắn kèm. Bạn có thể đặt lại mục tiêu bất cứ lúc nào."}
+            ? tr(`Mục tiêu này đang có ${goalToDelete.plans} kế hoạch hoặc lộ trình. Xoá mục tiêu sẽ xoá cả chúng, cùng nhiệm vụ và nhật ký học đi kèm. Không hoàn tác được.`, `This goal has ${goalToDelete.plans} plans or roadmaps. Deleting it also deletes them, with their tasks and study logs. This cannot be undone.`)
+            : tr("Mục tiêu chưa có kế hoạch hay lộ trình nào gắn kèm. Bạn có thể đặt lại mục tiêu bất cứ lúc nào.", "No plan or roadmap is attached to this goal. You can set it again at any time.")}
         </p>
       </Modal>
 
       <Modal
         open={confirmCourses}
         onClose={() => !deletingCourses && setConfirmCourses(false)}
-        title={picked.length === 1 ? "Xoá môn học này?" : `Xoá ${picked.length} môn học?`}
+        title={picked.length === 1 ? tr("Xoá môn học này?", "Delete this course?") : tr(`Xoá ${picked.length} môn học?`, `Delete ${picked.length} courses?`)}
         description={courses.filter((c) => picked.includes(c.id)).map((c) => c.label).join("; ")}
         tone="danger"
         icon={<Trash2 className="h-5 w-5" />}
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setConfirmCourses(false)} disabled={deletingCourses} data-autofocus>
-              Huỷ
+              {tr("Huỷ", "Cancel")}
             </button>
             <button type="button" className="btn-danger" onClick={deleteCourses} disabled={deletingCourses}>
-              {deletingCourses ? "Đang xoá…" : "Xoá môn học"}
+              {deletingCourses ? "Đang xoá…" : tr("Xoá môn học", "Delete courses")}
             </button>
           </>
         }
       >
         <p className="text-sm text-ink-700">
-          Xoá môn sẽ xoá cả mục tiêu, lộ trình, kế hoạch, nhật ký học, báo cáo tuần, tài liệu bạn đã tải, câu hỏi luyện tập và hội thoại của môn đó. Không hoàn tác được.
-          {courses.some((c) => picked.includes(c.id) && c.builtIn) && " Tài liệu có sẵn dùng chung của môn không bị xoá; môn chỉ biến mất khỏi danh sách của bạn."}
+          {tr("Xoá môn sẽ xoá cả mục tiêu, lộ trình, kế hoạch, nhật ký học, báo cáo tuần, tài liệu bạn đã tải, câu hỏi luyện tập và hội thoại của môn đó. Không hoàn tác được.", "Deleting a course also deletes its goal, roadmap, plans, study log, weekly reports, your uploads, practice questions and conversations. This cannot be undone.")}
+          {courses.some((c) => picked.includes(c.id) && c.builtIn) && tr(" Tài liệu có sẵn dùng chung của môn không bị xoá; môn chỉ biến mất khỏi danh sách của bạn.", " The shared built-in materials are not deleted; the course just leaves your list.")}
         </p>
       </Modal>
 
       <Modal
         open={courseOpen}
         onClose={() => setCourseOpen(false)}
-        title="Thêm môn học"
-        description="Bất kỳ môn nào của ngành bạn đang học."
+        title={tr("Thêm môn học", "Add a course")}
+        description={tr("Bất kỳ môn nào của ngành bạn đang học.", "Any course in your field of study.")}
         icon={<BookOpen className="h-5 w-5" />}
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setCourseOpen(false)}>
-              Huỷ
+              {tr("Huỷ", "Cancel")}
             </button>
             <button type="submit" form="course-form" className="btn-primary">
-              Thêm môn
+              {tr("Thêm môn", "Add course")}
             </button>
           </>
         }
@@ -930,14 +946,14 @@ function CoursesBody({
           )}
           <div>
             <label htmlFor="course-name" className="text-sm font-semibold text-ink-700">
-              Tên môn học
+              {tr("Tên môn học", "Course name")}
             </label>
             <input
               id="course-name"
               value={courseForm.name}
               maxLength={80}
               onChange={(e) => setCourseForm({ ...courseForm, name: e.target.value })}
-              placeholder="Ví dụ: Marketing căn bản"
+              placeholder={tr("Ví dụ: Marketing căn bản", "E.g. Principles of Marketing")}
               className="focus-ring mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm placeholder:text-ink-400"
             />
           </div>

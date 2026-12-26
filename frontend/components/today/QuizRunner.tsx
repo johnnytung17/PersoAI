@@ -4,7 +4,9 @@ import { ArrowLeft, CheckCircle2, Flag, Lightbulb, XCircle } from "lucide-react"
 import { useEffect, useState } from "react";
 import { SourceModal, type SourceRef } from "@/components/ui/SourceModal";
 import { apiOrError } from "@/lib/api";
+import type { Pair, Tr } from "@/lib/i18n";
 import type { QuizItem } from "@/lib/mock";
+import { useLang } from "@/lib/i18n";
 
 export type QuizResult = {
   id: string;
@@ -20,7 +22,7 @@ type Feedback = { choice: number; correct: boolean; key: number; whyCorrect: str
 
 type Evidence = { id: string; loading: boolean; verdict?: "supports" | "contradicts" | "none" | "no_documents"; explanation?: string; source?: SourceRef | null; error?: string };
 
-const where = (s: SourceRef & { pages?: string }) => [s.doc, s.page ? `trang ${s.page}` : s.pages?.replace(/^tr\./, "trang ")].filter(Boolean).join(" · ");
+const where = (s: SourceRef & { pages?: string }, tr: Tr) => [s.doc, s.page ? `${tr("trang", "page")} ${s.page}` : s.pages?.replace(/^tr\./, tr("trang ", "pages "))].filter(Boolean).join(" · ");
 
 /** Sample items carry their key and are graded here; real items are graded by the server, which locks the first answer. */
 async function grade(item: QuizItem, choice: number): Promise<{ data: Feedback | null; error: string | null }> {
@@ -53,7 +55,7 @@ function readProgress(key: string | undefined, ids: string[]): Progress {
 export function QuizRunner({
   items,
   onFinish,
-  finishLabel = "Xem kết quả",
+  finishLabel,
   saveKey,
   onStart,
 }: {
@@ -65,6 +67,7 @@ export function QuizRunner({
   /** Called once the quiz has at least one answer, including answers restored from earlier today. */
   onStart?: () => void;
 }) {
+  const { tr } = useLang();
   const [saved] = useState(() => readProgress(saveKey, items.map((i) => i.id)));
   const [index, setIndex] = useState(saved.index);
   const [draft, setDraft] = useState<number | null>(null);
@@ -112,7 +115,7 @@ export function QuizRunner({
     setError(null);
     const { data, error: err } = await grade(item, draft);
     setBusy(false);
-    if (!data) return setError(err ?? "Chưa chấm được câu này. Bạn thử lại nhé.");
+    if (!data) return setError(err ?? tr("Chưa chấm được câu này. Bạn thử lại nhé.", "Could not grade this question. Please try again."));
     // The server keeps the first answer of the day; that one is shown if it differs from the current pick.
     setAnswers((a) => ({ ...a, [id]: data }));
     if (!data.source && item.key === undefined) void findEvidence(id);
@@ -122,7 +125,7 @@ export function QuizRunner({
   async function findEvidence(id: string) {
     setEvidence((e) => ({ ...e, [id]: { id, loading: true } }));
     const { data, error: err } = await apiOrError<Omit<Evidence, "id" | "loading">>("/study/evidence", { method: "POST", body: { itemId: Number(id) } });
-    setEvidence((e) => ({ ...e, [id]: { id, loading: false, ...(data ?? { error: err ?? "Chưa tìm được dẫn chứng lúc này." }) } }));
+    setEvidence((e) => ({ ...e, [id]: { id, loading: false, ...(data ?? { error: err ?? tr("Chưa tìm được dẫn chứng lúc này.", "No evidence found right now.") }) } }));
   }
 
   function next() {
@@ -148,10 +151,10 @@ export function QuizRunner({
       />
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold text-ink-500">
-          Câu {index + 1}/{items.length} · {item.topic}
-          {item.wrongCount ? <span className="ml-2 text-rose-700">sai {item.wrongCount} lần</span> : null}
+          {tr("Câu", "Question")} {index + 1}/{items.length} · {item.topic}
+          {item.wrongCount ? <span className="ml-2 text-rose-700">{tr(`sai ${item.wrongCount} lần`, `wrong ${item.wrongCount}×`)}</span> : null}
         </p>
-        {item.generated && <span className="pill bg-amber-50 text-amber-800">AI tạo – chưa duyệt</span>}
+        {item.generated && <span className="pill bg-amber-50 text-amber-800">{tr("AI tạo – chưa duyệt", "AI-made – not reviewed")}</span>}
       </div>
 
       <fieldset className="mt-2" disabled={answered}>
@@ -178,7 +181,7 @@ export function QuizRunner({
         {index > 0 && (
           <button type="button" className="btn-ghost mr-auto" disabled={busy} onClick={() => go(index - 1)}>
             <ArrowLeft className="h-4 w-4" aria-hidden />
-            Câu trước
+            {tr("Câu trước", "Previous")}
           </button>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -186,10 +189,10 @@ export function QuizRunner({
             <>
               <button type="button" className="btn-ghost" onClick={() => setHints((h) => ({ ...h, [item.id]: true }))} disabled={hints[item.id]}>
                 <Lightbulb className="h-4 w-4" aria-hidden />
-                Gợi ý
+                {tr("Gợi ý", "Hint")}
               </button>
               <button type="button" className="btn-primary" disabled={draft === null || busy} onClick={submit}>
-                {busy ? "Đang chấm…" : "Trả lời"}
+                {busy ? tr("Đang chấm…", "Grading…") : tr("Trả lời", "Answer")}
               </button>
             </>
           ) : (
@@ -197,11 +200,11 @@ export function QuizRunner({
               {item.generated && (
                 <button type="button" className="btn-ghost text-ink-500" aria-pressed={!!flags[item.id]} onClick={() => setFlags((f) => ({ ...f, [item.id]: !f[item.id] }))}>
                   <Flag className="h-4 w-4" aria-hidden />
-                  {flags[item.id] ? "Đã báo lỗi · không tính điểm" : "Báo lỗi câu này"}
+                  {flags[item.id] ? tr("Đã báo lỗi · không tính điểm", "Reported · not scored") : tr("Báo lỗi câu này", "Report this question")}
                 </button>
               )}
               <button type="button" className="btn-primary" onClick={next} data-autofocus>
-                {index === items.length - 1 ? finishLabel : "Câu tiếp"}
+                {index === items.length - 1 ? finishLabel ?? tr("Xem kết quả", "See results") : tr("Câu tiếp", "Next question")}
               </button>
             </>
           )}
@@ -213,24 +216,25 @@ export function QuizRunner({
 }
 
 type DotState = "todo" | "right" | "wrong" | "flagged";
-const DOT: Record<DotState, { cls: string; label: string }> = {
-  todo: { cls: "border-line bg-white text-ink-700", label: "chưa làm" },
-  right: { cls: "border-emerald-600 bg-emerald-50 text-emerald-800", label: "đúng" },
-  wrong: { cls: "border-rose-600 bg-rose-50 text-rose-800", label: "sai" },
-  flagged: { cls: "border-line bg-slate-100 text-ink-500", label: "đã báo lỗi" },
+const DOT: Record<DotState, { cls: string; label: Pair }> = {
+  todo: { cls: "border-line bg-white text-ink-700", label: ["chưa làm", "not answered"] },
+  right: { cls: "border-emerald-600 bg-emerald-50 text-emerald-800", label: ["đúng", "correct"] },
+  wrong: { cls: "border-rose-600 bg-rose-50 text-rose-800", label: ["sai", "wrong"] },
+  flagged: { cls: "border-line bg-slate-100 text-ink-500", label: ["đã báo lỗi", "reported"] },
 };
 
 /** One number per question; those after `reach` cannot be opened yet. */
 function Dots({ states, current, reach, onPick }: { states: DotState[]; current: number | null; reach: number; onPick: (i: number) => void }) {
+  const { tr } = useLang();
   return (
-    <ol className="flex flex-wrap gap-1.5" aria-label="Các câu hỏi">
+    <ol className="flex flex-wrap gap-1.5" aria-label={tr("Các câu hỏi", "Questions")}>
       {states.map((st, i) => (
         <li key={i}>
           <button
             type="button"
             disabled={i > reach}
             aria-current={i === current ? "step" : undefined}
-            aria-label={`Câu ${i + 1}: ${DOT[st].label}`}
+            aria-label={`${tr("Câu", "Question")} ${i + 1}: ${tr(...DOT[st].label)}`}
             onClick={() => onPick(i)}
             className={`focus-ring grid h-8 w-8 place-items-center rounded-lg border text-xs font-semibold disabled:cursor-default disabled:opacity-50 ${DOT[st].cls} ${i === current ? "ring-2 ring-indigo-600 ring-offset-1" : ""}`}
           >
@@ -244,6 +248,7 @@ function Dots({ states, current, reach, onPick }: { states: DotState[]; current:
 
 /** The choices; `answerKey` set means the question is answered and the right and wrong ones are marked. */
 function Options({ name, options, choice, answerKey, onPick }: { name: string; options: string[]; choice: number | null; answerKey?: number; onPick?: (i: number) => void }) {
+  const { tr } = useLang();
   const answered = answerKey !== undefined;
   return (
     <div className="mt-4 space-y-2">
@@ -265,8 +270,8 @@ function Options({ name, options, choice, answerKey, onPick }: { name: string; o
           >
             <input type="radio" name={name} checked={choice === i} onChange={() => onPick?.(i)} className="mt-1 h-4 w-4 accent-indigo-600" />
             <span className="flex-1 text-ink-900">{o}</span>
-            {isKey && <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-label="Đáp án đúng" />}
-            {isWrongPick && <XCircle className="h-5 w-5 shrink-0 text-rose-600" aria-label="Lựa chọn sai" />}
+            {isKey && <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-label={tr("Đáp án đúng", "Correct answer")} />}
+            {isWrongPick && <XCircle className="h-5 w-5 shrink-0 text-rose-600" aria-label={tr("Lựa chọn sai", "Wrong choice")} />}
           </label>
         );
       })}
@@ -276,37 +281,38 @@ function Options({ name, options, choice, answerKey, onPick }: { name: string; o
 
 /** Right or wrong, why, and the passage it comes from. */
 function Explanation({ item, feedback, evidence, onOpen }: { item: { source: string; key?: number }; feedback: Feedback; evidence?: Evidence; onOpen: (s: SourceRef) => void }) {
+  const { tr } = useLang();
   const correct = feedback.correct;
   return (
     <div className={`mt-4 rounded-lg border-l-4 px-4 py-3 text-sm ${correct ? "border-emerald-600 bg-emerald-50" : "border-rose-600 bg-rose-50"}`} role="status">
-      <p className="font-semibold text-ink-900">{correct ? "Đúng" : "Chưa đúng"}</p>
+      <p className="font-semibold text-ink-900">{correct ? tr("Đúng", "Correct") : tr("Chưa đúng", "Not quite")}</p>
       {feedback.whyCorrect && (
         <p className="mt-1 text-ink-700">
-          <span className="font-semibold">Vì sao đúng: </span>
+          <span className="font-semibold">{tr("Vì sao đúng: ", "Why it is right: ")}</span>
           {feedback.whyCorrect}
         </p>
       )}
       {!correct && feedback.whyWrong && (
         <p className="mt-1 text-ink-700">
-          <span className="font-semibold">Vì sao lựa chọn của bạn sai: </span>
+          <span className="font-semibold">{tr("Vì sao lựa chọn của bạn sai: ", "Why your choice is wrong: ")}</span>
           {feedback.whyWrong}
         </p>
       )}
-      {feedback.locked && <p className="mt-1 text-xs text-ink-500">Câu này đã được trả lời trước đó hôm nay; hệ thống giữ câu trả lời đầu tiên.</p>}
+      {feedback.locked && <p className="mt-1 text-xs text-ink-500">{tr("Câu này đã được trả lời trước đó hôm nay; hệ thống giữ câu trả lời đầu tiên.", "You already answered this today; the first answer counts.")}</p>}
       {feedback.source ? (
         <Citation source={feedback.source} onOpen={onOpen} />
       ) : evidence ? (
         <div className="mt-2 border-t border-line pt-2">
           {evidence.loading ? (
-            <p className="text-xs text-ink-500">Đang tìm dẫn chứng trong tài liệu môn…</p>
+            <p className="text-xs text-ink-500">{tr("Đang tìm dẫn chứng trong tài liệu môn…", "Looking for evidence in the course materials…")}</p>
           ) : evidence.source ? (
             <>
               {evidence.verdict === "contradicts" && (
-                <p className="rounded bg-amber-50 px-2 py-1 font-semibold text-amber-800">Tài liệu có vẻ không khớp với đáp án của câu hỏi. Bạn nên kiểm tra lại đáp án.</p>
+                <p className="rounded bg-amber-50 px-2 py-1 font-semibold text-amber-800">{tr("Tài liệu có vẻ không khớp với đáp án của câu hỏi. Bạn nên kiểm tra lại đáp án.", "The material does not seem to match the answer key. Please double-check it.")}</p>
               )}
               {evidence.explanation && (
                 <p className="mt-1 text-ink-700">
-                  <span className="font-semibold">AI giải thích theo đoạn trích: </span>
+                  <span className="font-semibold">{tr("AI giải thích theo đoạn trích: ", "AI explanation from the passage: ")}</span>
                   {evidence.explanation}
                 </p>
               )}
@@ -314,13 +320,13 @@ function Explanation({ item, feedback, evidence, onOpen }: { item: { source: str
             </>
           ) : (
             <p className="text-xs text-ink-500">
-              {evidence.error ?? (evidence.verdict === "no_documents" ? "Môn này chưa có tài liệu để trích dẫn. Hãy tải tài liệu môn lên." : "Chưa tìm được đoạn nào trong tài liệu môn chứng minh đáp án này.")}
+              {evidence.error ?? (evidence.verdict === "no_documents" ? tr("Môn này chưa có tài liệu để trích dẫn. Hãy tải tài liệu môn lên.", "This course has no material to cite. Upload the course materials.") : tr("Chưa tìm được đoạn nào trong tài liệu môn chứng minh đáp án này.", "No passage in the course materials supports this answer."))}
             </p>
           )}
         </div>
       ) : item.key !== undefined ? (
         <p className="mt-2 text-xs text-ink-500">
-          Đọc lại: <span className="font-semibold text-indigo-700">{item.source}</span>
+          {tr("Đọc lại:", "Read again:")} <span className="font-semibold text-indigo-700">{item.source}</span>
         </p>
       ) : null}
     </div>
@@ -329,12 +335,13 @@ function Explanation({ item, feedback, evidence, onOpen }: { item: { source: str
 
 /** The quoted passage with its document and page; the button opens the page itself. */
 function Citation({ source, onOpen }: { source: SourceRef; onOpen: (s: SourceRef) => void }) {
+  const { tr } = useLang();
   return (
     <div className="mt-2 border-t border-line pt-2">
-      <p className="text-xs text-ink-500">Trích từ tài liệu</p>
+      <p className="text-xs text-ink-500">{tr("Trích từ tài liệu", "Quoted from the material")}</p>
       <p className="mt-0.5 italic text-ink-700">“{source.quote}”</p>
       <button type="button" className="focus-ring mt-1 rounded text-left text-xs font-semibold text-indigo-700 hover:underline" onClick={() => onOpen(source)}>
-        Xem {where(source)}
+        {tr("Xem", "View")} {where(source, tr)}
       </button>
     </div>
   );
@@ -353,7 +360,7 @@ export function goalState(results: QuizResult[], goal: QuizGoal): "met" | "misse
 
 export function QuizSummary({
   results,
-  wrongNote = "được đưa vào hàng đợi làm lại, hỏi lại trước buổi học kế tiếp của môn này.",
+  wrongNote,
   goal,
   onReread,
 }: {
@@ -363,6 +370,7 @@ export function QuizSummary({
   /** Back to the lesson, offered when the goal was missed. */
   onReread?: () => void;
 }) {
+  const { tr } = useLang();
   const [shown, setShown] = useState<number | null>(null);
   const [source, setSource] = useState<SourceRef | null>(null);
   const counted = results.filter((r) => !r.flagged);
@@ -379,30 +387,30 @@ export function QuizSummary({
         <span className="text-2xl font-semibold">
           {counted.length - wrong}/{counted.length}
         </span>{" "}
-        <span className="text-sm text-ink-500">câu đúng</span>
+        <span className="text-sm text-ink-500">{tr("câu đúng", "correct")}</span>
         {goal && state && (
           <span className={`ml-2 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 align-middle text-sm font-semibold ${state === "met" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
-            {state === "met" ? "Đạt mục tiêu" : state === "missed" ? `Chưa đạt, thiếu ${goal.need - correct} câu` : `Chưa đủ câu để xét (mới có ${counted.length}/${goal.total})`}
+            {state === "met" ? tr("Đạt mục tiêu", "Goal met") : state === "missed" ? tr(`Chưa đạt, thiếu ${goal.need - correct} câu`, `Not yet, ${goal.need - correct} short`) : tr(`Chưa đủ câu để xét (mới có ${counted.length}/${goal.total})`, `Too few questions to judge (${counted.length}/${goal.total})`)}
           </span>
         )}
       </p>
       {goal && (
         <>
-          <div className="relative mt-2 h-2 rounded-full bg-line" role="progressbar" aria-label={`Mục tiêu đúng ${goal.need}/${goal.total} câu`} aria-valuemin={0} aria-valuemax={goal.total} aria-valuenow={correct}>
+          <div className="relative mt-2 h-2 rounded-full bg-line" role="progressbar" aria-label={tr(`Mục tiêu đúng ${goal.need}/${goal.total} câu`, `Goal: ${goal.need}/${goal.total} correct`)} aria-valuemin={0} aria-valuemax={goal.total} aria-valuenow={correct}>
             <span className={`absolute inset-y-0 left-0 rounded-full ${state === "met" ? "bg-emerald-600" : "bg-amber-500"}`} style={{ width: `${Math.min(100, (correct / goal.total) * 100)}%` }} />
             <span className="absolute -top-1 h-4 w-0.5 bg-ink-900" style={{ left: `${Math.min(99.5, (goal.need / goal.total) * 100)}%` }} />
           </div>
-          <p className="mt-1.5 text-xs text-ink-500">Vạch đen là mục tiêu {goal.need} câu, tính theo lần làm đầu.</p>
+          <p className="mt-1.5 text-xs text-ink-500">{tr(`Vạch đen là mục tiêu ${goal.need} câu, tính theo lần làm đầu.`, `The black mark is the goal of ${goal.need}, counted on the first attempt.`)}</p>
         </>
       )}
       <div className="mt-3">
         <Dots states={results.map((r) => (r.flagged ? "flagged" : r.correct ? "right" : "wrong"))} current={shown} reach={reviewable ? results.length - 1 : -1} onPick={(i) => setShown(i === shown ? null : i)} />
-        {reviewable && <p className="mt-1.5 text-xs text-ink-500">Bấm số để xem lại câu hỏi.</p>}
+        {reviewable && <p className="mt-1.5 text-xs text-ink-500">{tr("Bấm số để xem lại câu hỏi.", "Press a number to read the question again.")}</p>}
       </div>
       {picked?.review && (
         <div className="mt-3 rounded-lg border border-line p-4">
           <p className="text-sm font-semibold text-ink-500">
-            Câu {shown! + 1} · {picked.topic}
+            {tr("Câu", "Question")} {shown! + 1} · {picked.topic}
           </p>
           <fieldset className="mt-1" disabled>
             <legend className="whitespace-pre-line font-semibold text-ink-900">{picked.review.stem}</legend>
@@ -411,7 +419,7 @@ export function QuizSummary({
           <Explanation item={{ source: "" }} feedback={picked.review.feedback} evidence={picked.review.evidence?.loading ? undefined : picked.review.evidence} onOpen={setSource} />
         </div>
       )}
-      <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Kết quả theo chủ đề">
+      <ul className="mt-3 flex flex-wrap gap-1.5" aria-label={tr("Kết quả theo chủ đề", "Results by topic")}>
         {topics.map((t) => {
           const rs = counted.filter((r) => r.topic === t);
           return (
@@ -424,17 +432,17 @@ export function QuizSummary({
           );
         })}
       </ul>
-      {wrong > 0 && <p className="mt-3 text-sm text-ink-500">{wrong} câu sai {wrongNote}</p>}
+      {wrong > 0 && <p className="mt-3 text-sm text-ink-500">{tr(`${wrong} câu sai`, `${wrong} wrong —`)} {wrongNote ?? tr("được đưa vào hàng đợi làm lại, hỏi lại trước buổi học kế tiếp của môn này.", "added to the redo queue and asked again before your next session of this course.")}</p>}
       {state === "missed" && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {reviewable && firstWrong >= 0 && (
             <button type="button" className="btn-secondary px-3 py-1.5 text-sm" onClick={() => setShown(firstWrong)}>
-              Xem {wrong} câu sai
+              {tr(`Xem ${wrong} câu sai`, `See ${wrong} wrong`)}
             </button>
           )}
           {onReread && (
             <button type="button" className="btn-ghost px-3 py-1.5 text-sm" onClick={onReread}>
-              Đọc lại tài liệu
+              {tr("Đọc lại tài liệu", "Reread the material")}
             </button>
           )}
         </div>

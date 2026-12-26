@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, X } from "lucide-react";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { useLang } from "@/lib/i18n";
 
 type Toast = { id: number; message: string };
 type ToastCtx = { show: (message: string) => void };
@@ -14,6 +15,7 @@ export function useToast() {
 }
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const { tr } = useLang();
   const [toasts, setToasts] = useState<Toast[]>([]);
   const nextId = useRef(1);
 
@@ -57,7 +59,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => dismiss(t.id)}
                 className="focus-ring rounded-lg p-1 text-ink-400 hover:bg-slate-100 hover:text-ink-700"
-                aria-label="Đóng thông báo"
+                aria-label={tr("Đóng thông báo", "Dismiss notification")}
               >
                 <X className="h-4 w-4" aria-hidden />
               </button>

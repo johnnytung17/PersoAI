@@ -6,6 +6,7 @@ import { api, API_URL } from "@/lib/api";
 import { onGotoPage, reportViewing } from "@/lib/assistant";
 import { keyPoints, slideDeck } from "@/lib/mock";
 import { TaskBrief, type Task } from "./TaskCard";
+import { useLang } from "@/lib/i18n";
 
 // Study Corner: read slides right on the page (no new tab). The only entry point to Q&A is the floating "Ask Assistant" button;
 // the Assistant still knows the page being viewed via reportViewing.
@@ -21,6 +22,7 @@ type ViewerProps = {
 };
 
 function SlideViewer({ file, total, startPage, image = false, slide, aside }: ViewerProps) {
+  const { tr } = useLang();
   const [page, setPage] = useState(startPage);
   const [draft, setDraft] = useState(String(startPage));
   // Full screen uses the browser Fullscreen API on the viewer; Esc leaves it, ← → turn pages while it is on.
@@ -60,14 +62,14 @@ function SlideViewer({ file, total, startPage, image = false, slide, aside }: Vi
 
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
-      <section ref={box} aria-label={`Tài liệu ${file}`} className={`min-w-0 overflow-hidden rounded-lg border border-line ${full ? "flex h-screen flex-col rounded-none border-0 bg-white" : ""}`}>
+      <section ref={box} aria-label={tr(`Tài liệu ${file}`, `Document ${file}`)} className={`min-w-0 overflow-hidden rounded-lg border border-line ${full ? "flex h-screen flex-col rounded-none border-0 bg-white" : ""}`}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line bg-white px-4 py-3">
           <span className="min-w-0 basis-full break-all text-sm font-semibold text-indigo-600 sm:flex-1 sm:basis-auto">{file}</span>
           <div className="flex items-center gap-1.5 text-sm text-ink-500">
-            <button type="button" className="focus-ring grid h-7 w-7 place-items-center rounded border border-line-strong hover:bg-slate-50 disabled:opacity-40" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Trang trước">
+            <button type="button" className="focus-ring grid h-7 w-7 place-items-center rounded border border-line-strong hover:bg-slate-50 disabled:opacity-40" onClick={() => go(page - 1)} disabled={page <= 1} aria-label={tr("Trang trước", "Previous page")}>
               <ChevronLeft className="h-4 w-4" aria-hidden />
             </button>
-            <label htmlFor="slide-page">Trang</label>
+            <label htmlFor="slide-page">{tr("Trang", "Page")}</label>
             <input
               id="slide-page"
               inputMode="numeric"
@@ -78,18 +80,18 @@ function SlideViewer({ file, total, startPage, image = false, slide, aside }: Vi
               className="focus-ring h-7 w-9 rounded border border-line-strong text-center text-ink-900"
             />
             <span>/ {total}</span>
-            <button type="button" className="focus-ring grid h-7 w-7 place-items-center rounded border border-line-strong hover:bg-slate-50 disabled:opacity-40" onClick={() => go(page + 1)} disabled={page >= total} aria-label="Trang sau">
+            <button type="button" className="focus-ring grid h-7 w-7 place-items-center rounded border border-line-strong hover:bg-slate-50 disabled:opacity-40" onClick={() => go(page + 1)} disabled={page >= total} aria-label={tr("Trang sau", "Next page")}>
               <ChevronRight className="h-4 w-4" aria-hidden />
             </button>
             <button
               type="button"
               className="focus-ring ml-1 inline-flex h-7 items-center gap-1.5 rounded border border-line-strong px-2 text-[13px] font-semibold text-indigo-600 hover:bg-slate-50"
               onClick={toggleFull}
-              aria-label={full ? "Thoát toàn màn hình" : "Xem toàn màn hình"}
-              title={full ? "Thoát toàn màn hình (Esc)" : "Xem toàn màn hình"}
+              aria-label={full ? tr("Thoát toàn màn hình", "Exit full screen") : tr("Xem toàn màn hình", "Full screen")}
+              title={full ? tr("Thoát toàn màn hình (Esc)", "Exit full screen (Esc)") : tr("Xem toàn màn hình", "Full screen")}
             >
               {full ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}
-              <span className="hidden sm:inline">{full ? "Thu nhỏ" : "Toàn màn hình"}</span>
+              <span className="hidden sm:inline">{full ? tr("Thu nhỏ", "Shrink") : tr("Toàn màn hình", "Full screen")}</span>
             </button>
           </div>
         </div>
@@ -106,7 +108,7 @@ function SlideViewer({ file, total, startPage, image = false, slide, aside }: Vi
                   ? "relative mx-auto min-h-[160px] w-full max-w-[760px] overflow-hidden rounded bg-white shadow-lift"
                   : "relative mx-auto min-h-[200px] w-full max-w-[680px] overflow-hidden rounded bg-white p-4 pb-7 shadow-lift sm:aspect-[16/10] sm:min-h-0 sm:p-[5%]"
             }
-            aria-label={`Trang ${page}`}
+            aria-label={tr(`Trang ${page}`, `Page ${page}`)}
           >
             {slide(page, full)}
             {!image && <span className="absolute bottom-[3%] right-[3%] text-[10px] text-ink-400">{page}</span>}
@@ -121,6 +123,7 @@ function SlideViewer({ file, total, startPage, image = false, slide, aside }: Vi
 
 /** Sample content (offline / demo data): one hand-written slide deck about GROUP BY. */
 export function StudyCorner() {
+  const { tr } = useLang();
   return (
     <SlideViewer
       file={slideDeck.file}
@@ -152,13 +155,13 @@ export function StudyCorner() {
             )}
           </>
         ) : (
-          <div className="grid h-full place-items-center text-center text-[clamp(11px,2.2vw,15px)] text-ink-400">Trang {page} của tài liệu</div>
+          <div className="grid h-full place-items-center text-center text-[clamp(11px,2.2vw,15px)] text-ink-400">{tr(`Trang ${page} của tài liệu`, `Page ${page} of the document`)}</div>
         );
       }}
       aside={
         <section aria-labelledby="key-points" className="rounded-lg border border-line p-4 sm:p-5">
           <h3 id="key-points" className="text-base font-semibold text-ink-900">
-            Ý chính cần nắm
+            {tr("Ý chính cần nắm", "Key points")}
           </h3>
           <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-ink-700">
             {keyPoints.map((k) => (
@@ -178,6 +181,7 @@ type DocItem = { id: string; name: string };
  * When the task has no document, or the original PDF is not available (an older upload, or a .docx/.txt), it falls back to the task summary.
  */
 export function TaskStudyCorner({ task, courseId }: { task: Task; courseId?: string | null }) {
+  const { tr } = useLang();
   const [doc, setDoc] = useState<{ id: string; name: string; total: number } | null | "loading">("loading");
 
   useEffect(() => {
@@ -196,7 +200,7 @@ export function TaskStudyCorner({ task, courseId }: { task: Task; courseId?: str
     };
   }, [task.material, courseId]);
 
-  if (doc === "loading") return <p className="text-sm text-ink-500">Đang tải tài liệu…</p>;
+  if (doc === "loading") return <p className="text-sm text-ink-500">{tr("Đang tải tài liệu…", "Loading the document…")}</p>;
   if (!doc) return <TaskBrief task={task} />;
   return (
     <SlideViewer
@@ -210,7 +214,7 @@ export function TaskStudyCorner({ task, courseId }: { task: Task; courseId?: str
         <img
           key={page}
           src={`${API_URL}/api/documents/${doc.id}/page/${page}?width=${full ? 1600 : 1100}`}
-          alt={`Trang ${page} của ${doc.name}`}
+          alt={tr(`Trang ${page} của ${doc.name}`, `Page ${page} of ${doc.name}`)}
           className={full ? "block h-auto max-h-[calc(100vh-140px)] w-auto max-w-full object-contain" : "block h-auto w-full"}
         />
       )}

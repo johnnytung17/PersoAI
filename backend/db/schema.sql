@@ -694,3 +694,6 @@ CREATE TABLE IF NOT EXISTS revoked_session (
   sid        TEXT PRIMARY KEY,
   revoked_at TIMESTAMPTZ NOT NULL
 );
+
+-- Display language of the account: 'vi' (subject terms in English) or 'en' (all English).
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'vi' CHECK (lang IN ('vi', 'en'));

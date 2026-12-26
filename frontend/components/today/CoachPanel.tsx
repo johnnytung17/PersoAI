@@ -6,6 +6,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { LEVEL, type SkillStat } from "@/components/insights/InsightsPanel";
 import { api } from "@/lib/api";
 import { storeCourse } from "@/lib/courses";
+import type { Pair } from "@/lib/i18n";
+import { useLang } from "@/lib/i18n";
 
 type CoachItem = {
   kind: "setup" | "review" | "sql" | "task" | "overdue" | "topic";
@@ -37,7 +39,7 @@ export type Coach = {
   skills: SkillStat[];
 };
 
-const ACTION: Record<CoachItem["kind"], string> = { setup: "Chọn giờ", review: "Làm lại", sql: "Làm lại", task: "Mở", overdue: "Xếp lại", topic: "Luyện" };
+const ACTION: Record<CoachItem["kind"], Pair> = { setup: ["Chọn giờ", "Set hours"], review: ["Làm lại", "Redo"], sql: ["Làm lại", "Redo"], task: ["Mở", "Open"], overdue: ["Xếp lại", "Reschedule"], topic: ["Luyện", "Practice"] };
 
 function useCoach() {
   const [data, setData] = useState<Coach | null>(null);
@@ -57,6 +59,7 @@ function useCoach() {
  * Fixed rules on the server; nothing here is written by AI.
  */
 export function CoachPanel({ shownTask, header, children }: { shownTask?: { title: string; courseId: string | null }; header?: ReactNode; children?: ReactNode }) {
+  const { tr } = useLang();
   const router = useRouter();
   const data = useCoach();
   const [open, setOpen] = useState(false);
@@ -79,10 +82,10 @@ export function CoachPanel({ shownTask, header, children }: { shownTask?: { titl
     }
   }
 
-  const meta = (i: CoachItem) => [i.time, `${i.minutes} phút${!i.fits && data && data.freeToday > 0 ? " (có thể không đủ giờ)" : ""}`, i.reason].filter(Boolean).join(" · ");
+  const meta = (i: CoachItem) => [i.time, `${i.minutes} ${tr("phút", "min")}${!i.fits && data && data.freeToday > 0 ? tr(" (có thể không đủ giờ)", " (may not fit)") : ""}`, i.reason].filter(Boolean).join(" · ");
   const action = (i: CoachItem, cls: string) => (
-    <button type="button" className={`${cls} shrink-0 px-3 py-1.5 text-xs`} onClick={() => go(i)} aria-label={`${ACTION[i.kind]}: ${i.title}`}>
-      {ACTION[i.kind]}
+    <button type="button" className={`${cls} shrink-0 px-3 py-1.5 text-xs`} onClick={() => go(i)} aria-label={`${tr(...ACTION[i.kind])}: ${i.title}`}>
+      {tr(...ACTION[i.kind])}
     </button>
   );
 
@@ -94,21 +97,21 @@ export function CoachPanel({ shownTask, header, children }: { shownTask?: { titl
         {setup && (
           <button type="button" className="btn-ghost px-2 py-1.5 text-sm" title={setup.reason} onClick={() => go(setup)}>
             <CalendarClock className="h-4 w-4" aria-hidden />
-            Chọn giờ rảnh
+            {tr("Chọn giờ rảnh", "Set free hours")}
           </button>
         )}
       </div>
       {children}
       {main && data && (
-        <section aria-label="Nên làm thêm hôm nay" className="mb-3 px-1">
+        <section aria-label={tr("Nên làm thêm hôm nay", "Also worth doing today")} className="mb-3 px-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <p className="min-w-0 flex-1 basis-48 text-sm text-ink-500 [overflow-wrap:anywhere]">
-              Gợi ý thêm: <span className="text-ink-900">{main.title}</span> · {main.minutes} phút
+              {tr("Gợi ý thêm:", "Suggestion:")} <span className="text-ink-900">{main.title}</span> · {main.minutes} {tr("phút", "min")}
             </p>
             {action(main, "btn-ghost")}
             {rest.length > 0 && (
               <button type="button" className="btn-ghost shrink-0 px-3 py-1.5 text-xs text-ink-500" aria-expanded={open} aria-controls="coach-rest" onClick={() => setOpen((o) => !o)}>
-                {open ? "Thu gọn" : `+${rest.length} việc`}
+                {open ? tr("Thu gọn", "Collapse") : tr(`+${rest.length} việc`, `+${rest.length} more`)}
                 <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
               </button>
             )}
@@ -125,7 +128,7 @@ export function CoachPanel({ shownTask, header, children }: { shownTask?: { titl
                 </li>
               ))}
             </ol>
-            {data.hasFreeSlots && <p className="text-xs text-ink-500">{data.freeToday > 0 ? `Còn ${data.freeToday} phút rảnh hôm nay` : "Hôm nay không còn giờ rảnh"}</p>}
+            {data.hasFreeSlots && <p className="text-xs text-ink-500">{data.freeToday > 0 ? tr(`Còn ${data.freeToday} phút rảnh hôm nay`, `${data.freeToday} free minutes left today`) : tr("Hôm nay không còn giờ rảnh", "No free time left today")}</p>}
           </div>
         </section>
       )}
@@ -135,19 +138,20 @@ export function CoachPanel({ shownTask, header, children }: { shownTask?: { titl
 
 /** Every course side by side: time, deadline, reviews due and topic levels. */
 export function CourseOverview() {
+  const { tr } = useLang();
   const data = useCoach();
   if (!data || data.courses.length < 2) return null;
   return (
     <section aria-labelledby="all-courses" className="card mt-6 p-5 sm:p-6">
       <h2 id="all-courses" className="text-base font-semibold text-ink-900">
-        Tất cả các môn
+        {tr("Tất cả các môn", "All courses")}
       </h2>
-      <p className="mt-1 text-sm text-ink-500">Gợi ý chia quỹ {data.budget} phút/tuần theo mức ưu tiên và hạn chót của từng môn.</p>
+      <p className="mt-1 text-sm text-ink-500">{tr(`Gợi ý chia quỹ ${data.budget} phút/tuần theo mức ưu tiên và hạn chót của từng môn.`, `Suggested split of your ${data.budget} min/week by priority and deadline.`)}</p>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[620px] text-left text-sm">
           <thead className="text-ink-500">
             <tr>
-              {["Môn", "Hạn chót", "Nên dành", "Đã học tuần này", "Cần làm lại", "Chủ đề"].map((h) => (
+              {[tr("Môn", "Course"), tr("Hạn chót", "Deadline"), tr("Nên dành", "Suggested"), tr("Đã học tuần này", "Studied this week"), tr("Cần làm lại", "To redo"), tr("Chủ đề", "Topics")].map((h) => (
                 <th key={h} scope="col" className="py-2 pr-4 font-semibold">
                   {h}
                 </th>
@@ -160,11 +164,11 @@ export function CourseOverview() {
                 <th scope="row" className="py-2.5 pr-4 font-semibold text-ink-900">
                   {c.name}
                 </th>
-                <td className="py-2.5 pr-4">{c.daysLeft === null ? "Chưa có" : c.daysLeft === 0 ? "Hôm nay" : `Còn ${c.daysLeft} ngày`}</td>
-                <td className="py-2.5 pr-4">{c.share ? `${c.share} phút/tuần` : "Chưa có lộ trình"}</td>
-                <td className="py-2.5 pr-4">{c.planned ? `${c.logged}/${c.planned} phút` : "Chưa có kế hoạch"}</td>
-                <td className="py-2.5 pr-4">{c.due ? `${c.due} câu` : "Không có"}</td>
-                <td className="py-2.5">{c.topics ? `${c.strong} làm tốt, ${c.weak} cần ôn, tổng ${c.topics}` : "Chưa có"}</td>
+                <td className="py-2.5 pr-4">{c.daysLeft === null ? tr("Chưa có", "None") : c.daysLeft === 0 ? tr("Hôm nay", "Today") : tr(`Còn ${c.daysLeft} ngày`, `${c.daysLeft} days left`)}</td>
+                <td className="py-2.5 pr-4">{c.share ? tr(`${c.share} phút/tuần`, `${c.share} min/week`) : tr("Chưa có lộ trình", "No roadmap")}</td>
+                <td className="py-2.5 pr-4">{c.planned ? tr(`${c.logged}/${c.planned} phút`, `${c.logged}/${c.planned} min`) : tr("Chưa có kế hoạch", "No plan")}</td>
+                <td className="py-2.5 pr-4">{c.due ? tr(`${c.due} câu`, `${c.due} questions`) : tr("Không có", "None")}</td>
+                <td className="py-2.5">{c.topics ? tr(`${c.strong} làm tốt, ${c.weak} cần ôn, tổng ${c.topics}`, `${c.strong} strong, ${c.weak} to review, ${c.topics} total`) : tr("Chưa có", "None")}</td>
               </tr>
             ))}
           </tbody>
@@ -176,6 +180,7 @@ export function CourseOverview() {
 
 /** Results by thinking skill; `onPractice` writes new questions of one skill. */
 export function SkillList({ skills, onPractice, busy, disabled }: { skills: SkillStat[]; onPractice?: (skill: SkillStat["skill"]) => void; busy?: string | null; disabled?: boolean }) {
+  const { tr } = useLang();
   return (
     <ul className="mt-2 divide-y divide-line">
       {skills.map((s) => (
@@ -183,16 +188,16 @@ export function SkillList({ skills, onPractice, busy, disabled }: { skills: Skil
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-900">
               {s.label}
-              <span className={`pill ${LEVEL[s.level].cls}`}>{LEVEL[s.level].label}</span>
+              <span className={`pill ${LEVEL[s.level].cls}`}>{tr(...LEVEL[s.level].label)}</span>
             </p>
             <p className="text-xs text-ink-500">
-              {SKILL_HINT[s.skill]}
-              {s.total > 0 && ` · đúng ${s.correct}/${s.total}`}
+              {tr(...SKILL_HINT[s.skill])}
+              {s.total > 0 && tr(` · đúng ${s.correct}/${s.total}`, ` · ${s.correct}/${s.total} correct`)}
             </p>
           </div>
           {onPractice && (
-            <button type="button" className="btn-ghost shrink-0 px-3 py-1.5 text-xs" disabled={disabled} onClick={() => onPractice(s.skill)} aria-label={`Luyện kỹ năng ${s.label}`}>
-              {busy === s.skill ? "Đang tạo…" : "Luyện"}
+            <button type="button" className="btn-ghost shrink-0 px-3 py-1.5 text-xs" disabled={disabled} onClick={() => onPractice(s.skill)} aria-label={tr(`Luyện kỹ năng ${s.label}`, `Practise the skill ${s.label}`)}>
+              {busy === s.skill ? tr("Đang tạo…", "Creating…") : tr("Luyện", "Practice")}
             </button>
           )}
         </li>
@@ -201,9 +206,9 @@ export function SkillList({ skills, onPractice, busy, disabled }: { skills: Skil
   );
 }
 
-const SKILL_HINT: Record<SkillStat["skill"], string> = {
-  remember: "Nhận ra khái niệm, định nghĩa",
-  understand: "Giải thích, phân biệt",
-  apply: "Dùng vào tình huống, bài tập",
-  analyze: "So sánh, tìm nguyên nhân",
+const SKILL_HINT: Record<SkillStat["skill"], Pair> = {
+  remember: ["Nhận ra khái niệm, định nghĩa", "Recognise concepts and definitions"],
+  understand: ["Giải thích, phân biệt", "Explain and tell apart"],
+  apply: ["Dùng vào tình huống, bài tập", "Use in situations and exercises"],
+  analyze: ["So sánh, tìm nguyên nhân", "Compare and find causes"],
 };

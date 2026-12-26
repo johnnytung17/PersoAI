@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
+import { useLang } from "@/lib/i18n";
 
 type ModalProps = {
   open: boolean;
@@ -32,6 +33,7 @@ export function Modal({
   footer,
   size = "md",
 }: ModalProps) {
+  const { tr } = useLang();
   const titleId = useId();
   const descId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -133,7 +135,7 @@ export function Modal({
                 type="button"
                 onClick={onClose}
                 className="focus-ring -mr-1 rounded-xl p-2 text-ink-400 transition hover:bg-slate-100 hover:text-ink-700"
-                aria-label="Đóng hộp thoại"
+                aria-label={tr("Đóng hộp thoại", "Close dialog")}
               >
                 <X className="h-5 w-5" aria-hidden />
               </button>

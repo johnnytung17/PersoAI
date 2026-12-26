@@ -1,4 +1,5 @@
 // All sample (mock) data for PersoAI — no backend.
+import type { Pair } from "./i18n";
 
 export const user = {
   name: "Tùng",
@@ -26,37 +27,37 @@ export const todayLabel = "Thứ Năm, 05/11/2026";
 export const todayIso = "2026-11-05";
 export const weekProgress = "Tuần 2 · 3/5 nhiệm vụ xong";
 
-export type NavItem = { href: string; label: string; short: string };
+export type NavItem = { href: string; label: Pair; short: Pair };
 
 // Top bar (Coursera style): the main working pages.
 export const navItems: NavItem[] = [
-  { href: "/", label: "Hôm nay", short: "Hôm nay" },
-  { href: "/ke-hoach", label: "Kế hoạch tuần", short: "Kế hoạch" },
-  { href: "/lo-trinh", label: "Lộ trình", short: "Lộ trình" },
-  { href: "/mon-hoc", label: "Môn học & tài liệu", short: "Môn học" },
-  { href: "/luyen-tap", label: "Luyện tập", short: "Luyện tập" },
-  { href: "/bao-cao", label: "Báo cáo tuần", short: "Báo cáo" },
+  { href: "/", label: ["Hôm nay", "Today"], short: ["Hôm nay", "Today"] },
+  { href: "/ke-hoach", label: ["Kế hoạch tuần", "Weekly plan"], short: ["Kế hoạch", "Plan"] },
+  { href: "/lo-trinh", label: ["Lộ trình", "Roadmap"], short: ["Lộ trình", "Roadmap"] },
+  { href: "/mon-hoc", label: ["Môn học & tài liệu", "Courses"], short: ["Môn học", "Courses"] },
+  { href: "/luyen-tap", label: ["Luyện tập", "Practice"], short: ["Luyện tập", "Practice"] },
+  { href: "/bao-cao", label: ["Báo cáo tuần", "Weekly report"], short: ["Báo cáo", "Report"] },
 ];
 
 // Avatar menu: profile, redo survey, privacy.
 export const accountItems: NavItem[] = [
-  { href: "/ho-so", label: "Hồ sơ học tập", short: "Hồ sơ" },
-  { href: "/gio-ranh", label: "Giờ rảnh", short: "Giờ rảnh" },
-  { href: "/khao-sat", label: "Khảo sát lại", short: "Khảo sát" },
-  { href: "/quyen-rieng-tu", label: "Quyền riêng tư", short: "Riêng tư" },
+  { href: "/ho-so", label: ["Hồ sơ học tập", "Study profile"], short: ["Hồ sơ", "Profile"] },
+  { href: "/gio-ranh", label: ["Giờ rảnh", "Free hours"], short: ["Giờ rảnh", "Free hours"] },
+  { href: "/khao-sat", label: ["Khảo sát lại", "Redo survey"], short: ["Khảo sát", "Survey"] },
+  { href: "/quyen-rieng-tu", label: ["Quyền riêng tư", "Privacy"], short: ["Riêng tư", "Privacy"] },
 ];
 
-export const pageTitles: Record<string, string> = {
-  "/": "Hôm nay",
-  "/ke-hoach": "Kế hoạch tuần",
-  "/lo-trinh": "Lộ trình",
-  "/mon-hoc": "Môn học & tài liệu",
-  "/luyen-tap": "Luyện tập",
-  "/gio-ranh": "Giờ rảnh",
-  "/bao-cao": "Báo cáo tuần",
-  "/ho-so": "Hồ sơ học tập",
-  "/khao-sat": "Khảo sát",
-  "/quyen-rieng-tu": "Quyền riêng tư",
+export const pageTitles: Record<string, Pair> = {
+  "/": ["Hôm nay", "Today"],
+  "/ke-hoach": ["Kế hoạch tuần", "Weekly plan"],
+  "/lo-trinh": ["Lộ trình", "Roadmap"],
+  "/mon-hoc": ["Môn học & tài liệu", "Courses & materials"],
+  "/luyen-tap": ["Luyện tập", "Practice"],
+  "/gio-ranh": ["Giờ rảnh", "Free hours"],
+  "/bao-cao": ["Báo cáo tuần", "Weekly report"],
+  "/ho-so": ["Hồ sơ học tập", "Study profile"],
+  "/khao-sat": ["Khảo sát", "Survey"],
+  "/quyen-rieng-tu": ["Quyền riêng tư", "Privacy"],
 };
 
 /* ---------------- Screen 1 — Today ---------------- */
@@ -274,7 +275,7 @@ export type WeeklyReport = {
   version?: number;
 };
 
-export const reportNote = "Số liệu từ nhật ký, không suy đoán năng lực";
+export const reportNote: Pair = ["Số liệu từ nhật ký, không suy đoán năng lực", "Figures come from your study log, with no guess about ability"];
 
 export const reports: WeeklyReport[] = [
   {
@@ -348,7 +349,7 @@ export const documents: Doc[] = [
   { name: "DeThi_2025_scan.pdf", kind: "Tham khảo", status: "Lỗi", error: scannedError },
 ];
 
-export const uploadHint = "PDF có chữ, DOCX, TXT · tối đa 20 MB";
+export const uploadHint: Pair = ["PDF có chữ, DOCX, TXT · tối đa 20 MB", "Text PDF, DOCX, TXT · up to 20 MB"];
 
 /* ---------------- Profile ---------------- */
 
@@ -363,6 +364,9 @@ export type ProfileField = {
 };
 
 export const profileMaxChars = 2000;
+
+export const profileSampleTextEn =
+  "I am a third-year Information Technology student. This term I take Databases and Python Programming, and I aim to score above 8 in the final exam on 20/12. Each week I can study about 4 hours on my own, about 45 minutes per sitting, and I study best in the evening. I am busy all Wednesday and Thursday evening from 18:00 to 22:00 because of a part-time job of about 8 hours a week, and I rest on Sunday. I am fairly confident with the concepts and basic statements but often mix up JOIN and GROUP BY. I learn best by doing exercises and reading code examples, and I want explanations in English.";
 
 export const profileSampleText =
   "Mình là sinh viên năm 3 ngành Công nghệ thông tin. Kỳ này mình học Cơ sở dữ liệu và Lập trình Python, mục tiêu là đạt trên 8 điểm thi cuối kỳ, thi vào ngày 20/12. Mỗi tuần mình tự học được khoảng 4 tiếng, mỗi buổi liền khoảng 45 phút, học tốt nhất vào buổi tối. Mình bận cả ngày thứ Tư và tối thứ Năm từ 18h đến 22h vì đi làm thêm khoảng 8 giờ mỗi tuần, Chủ Nhật mình nghỉ. Mình khá tự tin ở phần khái niệm và câu lệnh cơ bản nhưng hay nhầm giữa JOIN và GROUP BY. Mình học tốt nhất khi làm bài tập và xem ví dụ code, muốn được giải thích bằng tiếng Việt.";
@@ -387,31 +391,31 @@ export const profileFields: ProfileField[] = [
 /* ---------------- Privacy ---------------- */
 
 // Must match what the backend really puts in its Claude prompts (qa, profile-extract, roadmap, plan-generator, report, study).
-export const privacySent = [
-  "Hỏi đáp: câu hỏi của bạn, vài lượt trò chuyện gần nhất và các đoạn trích tài liệu liên quan.",
-  "Khảo sát: đoạn bạn tự kể về việc học, để trích thành hồ sơ.",
-  "Lộ trình và kế hoạch: mục tiêu, hạn chót, tên tài liệu và phần hồ sơ về việc học (năm học, ngành, điểm mạnh, chỗ hay nhầm, cách học, giờ học ưa thích, quỹ giờ).",
-  "Kế hoạch tuần: các khung giờ bạn không học được, chỉ gồm ngày và giờ, không kèm lý do bận.",
-  "Báo cáo tuần: tên nhiệm vụ, số phút học và kết quả làm bài.",
-  "Tạo câu hỏi luyện tập: các đoạn chữ trong tài liệu bạn chọn; câu hỏi bạn tải lên khi tìm dẫn chứng; ảnh hoặc trang quét khi bạn dùng tính năng đọc ảnh.",
+export const privacySent: Pair[] = [
+  ["Hỏi đáp: câu hỏi của bạn, vài lượt trò chuyện gần nhất và các đoạn trích tài liệu liên quan.", "Q&A: your question, a few recent chat turns and the related excerpts from your materials."],
+  ["Khảo sát: đoạn bạn tự kể về việc học, để trích thành hồ sơ.", "Survey: what you write about your studies, to extract your profile."],
+  ["Lộ trình và kế hoạch: mục tiêu, hạn chót, tên tài liệu và phần hồ sơ về việc học (năm học, ngành, điểm mạnh, chỗ hay nhầm, cách học, giờ học ưa thích, quỹ giờ).", "Roadmap and plan: goals, deadlines, document names and the study part of your profile (year, major, strengths, common mistakes, study style, preferred hours, weekly hours)."],
+  ["Kế hoạch tuần: các khung giờ bạn không học được, chỉ gồm ngày và giờ, không kèm lý do bận.", "Weekly plan: the times you cannot study, as day and time only, without the reason."],
+  ["Báo cáo tuần: tên nhiệm vụ, số phút học và kết quả làm bài.", "Weekly report: task names, minutes studied and quiz results."],
+  ["Tạo câu hỏi luyện tập: các đoạn chữ trong tài liệu bạn chọn; câu hỏi bạn tải lên khi tìm dẫn chứng; ảnh hoặc trang quét khi bạn dùng tính năng đọc ảnh.", "Practice questions: text passages of the documents you choose; your uploaded questions when looking for evidence; images or scanned pages when you use image reading."],
 ];
 
-export const privacyNotSent = [
-  "Mật khẩu, email và tên trong tài khoản của bạn.",
-  "Ghi chú trong nhật ký học.",
-  "Tin nhắn giữa bạn và mentor.",
+export const privacyNotSent: Pair[] = [
+  ["Mật khẩu, email và tên trong tài khoản của bạn.", "Your password, email and account name."],
+  ["Ghi chú trong nhật ký học.", "Notes in your study log."],
+  ["Tin nhắn giữa bạn và mentor.", "Messages between you and your mentor."],
 ];
 
 /* ---------------- v0.3 — Study session (SES, HND) ---------------- */
 
 export type SessionStepKey = "retest" | "study" | "practice" | "log" | "quiz";
 
-export const sessionSteps: { key: SessionStepKey; label: string; hint: string }[] = [
-  { key: "retest", label: "Làm lại câu sai", hint: "Trước nội dung mới" },
-  { key: "study", label: "Góc học tập", hint: "Slide và ý chính" },
-  { key: "practice", label: "Thực hành SQL", hint: "Chạy thật, chấm tự động" },
-  { key: "log", label: "Ghi nhật ký", hint: "Trạng thái, số phút" },
-  { key: "quiz", label: "Bài luyện cuối buổi", hint: "10–20 câu · tuỳ độ dài nhiệm vụ" },
+export const sessionSteps: { key: SessionStepKey; label: Pair; hint: Pair }[] = [
+  { key: "retest", label: ["Làm lại câu sai", "Redo wrong answers"], hint: ["Trước nội dung mới", "Before new content"] },
+  { key: "study", label: ["Góc học tập", "Study Corner"], hint: ["Slide và ý chính", "Slides and key points"] },
+  { key: "practice", label: ["Thực hành SQL", "SQL practice"], hint: ["Chạy thật, chấm tự động", "Runs for real, auto-graded"] },
+  { key: "log", label: ["Ghi nhật ký", "Study log"], hint: ["Trạng thái, số phút", "Status, minutes"] },
+  { key: "quiz", label: ["Bài luyện cuối buổi", "End-of-session quiz"], hint: ["10–20 câu · tuỳ độ dài nhiệm vụ", "10–20 questions · depends on task length"] },
 ];
 
 export type QuizItem = {

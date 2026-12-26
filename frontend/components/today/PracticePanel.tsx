@@ -3,6 +3,7 @@
 import { CheckCircle2, ChevronDown, Circle, Database, Eye, Lightbulb, Loader2, Play, RotateCw, Send, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 type Status = "Đạt" | "Chưa đạt" | "Chưa làm";
 type Ex = { id: number; title: string; topic: string; level: string | null; kind: "sql_select" | "sql_dml"; prompt: string; attempts: number; status: Status };
@@ -50,6 +51,7 @@ function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] })
 // comparing result sets, not by AI (BR-13). Nothing here is simulated: when the server is unreachable the panel says so.
 // `review`: the exercises due for review today instead of those of a task.
 export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (passed: number, total: number) => void; review?: boolean }) {
+  const { tr } = useLang();
   const [data, setData] = useState<ListRes | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [list, setList] = useState<Ex[]>([]);
@@ -65,7 +67,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
     setLoadError(null);
     const res = await apiOrError<ListRes>(`/practice/exercises${review ? "?review=1" : ""}`);
     if (!res.data) {
-      setLoadError(res.error ?? "Không tải được bài thực hành.");
+      setLoadError(res.error ?? tr("Không tải được bài thực hành.", "Could not load the exercises."));
       return;
     }
     setData(res.data);
@@ -90,22 +92,22 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
   if (loadError) {
     return (
       <div role="alert" className="rounded-lg border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm text-rose-900">
-        <p className="font-semibold">Chưa mở được phần thực hành SQL</p>
+        <p className="font-semibold">{tr("Chưa mở được phần thực hành SQL", "SQL practice could not be opened")}</p>
         <p className="mt-1">{loadError}</p>
         <button type="button" className="btn-secondary mt-3" onClick={() => void load()}>
           <RotateCw className="h-4 w-4" aria-hidden />
-          Thử lại
+          {tr("Thử lại", "Try again")}
         </button>
       </div>
     );
   }
   const ex = list.find((e) => e.id === currentId);
-  if (data && !list.length) return <p className="text-sm text-ink-700">Hôm nay không còn bài SQL nào cần làm lại.</p>;
+  if (data && !list.length) return <p className="text-sm text-ink-700">{tr("Hôm nay không còn bài SQL nào cần làm lại.", "No SQL exercise left to redo today.")}</p>;
   if (!data || !ex) {
     return (
       <p className="flex items-center gap-2 text-sm text-ink-500" role="status">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-        Đang tải bài thực hành…
+        {tr("Đang tải bài thực hành…", "Loading exercises…")}
       </p>
     );
   }
@@ -131,7 +133,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
     const res = await apiOrError<Result>(`/practice/${action}`, { method: "POST", body: { exerciseId: ex!.id, taskId, sql, hintLevel: hint ? 2 : 0 } });
     setBusy(null);
     if (!res.data) {
-      setResult({ kind: "error", message: res.error ?? "Không chạy được câu lệnh." });
+      setResult({ kind: "error", message: res.error ?? tr("Không chạy được câu lệnh.", "Could not run the statement.") });
       return;
     }
     setResult(res.data);
@@ -145,7 +147,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
     setBusy("hint");
     const res = await apiOrError<{ available: boolean; text: string }>("/practice/hint", { method: "POST", body: { exerciseId: ex!.id, level: 2 } });
     setBusy(null);
-    setHint(res.data?.text ?? res.error ?? "Chưa lấy được gợi ý.");
+    setHint(res.data?.text ?? res.error ?? tr("Chưa lấy được gợi ý.", "No hint available right now."));
   }
 
   async function showSolution() {
@@ -153,7 +155,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
     const res = await apiOrError<{ solution: string; counted: boolean }>("/practice/solution", { method: "POST", body: { exerciseId: ex!.id, taskId } });
     setBusy(null);
     if (!res.data) {
-      setResult({ kind: "error", message: res.error ?? "Chưa lấy được lời giải." });
+      setResult({ kind: "error", message: res.error ?? tr("Chưa lấy được lời giải.", "No solution available right now.") });
       return;
     }
     setSolution(res.data.solution);
@@ -163,7 +165,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <ol className="flex flex-wrap gap-2" aria-label={review ? "Bài SQL cần làm lại" : "Bài thực hành của nhiệm vụ"}>
+        <ol className="flex flex-wrap gap-2" aria-label={review ? tr("Bài SQL cần làm lại", "SQL exercises to redo") : tr("Bài thực hành của nhiệm vụ", "This task's exercises")}>
           {list.map((e) => (
             <li key={e.id}>
               <button
@@ -175,11 +177,11 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
                 }`}
               >
                 {e.status === "Đạt" ? (
-                  <CheckCircle2 className={`h-4 w-4 ${e.id === currentId ? "text-white" : "text-emerald-600"}`} aria-label="Đạt" />
+                  <CheckCircle2 className={`h-4 w-4 ${e.id === currentId ? "text-white" : "text-emerald-600"}`} aria-label={tr("Đạt", "Passed")} />
                 ) : e.status === "Chưa đạt" ? (
-                  <XCircle className={`h-4 w-4 ${e.id === currentId ? "text-white" : "text-rose-600"}`} aria-label="Chưa đạt" />
+                  <XCircle className={`h-4 w-4 ${e.id === currentId ? "text-white" : "text-rose-600"}`} aria-label={tr("Chưa đạt", "Not passed")} />
                 ) : (
-                  <Circle className="h-4 w-4" aria-label="Chưa làm" />
+                  <Circle className="h-4 w-4" aria-label={tr("Chưa làm", "Not started")} />
                 )}
                 {e.title}
               </button>
@@ -187,9 +189,9 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
           ))}
         </ol>
         <p className="text-sm text-ink-500">
-          {!review && `Hoàn thành khi đạt ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} bài · `}
+          {!review && tr(`Hoàn thành khi đạt ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} bài · `, `Done at ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} passed · `)}
           <span className="font-semibold text-ink-900">
-            đang đạt {passed}/{list.length}
+            {tr("đang đạt", "passed")} {passed}/{list.length}
           </span>
         </p>
       </div>
@@ -201,14 +203,14 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
               <h3 className="text-lg font-semibold text-ink-900">
                 {ex.title} · {ex.topic}
               </h3>
-              {ex.attempts > 0 && <span className="text-xs text-ink-500">{ex.attempts} lần nộp</span>}
+              {ex.attempts > 0 && <span className="text-xs text-ink-500">{tr(`${ex.attempts} lần nộp`, `${ex.attempts} submissions`)}</span>}
             </div>
             <p className="mt-1 text-[15px] text-ink-700">{ex.prompt}</p>
           </div>
 
           <div>
             <label htmlFor="sql-editor" className="text-sm font-semibold text-ink-700">
-              Câu SQL của bạn
+              {tr("Câu SQL của bạn", "Your SQL")}
             </label>
             <textarea
               id="sql-editor"
@@ -216,19 +218,19 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
               onChange={(e) => setSql(e.target.value)}
               spellCheck={false}
               rows={6}
-              placeholder={ex.kind === "sql_dml" ? "INSERT, UPDATE hoặc DELETE" : "SELECT …"}
+              placeholder={ex.kind === "sql_dml" ? tr("INSERT, UPDATE hoặc DELETE", "INSERT, UPDATE or DELETE") : "SELECT …"}
               className="focus-ring mt-1.5 w-full resize-y rounded-lg border border-line-strong bg-muted px-3 py-2.5 font-mono text-[13px] leading-6 text-ink-900"
             />
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button type="button" className="btn-secondary" onClick={() => void run("run")} disabled={busy !== null || !sql.trim()}>
                 {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-                Chạy
+                {tr("Chạy", "Run")}
               </button>
               <button type="button" className="btn-primary" onClick={() => void run("submit")} disabled={busy !== null || !sql.trim() || ex.status === "Đạt"}>
                 {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
-                Nộp
+                {tr("Nộp", "Submit")}
               </button>
-              <span className="ml-auto text-xs text-ink-400">1 lệnh · tối đa 2 giây, 200 dòng · luôn ROLLBACK</span>
+              <span className="ml-auto text-xs text-ink-400">{tr("1 lệnh · tối đa 2 giây, 200 dòng · luôn ROLLBACK", "1 statement · max 2 s, 200 rows · always ROLLBACK")}</span>
             </div>
           </div>
 
@@ -237,8 +239,8 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
               <>
                 <p className="text-xs text-ink-500">
                   {result.rows.length}
-                  {result.truncated ? "+" : ""} dòng · {result.ms} ms · đã hoàn tác (ROLLBACK)
-                  {result.truncated ? " · chỉ hiện 200 dòng đầu" : ""}
+                  {result.truncated ? "+" : ""} {tr("dòng", "rows")} · {result.ms} ms · {tr("đã hoàn tác (ROLLBACK)", "rolled back (ROLLBACK)")}
+                  {result.truncated ? tr(" · chỉ hiện 200 dòng đầu", " · first 200 rows only") : ""}
                 </p>
                 <ResultTable columns={result.columns} rows={result.rows} />
               </>
@@ -246,11 +248,11 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
             {result?.kind === "changed" && (
               <>
                 <p className="text-xs text-ink-500">
-                  Đã thay đổi {result.rowCount} dòng · {result.ms} ms · đã hoàn tác (ROLLBACK), dữ liệu gốc không đổi
+                  {tr(`Đã thay đổi ${result.rowCount} dòng · ${result.ms} ms · đã hoàn tác (ROLLBACK), dữ liệu gốc không đổi`, `${result.rowCount} rows changed · ${result.ms} ms · rolled back, the original data is unchanged`)}
                 </p>
                 {result.after && (
                   <>
-                    <p className="text-xs font-semibold text-ink-500">Bảng ngay sau lệnh của bạn (trước khi hoàn tác)</p>
+                    <p className="text-xs font-semibold text-ink-500">{tr("Bảng ngay sau lệnh của bạn (trước khi hoàn tác)", "The table right after your statement (before rollback)")}</p>
                     <ResultTable columns={result.after.columns} rows={result.after.rows} />
                   </>
                 )}
@@ -259,21 +261,21 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
             {result?.kind === "error" && (
               <p className="rounded-lg border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm text-rose-900">
                 {result.message}
-                {result.counted && <span className="mt-1 block text-xs text-rose-800">Lần nộp này được tính là chưa đạt.</span>}
+                {result.counted && <span className="mt-1 block text-xs text-rose-800">{tr("Lần nộp này được tính là chưa đạt.", "This submission counts as not passed.")}</span>}
               </p>
             )}
             {result?.kind === "pass" && (
               <p className="flex items-center gap-2 rounded-lg border-l-4 border-emerald-600 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
                 <CheckCircle2 className="h-5 w-5" aria-hidden />
-                {review ? "Đạt, kết quả khớp đáp án." : "Đạt — kết quả khớp đáp án. Bài được tính vào tiêu chí của nhiệm vụ."}
+                {review ? tr("Đạt, kết quả khớp đáp án.", "Passed: the result matches the answer.") : tr("Đạt — kết quả khớp đáp án. Bài được tính vào tiêu chí của nhiệm vụ.", "Passed — the result matches. It counts towards the task criteria.")}
               </p>
             )}
             {result?.kind === "fail" && (
               <div className="rounded-lg border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm">
-                <p className="font-semibold text-rose-900">Chưa đạt · {result.diff}</p>
+                <p className="font-semibold text-rose-900">{tr("Chưa đạt", "Not passed")} · {result.diff}</p>
                 {result.examples.length > 0 && (
                   <>
-                    <p className="mt-2 text-xs font-semibold text-ink-500">Ví dụ dòng còn thiếu</p>
+                    <p className="mt-2 text-xs font-semibold text-ink-500">{tr("Ví dụ dòng còn thiếu", "Examples of missing rows")}</p>
                     <div className="mt-1">
                       <ResultTable columns={result.exampleColumns} rows={result.examples} />
                     </div>
@@ -284,12 +286,12 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
 
             {ex.status !== "Đạt" && !solution && (result?.kind === "fail" || ex.status === "Chưa đạt") && (
               <div className="rounded-lg border border-line p-4">
-                <p className="text-sm font-semibold text-ink-900">Gợi ý theo bậc</p>
+                <p className="text-sm font-semibold text-ink-900">{tr("Gợi ý theo bậc", "Step-by-step hints")}</p>
                 {hint && (
                   <p className="mt-2 flex gap-2 text-sm text-ink-700">
                     <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
                     <span>
-                      <span className="font-semibold">Khái niệm: </span>
+                      <span className="font-semibold">{tr("Khái niệm: ", "Concept: ")}</span>
                       {hint}
                     </span>
                   </p>
@@ -298,12 +300,12 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
                   {!hint && (
                     <button type="button" className="btn-ghost px-3 py-1.5" onClick={() => void showHint()} disabled={busy !== null}>
                       <Lightbulb className="h-4 w-4" aria-hidden />
-                      Gợi ý
+                      {tr("Gợi ý", "Hint")}
                     </button>
                   )}
                   <button type="button" className="btn-ghost px-3 py-1.5 text-ink-500" onClick={() => void showSolution()} disabled={busy !== null}>
                     <Eye className="h-4 w-4" aria-hidden />
-                    Xem lời giải{failedSubmits < 3 ? " (tính chưa đạt)" : ""}
+                    {tr("Xem lời giải", "Show solution")}{failedSubmits < 3 ? tr(" (tính chưa đạt)", " (counts as not passed)") : ""}
                   </button>
                 </div>
               </div>
@@ -311,9 +313,9 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
 
             {solution && (
               <div className="rounded-lg border border-line p-4">
-                <p className="text-sm font-semibold text-ink-900">Lời giải tham khảo</p>
+                <p className="text-sm font-semibold text-ink-900">{tr("Lời giải tham khảo", "Reference solution")}</p>
                 <pre className="mt-2 overflow-x-auto rounded bg-ink-900 px-3 py-2 font-mono text-[12.5px] leading-5 text-white">{solution}</pre>
-                <p className="mt-2 text-xs text-ink-500">Bài xem lời giải khi chưa làm đúng được tính chưa đạt và sẽ hỏi lại từ ngày mai.</p>
+                <p className="mt-2 text-xs text-ink-500">{tr("Bài xem lời giải khi chưa làm đúng được tính chưa đạt và sẽ hỏi lại từ ngày mai.", "Viewing the solution before solving counts as not passed; it comes back from tomorrow.")}</p>
               </div>
             )}
           </div>
@@ -328,7 +330,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
           >
             <Database className="h-4 w-4 text-indigo-600" aria-hidden />
             <span id="schema-heading" className="flex-1 text-sm font-semibold text-ink-900">
-              Lược đồ CSDL mẫu
+              {tr("Lược đồ CSDL mẫu", "Sample database schema")}
             </span>
             <ChevronDown className={`h-4 w-4 text-ink-500 transition-transform ${schemaOpen ? "rotate-180" : ""}`} aria-hidden />
           </button>
