@@ -7,7 +7,11 @@ import { MakeupDialog } from "./MakeupDialog";
 import { useToast } from "@/components/ui/Toast";
 import { api, apiOrError } from "@/lib/api";
 import { onCourseChange, readStoredCourse, storeCourse } from "@/lib/courses";
+import type { Pair } from "@/lib/i18n";
 import { logStatuses, otherTasksToday, todayTask as mockTask, todayTaskId, weekProgress, type LogStatus, type OtherTask } from "@/lib/mock";
+import { useLang } from "@/lib/i18n";
+
+const STATUS_TEXT: Record<LogStatus, Pair> = { Xong: ["Xong", "Done"], "Đang làm": ["Đang làm", "In progress"], "Bỏ qua": ["Bỏ qua", "Skipped"] };
 
 export type Task = typeof mockTask & { id: string };
 type Other = OtherTask & { id: string };
@@ -28,6 +32,7 @@ type TodayResponse = {
  * offline (today could not be loaded; the page shows a retry screen, never the sample task).
  */
 export function useToday() {
+  const { tr } = useLang();
   const [task, setTask] = useState<Task>({ ...mockTask, id: todayTaskId });
   const [others, setOthers] = useState<Other[]>(otherTasksToday.map((t, i) => ({ ...t, id: `mock-${i}` })));
   const [weekLabel, setWeekLabel] = useState(weekProgress);
@@ -49,7 +54,7 @@ export function useToday() {
     // A failed refresh of the open course keeps the session on screen (answers may not be saved yet).
     if (!d) return setStatus((s) => (s === "live" && !switching ? s : "offline"));
     if (d.task) setTask(d.task);
-    setOthers(d.others.filter((o) => o.status === "Đã xong" || o.status === "Quá hạn") as Other[]);
+    setOthers(d.others.filter((o) => o.status === tr("Đã xong", "Done") || o.status === "Quá hạn") as Other[]);
     setWeekLabel(d.weekLabel);
     setCourses(d.courses ?? []);
     setInfo({ hasPlan: d.hasPlan, hasTask: d.task !== null, dateLabel: d.dateLabel, courseId: d.courseId ?? null, courseName: d.courseName ?? null });
@@ -67,9 +72,10 @@ export function useToday() {
 
 /** Every course that has a plan this week, with how many tasks are still open today. Shown only when there are two or more. */
 export function TodayCourses({ courses, courseId }: { courses: TodayCourse[]; courseId: string | null }) {
+  const { tr } = useLang();
   if (courses.length < 2) return null;
   return (
-    <div className="scrollbar-thin flex gap-2 overflow-x-auto p-0.5" role="group" aria-label="Môn học hôm nay">
+    <div className="scrollbar-thin flex gap-2 overflow-x-auto p-0.5" role="group" aria-label={tr("Môn học hôm nay", "Today's courses")}>
       {courses.map((c) => (
         <button
           key={c.courseId}
@@ -82,7 +88,7 @@ export function TodayCourses({ courses, courseId }: { courses: TodayCourse[]; co
         >
           {c.courseName}
           <span className={`ml-2 text-xs font-normal ${c.openToday > 0 ? "text-amber-700" : "text-ink-500"}`}>
-            {c.tasksToday === 0 ? "không có việc" : c.openToday > 0 ? `${c.openToday} việc hôm nay` : "đã xong"}
+            {c.tasksToday === 0 ? tr("không có việc", "nothing today") : c.openToday > 0 ? tr(`${c.openToday} việc hôm nay`, `${c.openToday} to do today`) : tr("đã xong", "done")}
           </span>
         </button>
       ))}
@@ -92,10 +98,11 @@ export function TodayCourses({ courses, courseId }: { courses: TodayCourse[]; co
 
 /** The "Study Corner" for a real task: what to do, what counts as done, and which document to read (the slide viewer is sample-only). */
 export function TaskBrief({ task }: { task: Task }) {
+  const { tr } = useLang();
   return (
     <section aria-labelledby="brief-heading" className="card space-y-4 p-5 sm:p-6">
       <h3 id="brief-heading" className="text-base font-semibold text-ink-900">
-        Việc cần làm
+        {tr("Việc cần làm", "To do")}
       </h3>
       <dl className="space-y-3.5 text-sm">
         <div className="flex items-start gap-3">
@@ -103,7 +110,7 @@ export function TaskBrief({ task }: { task: Task }) {
             <Target className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <dt className="text-ink-500">Đầu ra</dt>
+            <dt className="text-ink-500">{tr("Đầu ra", "Output")}</dt>
             <dd className="font-semibold text-ink-900">{task.output}</dd>
           </div>
         </div>
@@ -112,7 +119,7 @@ export function TaskBrief({ task }: { task: Task }) {
             <Flag className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <dt className="text-ink-500">Tiêu chí hoàn thành</dt>
+            <dt className="text-ink-500">{tr("Tiêu chí hoàn thành", "Done when")}</dt>
             <dd className="font-semibold text-ink-900">{task.criteria}</dd>
           </div>
         </div>
@@ -121,13 +128,13 @@ export function TaskBrief({ task }: { task: Task }) {
             <FileText className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <dt className="text-ink-500">Tài liệu</dt>
-            <dd className="break-words font-semibold text-indigo-600 [overflow-wrap:anywhere]">{task.material || "Không chỉ định"}</dd>
+            <dt className="text-ink-500">{tr("Tài liệu", "Material")}</dt>
+            <dd className="break-words font-semibold text-indigo-600 [overflow-wrap:anywhere]">{task.material || tr("Không chỉ định", "Not specified")}</dd>
           </div>
         </div>
       </dl>
       <p className="border-t border-line pt-3 text-sm text-ink-700">
-        Đọc phần liên quan trong tài liệu, rồi bấm “Hỏi AI” ở góc dưới bên phải để hỏi. Trợ lý chỉ trả lời từ tài liệu của môn này và trích dẫn nguồn.
+        {tr("Đọc phần liên quan trong tài liệu, rồi bấm “Hỏi AI” ở góc dưới bên phải để hỏi. Trợ lý chỉ trả lời từ tài liệu của môn này và trích dẫn nguồn.", "Read the relevant part of the material, then use “Ask AI” at the bottom right for questions. The assistant answers only from this course's materials and cites them.")}
       </p>
     </section>
   );
@@ -176,10 +183,11 @@ export function TaskBanner({
   /** The score the task asks for, and whether it was reached (null while unknown). */
   goal?: { need: number; total: number } | null;
   goalMet: boolean | null;
-  /** A finished task's steps were opened again with "Xem lại". */
+  /** A finished task's steps were opened again with tr("Xem lại", "Review"). */
   review: boolean;
   onReview: (open: boolean) => void;
 }) {
+  const { tr } = useLang();
   const finished = task.status === "Xong";
   const folded = finished && !quizPending && !review;
   const next = steps.find((s) => !s.done && !s.locked);
@@ -190,17 +198,17 @@ export function TaskBanner({
           <CheckCircle2 className="h-7 w-7 shrink-0 text-emerald-600" aria-hidden />
           <div className="min-w-0 flex-1 basis-52">
             <h2 id="task-heading" className="text-lg font-semibold leading-snug text-emerald-800">
-              Đã hoàn thành nhiệm vụ hôm nay
+              {tr("Đã hoàn thành nhiệm vụ hôm nay", "Today's task is done")}
             </h2>
             <p className="text-sm text-ink-500 [overflow-wrap:anywhere]">
-              {task.title} · {task.minutes} phút{score ? ` · bài luyện ${score}` : ""}
-              {goalMet === null ? "" : goalMet ? " · đạt mục tiêu" : " · chưa đạt mục tiêu"}
-              {quizPending ? " · còn bài luyện" : ""}
+              {task.title} · {task.minutes} {tr("phút", "min")}{score ? tr(` · bài luyện ${score}`, ` · quiz ${score}`) : ""}
+              {goalMet === null ? "" : goalMet ? tr(" · đạt mục tiêu", " · goal met") : tr(" · chưa đạt mục tiêu", " · goal not met")}
+              {quizPending ? tr(" · còn bài luyện", " · quiz left") : ""}
             </p>
           </div>
           {!quizPending && (
             <button type="button" className="btn-ghost px-3 py-1.5 text-sm" aria-expanded={review} onClick={() => onReview(!review)}>
-              {review ? "Thu gọn" : "Xem lại"}
+              {review ? tr("Thu gọn", "Collapse") : tr("Xem lại", "Review")}
             </button>
           )}
         </div>
@@ -213,8 +221,8 @@ export function TaskBanner({
             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-ink-500">
               <span>
                 {courseName ? `${courseName} · ` : ""}
-                {task.minutes} phút{task.status === "Bỏ qua" ? " · Bỏ qua" : ""}
-                {goal ? ` · Mục tiêu: đúng từ ${goal.need}/${goal.total}` : ""}
+                {task.minutes} {tr("phút", "min")}{task.status === "Bỏ qua" ? tr(" · Bỏ qua", " · Skipped") : ""}
+                {goal ? tr(` · Mục tiêu: đúng từ ${goal.need}/${goal.total}`, ` · Goal: at least ${goal.need}/${goal.total} correct`) : ""}
               </span>
               {task.material && (
                 <span className="flex min-w-0 max-w-full items-center gap-1 text-indigo-600">
@@ -226,12 +234,12 @@ export function TaskBanner({
           </div>
           {next && (
             <button type="button" className="btn-primary shrink-0" onClick={() => onStart(next.key)}>
-              {steps.some((s) => s.done) ? "Làm tiếp" : "Bắt đầu"}
+              {steps.some((s) => s.done) ? tr("Làm tiếp", "Continue") : tr("Bắt đầu", "Start")}
             </button>
           )}
         </div>
       )}
-      <nav aria-label="Các bước của buổi học" hidden={folded}>
+      <nav aria-label={tr("Các bước của buổi học", "Session steps")} hidden={folded}>
         <ol className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
           {steps.map((s, i) => {
             const Icon = s.done ? CheckCircle2 : s.locked ? Lock : Circle;
@@ -246,7 +254,7 @@ export function TaskBanner({
                 >
                   <Icon
                     className={`h-4 w-4 shrink-0 ${s.done ? "text-emerald-600" : s.active && !s.locked ? "fill-indigo-600 text-indigo-600" : ""}`}
-                    aria-label={s.done ? "Đã xong" : s.locked ? "Chờ làm lại" : undefined}
+                    aria-label={s.done ? tr("Đã xong", "Done") : s.locked ? tr("Chờ làm lại", "Waiting for redo") : undefined}
                     aria-hidden={s.done || s.locked ? undefined : true}
                   />
                   {s.label}
@@ -281,10 +289,11 @@ function LogFields({
   submitted?: boolean;
   setSubmitted?: (v: boolean) => void;
 }) {
+  const { tr } = useLang();
   return (
     <div className="space-y-4">
       <fieldset>
-        <legend className="text-sm font-semibold text-ink-700">Trạng thái</legend>
+        <legend className="text-sm font-semibold text-ink-700">{tr("Trạng thái", "Status")}</legend>
         <div className="mt-2 grid grid-cols-3 gap-2 sm:max-w-md">
           {logStatuses.map((s) => (
             <label
@@ -294,14 +303,14 @@ function LogFields({
               }`}
             >
               <input type="radio" name={`${idPrefix}-status`} value={s} checked={status === s} onChange={() => setStatus(s)} className="sr-only" />
-              {s}
+              {tr(...STATUS_TEXT[s])}
             </label>
           ))}
         </div>
       </fieldset>
       <div className="sm:max-w-xs">
         <label htmlFor={`${idPrefix}-minutes`} className="text-sm font-semibold text-ink-700">
-          Số phút thực tế
+          {tr("Số phút thực tế", "Minutes actually spent")}
         </label>
         <div className="relative mt-1.5">
           <input
@@ -314,25 +323,25 @@ function LogFields({
             onChange={(e) => setMinutes(e.target.value)}
             className="field pr-14"
           />
-          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-ink-400">phút</span>
+          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-ink-400">{tr("phút", "min")}</span>
         </div>
       </div>
       {setSubmitted && (
         <label className="flex items-center gap-2 text-sm text-ink-700">
           <input type="checkbox" checked={submitted} onChange={(e) => setSubmitted(e.target.checked)} className="h-4 w-4 accent-indigo-600" />
-          Đã nộp đầu ra của nhiệm vụ
+          {tr("Đã nộp đầu ra của nhiệm vụ", "Task output submitted")}
         </label>
       )}
       <div>
         <label htmlFor={`${idPrefix}-note`} className="text-sm font-semibold text-ink-700">
-          Ghi chú
+          {tr("Ghi chú", "Note")}
         </label>
         <textarea
           id={`${idPrefix}-note`}
           rows={3}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Hôm nay bạn học được gì, còn điều gì chưa rõ?"
+          placeholder={tr("Hôm nay bạn học được gì, còn điều gì chưa rõ?", "What did you learn today, and what is still unclear?")}
           className="field mt-1.5 resize-none"
         />
       </div>
@@ -342,6 +351,7 @@ function LogFields({
 
 /** Log-writing step in the study session (LOG-01). */
 export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; onSaved: (status: LogStatus) => void }) {
+  const { tr } = useLang();
   const toast = useToast();
   const [status, setStatus] = useState<LogStatus>("Xong");
   const [minutes, setMinutes] = useState(String(task.minutes));
@@ -354,7 +364,7 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
       const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: task.id, status, minutes: Number(minutes), note } });
       if (error) return toast.show(error);
     }
-    toast.show("Đã ghi nhật ký");
+    toast.show(tr("Đã ghi nhật ký", "Log saved"));
     onSaved(status);
   }
 
@@ -363,7 +373,7 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
       <LogFields idPrefix="log" status={status} setStatus={setStatus} minutes={minutes} setMinutes={setMinutes} note={note} setNote={setNote} submitted={submitted} setSubmitted={setSubmitted} />
       <button type="submit" className="btn-primary">
         <NotebookPen className="h-4 w-4" aria-hidden />
-        Lưu nhật ký
+        {tr("Lưu nhật ký", "Save log")}
       </button>
     </form>
   );
@@ -371,6 +381,7 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
 
 /** Other tasks of the week, with late logging for overdue tasks. */
 export function OtherTasks({ others, live, reload }: { others: Other[]; live: boolean; reload: () => Promise<void> }) {
+  const { tr } = useLang();
   const toast = useToast();
   const [target, setTarget] = useState<Other | null>(null);
   const [status, setStatus] = useState<LogStatus>("Xong");
@@ -387,16 +398,16 @@ export function OtherTasks({ others, live, reload }: { others: Other[]; live: bo
       if (error) return toast.show(error);
       await reload();
     } else if (status === "Xong") setLateLogged((l) => [...l, target.title]);
-    toast.show(`Đã ghi nhật ký muộn cho "${target.title}"`);
+    toast.show(tr(`Đã ghi nhật ký muộn cho "${target.title}"`, `Late log saved for "${target.title}"`));
     setTarget(null);
   }
 
   return (
     <section aria-labelledby="others-heading">
       <h2 id="others-heading" className="text-sm font-semibold text-ink-900">
-        Nhiệm vụ khác trong tuần
+        {tr("Nhiệm vụ khác trong tuần", "Other tasks this week")}
       </h2>
-      {others.length === 0 && <p className="mt-2 px-2 text-sm text-ink-500">Chưa có nhiệm vụ nào khác đã xong hoặc quá hạn.</p>}
+      {others.length === 0 && <p className="mt-2 px-2 text-sm text-ink-500">{tr("Chưa có nhiệm vụ nào khác đã xong hoặc quá hạn.", "No other done or overdue tasks.")}</p>}
       <ul className="mt-2 space-y-1">
         {others.map((t) => {
           const overdue = t.status === "Quá hạn" && !lateLogged.includes(t.title);
@@ -406,8 +417,8 @@ export function OtherTasks({ others, live, reload }: { others: Other[]; live: bo
               <span className="min-w-0 flex-1">
                 <span className={`block font-semibold ${overdue ? "text-ink-900" : "text-ink-500 line-through"}`}>{t.title}</span>
                 <span className="text-xs text-ink-500">
-                  {t.minutes} phút{t.due ? ` · ${t.due}` : ""}
-                  {overdue && <span className="ml-1 font-semibold text-rose-700">· Quá hạn</span>}
+                  {t.minutes} {tr("phút", "min")}{t.due ? ` · ${t.due}` : ""}
+                  {overdue && <span className="ml-1 font-semibold text-rose-700">{tr("· Quá hạn", "· Overdue")}</span>}
                 </span>
                 {overdue && (
                   <button
@@ -420,12 +431,12 @@ export function OtherTasks({ others, live, reload }: { others: Other[]; live: bo
                       setNote("");
                     }}
                   >
-                    Ghi nhật ký muộn
+                    {tr("Ghi nhật ký muộn", "Log late")}
                   </button>
                 )}
                 {overdue && live && (
                   <button type="button" className="focus-ring mt-1 block rounded text-xs font-semibold text-ink-500 hover:text-indigo-600 hover:underline" onClick={() => setMissing(t)}>
-                    Bỏ lỡ · xếp làm bù
+                    {tr("Bỏ lỡ · xếp làm bù", "Missed · schedule make-up")}
                   </button>
                 )}
               </span>
@@ -433,23 +444,23 @@ export function OtherTasks({ others, live, reload }: { others: Other[]; live: bo
           );
         })}
       </ul>
-      <p className="mt-1 px-2 text-[11px] text-ink-400">Quá hạn tính tự động theo giờ Việt Nam.</p>
+      <p className="mt-1 px-2 text-[11px] text-ink-400">{tr("Quá hạn tính tự động theo giờ Việt Nam.", "Overdue is computed automatically in Vietnam time.")}</p>
 
       <MakeupDialog task={missing} onClose={() => setMissing(null)} onDone={() => void reload()} />
 
       <Modal
         open={target !== null}
         onClose={() => setTarget(null)}
-        title="Ghi nhật ký muộn"
-        description={target ? `Nhiệm vụ: ${target.title}` : undefined}
+        title={tr("Ghi nhật ký muộn", "Log late")}
+        description={target ? tr(`Nhiệm vụ: ${target.title}`, `Task: ${target.title}`) : undefined}
         icon={<NotebookPen className="h-5 w-5" />}
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={() => setTarget(null)}>
-              Huỷ
+              {tr("Huỷ", "Cancel")}
             </button>
             <button type="submit" form="late-log-form" className="btn-primary">
-              Lưu
+              {tr("Lưu", "Save")}
             </button>
           </>
         }

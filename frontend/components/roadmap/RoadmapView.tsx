@@ -9,6 +9,7 @@ import { apiOrError } from "@/lib/api";
 import { OfflineState } from "@/components/ui/OfflineState";
 import { useCourseChoice, type CourseInfo } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
+import { useLang } from "@/lib/i18n";
 
 type Direction = { id: string; name: string; focus: string; prereq: string; load: string; perWeek: number; feasible: boolean; why: string; risk: string };
 type Rule = { id: string; label: string; ok: boolean; warn?: boolean; detail: string };
@@ -20,6 +21,7 @@ type Data = { goal: GoalDto | null; directions?: { sessionId: number; items: Dir
 // Study direction → roadmap (UC-05, UC-06): Claude proposes directions and milestones from the profile, the goal and the documents;
 // choose exactly 1 direction; the roadmap passes R1–R6 (checked in code) and is saved as active only on confirmation.
 export function RoadmapView() {
+  const { tr } = useLang();
   const { ready, setup, complete } = useDemo();
   const { courses, courseId, setCourseId, reload } = useCourseChoice();
   if (!ready) return null;
@@ -27,10 +29,10 @@ export function RoadmapView() {
     return (
       <EmptyState
         icon={<Target className="h-8 w-8" />}
-        title={!setup.survey ? "Cần hồ sơ học tập trước" : "Cần mục tiêu môn và tài liệu trước"}
-        text="Hướng học được đề xuất từ hồ sơ (quỹ giờ, điểm yếu) và mục tiêu môn (hạn chót); nội dung môn lấy từ tài liệu đã lập chỉ mục."
+        title={!setup.survey ? tr("Cần hồ sơ học tập trước", "A learning profile comes first") : tr("Cần mục tiêu môn và tài liệu trước", "A course goal and materials come first")}
+        text={tr("Hướng học được đề xuất từ hồ sơ (quỹ giờ, điểm yếu) và mục tiêu môn (hạn chót); nội dung môn lấy từ tài liệu đã lập chỉ mục.", "Directions are proposed from your profile (weekly hours, weak points) and course goal (deadline); course content comes from indexed materials.")}
         href={!setup.survey ? "/khao-sat" : "/mon-hoc"}
-        action={!setup.survey ? "Làm khảo sát" : "Thêm môn học"}
+        action={!setup.survey ? tr("Làm khảo sát", "Take the survey") : tr("Thêm môn học", "Add a course")}
       />
     );
   if (courses === undefined) return null;
@@ -45,8 +47,9 @@ export function RoadmapView() {
 }
 
 function CourseChips({ courses, courseId, onPick }: { courses: CourseInfo[]; courseId: string; onPick: (id: string) => void }) {
+  const { tr } = useLang();
   return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Chọn môn học">
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={tr("Chọn môn học", "Choose a course")}>
       {courses.map((c) => (
         <button
           key={c.id}
@@ -66,6 +69,7 @@ function CourseChips({ courses, courseId, onPick }: { courses: CourseInfo[]; cou
 }
 
 function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed: () => void }) {
+  const { tr } = useLang();
   const toast = useToast();
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -83,7 +87,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
 
   const load = useCallback(async () => {
     const { data: d, error } = await apiOrError<Data>(`/roadmap/current?course=${encodeURIComponent(courseId)}`);
-    if (!d) return setLoadError(error ?? "Không tải được lộ trình.");
+    if (!d) return setLoadError(error ?? tr("Không tải được lộ trình.", "Could not load the roadmap."));
     setLoadError(null);
     apply(d);
   }, [courseId, apply]);
@@ -100,17 +104,17 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
     );
     if (!r) {
       setBusy(null);
-      return toast.show(error ?? "Chưa đề xuất được hướng học.");
+      return toast.show(error ?? tr("Chưa đề xuất được hướng học.", "Could not propose directions."));
     }
     if (r.sessionId === null && r.questions?.length) {
       setBusy(null);
       setQuestions(r.questions);
-      return toast.show("Trả lời vài câu ngắn để PersoAI đề xuất hướng học phù hợp hơn.");
+      return toast.show(tr("Trả lời vài câu ngắn để PersoAI đề xuất hướng học phù hợp hơn.", "Answer a few short questions so PersoAI can propose better directions."));
     }
     setQuestions(null);
     await load();
     setBusy(null);
-    toast.show("PersoAI đã đề xuất các hướng học. Chọn đúng một hướng.");
+    toast.show(tr("PersoAI đã đề xuất các hướng học. Chọn đúng một hướng.", "PersoAI proposed some directions. Choose exactly one."));
   }
 
   async function draft() {
@@ -118,7 +122,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
     setBusy("drafting");
     const { data: d, error } = await apiOrError<Data>("/roadmap/draft", { method: "POST", body: { sessionId: data.directions.sessionId, index: picked } });
     setBusy(null);
-    if (!d) return toast.show(error ?? "Chưa soạn được lộ trình.");
+    if (!d) return toast.show(error ?? tr("Chưa soạn được lộ trình.", "Could not draft the roadmap."));
     apply(d);
     setChangeDir(false); // the direction is chosen: close the picker and show the draft
   }
@@ -128,30 +132,30 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
     setBusy("confirming");
     const { data: d, error } = await apiOrError<Data>(`/roadmap/${data.draft.id}/confirm`, { method: "POST" });
     setBusy(null);
-    if (!d) return toast.show(error ?? "Chưa lưu được lộ trình.");
+    if (!d) return toast.show(error ?? tr("Chưa lưu được lộ trình.", "Could not save the roadmap."));
     apply(d);
     onConfirmed();
     const v = d.active?.version ?? 1;
-    toast.show(v === 1 ? "Đã lưu lộ trình phiên bản 1" : `Đã lưu lộ trình phiên bản ${v}; bản trước được giữ lại`);
+    toast.show(v === 1 ? tr("Đã lưu lộ trình phiên bản 1", "Roadmap version 1 saved") : tr(`Đã lưu lộ trình phiên bản ${v}; bản trước được giữ lại`, `Roadmap version ${v} saved; the previous one is kept`));
   }
 
   async function discard() {
     if (!data?.draft) return;
     const { data: d, error } = await apiOrError<Data>(`/roadmap/${data.draft.id}/discard`, { method: "POST" });
-    if (!d) return toast.show(error ?? "Chưa bỏ được bản nháp.");
+    if (!d) return toast.show(error ?? tr("Chưa bỏ được bản nháp.", "Could not discard the draft."));
     apply(d);
   }
 
   if (loadError) return <OfflineState onRetry={load} message={loadError} />;
-  if (!data) return <p className="text-sm text-ink-500">Đang tải lộ trình…</p>;
+  if (!data) return <p className="text-sm text-ink-500">{tr("Đang tải lộ trình…", "Loading the roadmap…")}</p>;
   if (!data.goal)
     return (
       <EmptyState
         icon={<Target className="h-8 w-8" />}
-        title="Môn này chưa có mục tiêu"
-        text="Lộ trình đi từ hôm nay tới hạn chót của mục tiêu. Hãy thêm mục tiêu cho môn này trước."
+        title={tr("Môn này chưa có mục tiêu", "This course has no goal yet")}
+        text={tr("Lộ trình đi từ hôm nay tới hạn chót của mục tiêu. Hãy thêm mục tiêu cho môn này trước.", "A roadmap runs from today to the goal's deadline. Add a goal for this course first.")}
         href="/mon-hoc"
-        action="Thêm mục tiêu"
+        action={tr("Thêm mục tiêu", "Add a goal")}
       />
     );
 
@@ -177,21 +181,21 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
           <div className="min-w-[220px] flex-1">
             <h2 id="goal-heading" className="text-lg font-semibold leading-snug text-ink-900">
               {goal.output}
-              {pending && <span className="pill ml-2 bg-amber-50 align-middle text-amber-800">Bản nháp</span>}
+              {pending && <span className="pill ml-2 bg-amber-50 align-middle text-amber-800">{tr("Bản nháp", "Draft")}</span>}
             </h2>
             <p className="mt-1 text-sm text-ink-500">
-              {goal.courseName} · Hạn {goal.deadline} · {goal.budget} phút/tuần
+              {goal.courseName} · {tr("Hạn", "Due")} {goal.deadline} · {goal.budget} {tr("phút/tuần", "min/week")}
               {collapsed && (
                 <>
                   {" · "}
-                  {chosenDir?.name ?? "Đã chọn hướng học"}{" "}
+                  {chosenDir?.name ?? tr("Đã chọn hướng học", "Direction chosen")}{" "}
                   <button
                     type="button"
                     className="focus-ring rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
                     onClick={() => setChangeDir(true)}
                     disabled={busy !== null || goal.overdue}
                   >
-                    Đổi hướng
+                    {tr("Đổi hướng", "Change")}
                   </button>
                 </>
               )}
@@ -200,17 +204,17 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
           {pending ? (
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="btn-secondary" onClick={discard} disabled={busy !== null}>
-                Bỏ bản nháp
+                {tr("Bỏ bản nháp", "Discard draft")}
               </button>
               <button type="button" className="btn-primary" onClick={confirm} disabled={blocking > 0 || busy !== null}>
                 {busy === "confirming" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-                Xác nhận lộ trình
+                {tr("Xác nhận lộ trình", "Confirm roadmap")}
               </button>
             </div>
           ) : (
             active && (
               <Link href="/ke-hoach" className="btn-primary">
-                Soạn kế hoạch tuần
+                {tr("Soạn kế hoạch tuần", "Draft weekly plan")}
                 <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
             )
@@ -221,7 +225,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
 
       {goal.overdue && (
         <p className="rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm text-ink-900" role="status">
-          Hạn chót của mục tiêu này đã qua. Hãy thêm mục tiêu mới ở trang Môn học để lập lộ trình.
+          {tr("Hạn chót của mục tiêu này đã qua. Hãy thêm mục tiêu mới ở trang Môn học để lập lộ trình.", "This goal's deadline has passed. Add a new goal on the Courses page to build a roadmap.")}
         </p>
       )}
 
@@ -230,7 +234,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
         <>
         <div className="mb-3">
           <h2 id="dir-heading" className="text-lg font-semibold text-ink-900">
-            Hướng học
+            {tr("Hướng học", "Study direction")}
           </h2>
         </div>
         {dirs.length === 0 && questions ? (
@@ -241,7 +245,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
               void propose();
             }}
           >
-            <p className="text-sm font-semibold text-ink-900">Hồ sơ còn thiếu {questions.length} thông tin. Câu trả lời chỉ dùng cho lần đề xuất này.</p>
+            <p className="text-sm font-semibold text-ink-900">{tr(`Hồ sơ còn thiếu ${questions.length} thông tin. Câu trả lời chỉ dùng cho lần đề xuất này.`, `Your profile is missing ${questions.length} details. The answers are used for this proposal only.`)}</p>
             {questions.map((q) => (
               <label key={q.key} className="block text-sm">
                 <span className="font-semibold text-ink-700">{q.question}</span>
@@ -256,20 +260,20 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
             ))}
             <button type="submit" className="btn-primary" disabled={busy !== null || questions.some((q) => !answers[q.key]?.trim())}>
               {busy === "directions" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Sparkles className="h-4 w-4" aria-hidden />}
-              {busy === "directions" ? "Đang đề xuất…" : "Gửi và đề xuất hướng học"}
+              {busy === "directions" ? tr("Đang đề xuất…", "Proposing…") : tr("Gửi và đề xuất hướng học", "Send and propose directions")}
             </button>
           </form>
         ) : dirs.length === 0 ? (
           <div className="card flex flex-wrap items-center gap-4 p-5">
-            <span className="min-w-[220px] flex-1 text-sm text-ink-700">Mất khoảng 10–20 giây. Chưa có gì được lưu cho đến khi bạn xác nhận lộ trình.</span>
+            <span className="min-w-[220px] flex-1 text-sm text-ink-700">{tr("Mất khoảng 10–20 giây. Chưa có gì được lưu cho đến khi bạn xác nhận lộ trình.", "Takes about 10–20 seconds. Nothing is saved until you confirm a roadmap.")}</span>
             <button type="button" className="btn-primary" onClick={propose} disabled={busy !== null || goal.overdue}>
               {busy === "directions" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Sparkles className="h-4 w-4" aria-hidden />}
-              {busy === "directions" ? "Đang đề xuất…" : "Đề xuất hướng học"}
+              {busy === "directions" ? tr("Đang đề xuất…", "Proposing…") : tr("Đề xuất hướng học", "Propose directions")}
             </button>
           </div>
         ) : (
           <fieldset>
-            <legend className="sr-only">Chọn hướng học</legend>
+            <legend className="sr-only">{tr("Chọn hướng học", "Choose a direction")}</legend>
             <div className="grid gap-3 md:grid-cols-3">
               {dirs.map((d, i) => {
                 const selected = picked === i;
@@ -287,22 +291,22 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
                       <span className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                         <span className={d.perWeek > goal.budget ? "text-rose-700" : "text-ink-900"}>{d.load}</span>
                         {d.feasible ? (
-                          <span className="pill bg-emerald-50 text-emerald-700">Khả thi</span>
+                          <span className="pill bg-emerald-50 text-emerald-700">{tr("Khả thi", "Feasible")}</span>
                         ) : (
-                          <span className="pill bg-rose-50 text-rose-700">Vượt quỹ giờ</span>
+                          <span className="pill bg-rose-50 text-rose-700">{tr("Vượt quỹ giờ", "Over budget")}</span>
                         )}
-                        {active?.directionIndex === i && <span className="pill bg-indigo-50 text-indigo-700">Đang theo</span>}
+                        {active?.directionIndex === i && <span className="pill bg-indigo-50 text-indigo-700">{tr("Đang theo", "Current")}</span>}
                       </span>
                     </label>
                     <details className="px-4 pb-3 text-sm">
-                      <summary className="focus-ring cursor-pointer rounded text-ink-500">Chi tiết</summary>
+                      <summary className="focus-ring cursor-pointer rounded text-ink-500">{tr("Chi tiết", "Details")}</summary>
                       <div className="mt-2 space-y-1.5 text-ink-700">
                         <p>
-                          <span className="text-ink-500">Tiên quyết:</span> {d.prereq}
+                          <span className="text-ink-500">{tr("Tiên quyết:", "Prerequisites:")}</span> {d.prereq}
                         </p>
                         <p>{d.why}</p>
                         <p>
-                          <span className="text-ink-500">Rủi ro:</span> {d.risk}
+                          <span className="text-ink-500">{tr("Rủi ro:", "Risk:")}</span> {d.risk}
                         </p>
                       </div>
                     </details>
@@ -312,25 +316,25 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
             </div>
           </fieldset>
         )}
-        {dirs.length > 0 && picked === null && !shown && <p className="mt-3 text-sm text-ink-500">Chọn đúng một hướng để soạn lộ trình.</p>}
+        {dirs.length > 0 && picked === null && !shown && <p className="mt-3 text-sm text-ink-500">{tr("Chọn đúng một hướng để soạn lộ trình.", "Choose exactly one direction to draft the roadmap.")}</p>}
         {changed && (
           <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-indigo-600 bg-indigo-50 px-4 py-3 text-sm">
             <span className="min-w-[220px] flex-1 text-ink-900">
               {pickedDir && !pickedDir.feasible
-                ? `Hướng này cần ${pickedDir.perWeek} phút mỗi tuần, vượt quỹ giờ ${goal.budget} phút. Hãy chọn hướng khả thi hoặc tăng quỹ giờ trong hồ sơ.`
+                ? tr(`Hướng này cần ${pickedDir.perWeek} phút mỗi tuần, vượt quỹ giờ ${goal.budget} phút. Hãy chọn hướng khả thi hoặc tăng quỹ giờ trong hồ sơ.`, `This direction needs ${pickedDir.perWeek} minutes a week, over your ${goal.budget}. Choose a feasible one or raise the hours in your profile.`)
                 : !shown
-                  ? "Chỉ lưu khi bạn xác nhận."
-                  : "Lộ trình hiện tại vẫn giữ đến khi bạn xác nhận bản mới."}
+                  ? tr("Chỉ lưu khi bạn xác nhận.", "Saved only when you confirm.")
+                  : tr("Lộ trình hiện tại vẫn giữ đến khi bạn xác nhận bản mới.", "The current roadmap stays until you confirm the new one.")}
             </span>
             <button type="button" className="btn-primary" onClick={draft} disabled={busy !== null || !pickedDir?.feasible}>
               {busy === "drafting" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-              {busy === "drafting" ? "Đang soạn…" : "Soạn lộ trình mới"}
+              {busy === "drafting" ? tr("Đang soạn…", "Drafting…") : tr("Soạn lộ trình mới", "Draft new roadmap")}
             </button>
           </div>
         )}
         {shown && (
           <button type="button" className="btn-ghost mt-4" onClick={() => setChangeDir(false)} disabled={busy !== null}>
-            Thu gọn, giữ hướng hiện tại
+            {tr("Thu gọn, giữ hướng hiện tại", "Close, keep the current direction")}
           </button>
         )}
         </>
@@ -349,10 +353,11 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
 }
 
 function WeekProgress({ milestones }: { milestones: Milestone[] }) {
+  const { tr } = useLang();
   const total = milestones.length;
   const at = milestones.findIndex((m) => m.state === "current");
   const reached = at >= 0 ? at + 1 : milestones.filter((m) => m.state !== "next").length;
-  const label = at >= 0 ? `Tuần ${milestones[at].week}/${total}` : `${total} tuần`;
+  const label = at >= 0 ? tr(`Tuần ${milestones[at].week}/${total}`, `Week ${milestones[at].week}/${total}`) : tr(`${total} tuần`, `${total} weeks`);
   return (
     <div className="mt-3">
       <div className="flex gap-1" role="img" aria-label={label}>
@@ -367,6 +372,7 @@ function WeekProgress({ milestones }: { milestones: Milestone[] }) {
 
 // One row per week; only the current (or late) week starts open, weeks further ahead stay behind a button.
 function Milestones({ milestones }: { milestones: Milestone[] }) {
+  const { tr } = useLang();
   const [all, setAll] = useState(false);
   const current = milestones.findIndex((m) => m.state === "current");
   const openAt = current >= 0 ? current : 0;
@@ -376,7 +382,7 @@ function Milestones({ milestones }: { milestones: Milestone[] }) {
   const visible = folded ? milestones.filter((m, i) => i < limit || m.state === "behind") : milestones;
 
   return (
-    <section aria-label="Cột mốc theo tuần" className="card divide-y divide-line overflow-hidden">
+    <section aria-label={tr("Cột mốc theo tuần", "Weekly milestones")} className="card divide-y divide-line overflow-hidden">
       {visible.map((m) => {
         const isCurrent = m.state === "current";
         return (
@@ -391,22 +397,22 @@ function Milestones({ milestones }: { milestones: Milestone[] }) {
                   m.state === "done" ? "bg-emerald-50 text-emerald-700" : isCurrent ? "border-2 border-indigo-600 text-indigo-700" : "border border-line-strong text-ink-500"
                 }`}
               >
-                {m.state === "done" ? <Check className="h-3.5 w-3.5" aria-label={`Tuần ${m.week} đã xong`} /> : m.week}
+                {m.state === "done" ? <Check className="h-3.5 w-3.5" aria-label={tr(`Tuần ${m.week} đã xong`, `Week ${m.week} done`)} /> : m.week}
               </span>
-              <span className={`w-16 shrink-0 ${isCurrent ? "font-semibold text-indigo-700" : "text-ink-500"}`}>{isCurrent ? "Tuần này" : `Tuần ${m.week}`}</span>
+              <span className={`w-16 shrink-0 ${isCurrent ? "font-semibold text-indigo-700" : "text-ink-500"}`}>{isCurrent ? tr("Tuần này", "This week") : tr(`Tuần ${m.week}`, `Week ${m.week}`)}</span>
               <span className={`min-w-0 flex-1 text-ink-900 ${isCurrent ? "font-semibold" : ""}`}>{m.topic}</span>
-              {m.state === "behind" && <span className="pill bg-rose-50 text-rose-700">Chậm</span>}
+              {m.state === "behind" && <span className="pill bg-rose-50 text-rose-700">{tr("Chậm", "Behind")}</span>}
               <ChevronDown className="h-4 w-4 shrink-0 text-ink-500 transition-transform group-open:rotate-180" aria-hidden />
             </summary>
             <div className="space-y-1 pb-3 pl-[52px] pr-4 text-sm text-ink-700">
               <p className="text-ink-500">
-                {m.range} · {m.minutes} phút
+                {m.range} · {m.minutes} {tr("phút", "min")}
               </p>
               <p>
-                <span className="text-ink-500">Cần làm được:</span> {m.output}
+                <span className="text-ink-500">{tr("Cần làm được:", "You should be able to:")}</span> {m.output}
               </p>
               <p>
-                <span className="text-ink-500">Kiểm tra:</span> {m.check}
+                <span className="text-ink-500">{tr("Kiểm tra:", "Check:")}</span> {m.check}
               </p>
             </div>
           </details>
@@ -414,7 +420,7 @@ function Milestones({ milestones }: { milestones: Milestone[] }) {
       })}
       {folded && (
         <button type="button" className="focus-ring block w-full px-4 py-2.5 text-left text-sm font-semibold text-indigo-600 hover:bg-indigo-50" onClick={() => setAll(true)}>
-          Xem thêm {milestones.length - visible.length} tuần
+          {tr(`Xem thêm ${milestones.length - visible.length} tuần`, `Show ${milestones.length - visible.length} more weeks`)}
         </button>
       )}
     </section>
@@ -423,6 +429,7 @@ function Milestones({ milestones }: { milestones: Milestone[] }) {
 
 // R1–R6 fold into one line; the list opens by itself when something failed or warns.
 function RuleChecks({ rules }: { rules: Rule[] }) {
+  const { tr } = useLang();
   if (rules.length === 0) return null;
   const passed = rules.filter((r) => r.ok).length;
   const blocking = rules.filter((r) => !r.ok && !r.warn).length;
@@ -438,18 +445,18 @@ function RuleChecks({ rules }: { rules: Rule[] }) {
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />
         )}
         <span>
-          Lộ trình đạt {passed}/{rules.length} kiểm tra · <span className="font-semibold text-indigo-600">Chi tiết</span>
+          {tr(`Lộ trình đạt ${passed}/${rules.length} kiểm tra`, `Roadmap passes ${passed}/${rules.length} checks`)} · <span className="font-semibold text-indigo-600">{tr("Chi tiết", "Details")}</span>
         </span>
       </summary>
       <ul className="card mt-2 grid gap-3 p-4 sm:grid-cols-2">
         {rules.map((r) => (
           <li key={r.id} className="flex items-start gap-2.5">
             {r.ok ? (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-label="Đạt" />
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-label={tr("Đạt", "Passed")} />
             ) : r.warn ? (
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-label="Cảnh báo" />
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-label={tr("Cảnh báo", "Warning")} />
             ) : (
-              <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-label="Không đạt" />
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-label={tr("Không đạt", "Failed")} />
             )}
             <span>
               <span className="font-semibold text-ink-900">

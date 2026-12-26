@@ -13,6 +13,9 @@ import { apiOrError } from "@/lib/api";
 import { useCourseChoice } from "@/lib/courses";
 import type { QuizItem } from "@/lib/mock";
 
+import type { Pair } from "@/lib/i18n";
+import { useLang } from "@/lib/i18n";
+
 type Overview = {
   course: string;
   documents: { id: number; name: string; topics: number }[];
@@ -33,6 +36,7 @@ const ORDER: TopicLevel[] = ["weak", "untested", "insufficient", "ok", "strong"]
 const COUNTS = [5, 10];
 
 export function StudyView() {
+  const { tr } = useLang();
   const { courses, courseId } = useCourseChoice();
   const [data, setData] = useState<Overview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -91,7 +95,7 @@ export function StudyView() {
     if (current.current !== course) return;
     if (!r.data) return setError(r.error);
     const { items, requested } = r.data;
-    open({ items, note: items.length < requested ? `Tạo được ${items.length}/${requested} câu: các câu không có bằng chứng rõ trong tài liệu đã bị loại.` : null });
+    open({ items, note: items.length < requested ? tr(`Tạo được ${items.length}/${requested} câu: các câu không có bằng chứng rõ trong tài liệu đã bị loại.`, `Created ${items.length}/${requested} questions: those without clear evidence in the materials were dropped.`) : null });
   }
 
   // A round from the questions the student uploaded (5 or 10): the ones never answered come first.
@@ -102,9 +106,9 @@ export function StudyView() {
     const r = await apiOrError<{ items: QuizItem[]; requested: number }>("/study/bank/practice", { method: "POST", body: { course, count: n, ...(chapter === undefined ? {} : { chapter }) } });
     setBusy(null);
     if (current.current !== course) return null;
-    if (!r.data) return r.error ?? "Chưa tạo được bài luyện.";
+    if (!r.data) return r.error ?? tr("Chưa tạo được bài luyện.", "Could not create the practice set.");
     const { items, requested } = r.data;
-    open({ items, note: items.length < requested ? `Phần bạn chọn chỉ có ${items.length} câu nên bài luyện có ${items.length} câu.` : null });
+    open({ items, note: items.length < requested ? tr(`Phần bạn chọn chỉ có ${items.length} câu nên bài luyện có ${items.length} câu.`, `Your selection has only ${items.length} questions, so the set has ${items.length}.`) : null });
     return null;
   }
 
@@ -117,7 +121,7 @@ export function StudyView() {
     setBusy(null);
     if (current.current !== course) return;
     if (r.data && !r.data.items.length && all && data?.redoSql) return setSqlOpen(true); // the bell: only SQL exercises are due
-    if (!r.data?.items.length) return setError(r.error ?? "Hôm nay không còn câu nào cần làm lại.");
+    if (!r.data?.items.length) return setError(r.error ?? tr("Hôm nay không còn câu nào cần làm lại.", "Nothing left to redo today."));
     open({ items: r.data.items, note: null, all });
   }
 
@@ -151,12 +155,12 @@ export function StudyView() {
     await load(course);
   }
 
-  if (courses === undefined) return <Plain>Đang tải…</Plain>;
-  if (courses === null) return <Plain card>Không kết nối được máy chủ nên chưa tải được dữ liệu luyện tập. Hãy thử tải lại trang.</Plain>;
+  if (courses === undefined) return <Plain>{tr("Đang tải…", "Loading…")}</Plain>;
+  if (courses === null) return <Plain card>{tr("Không kết nối được máy chủ nên chưa tải được dữ liệu luyện tập. Hãy thử tải lại trang.", "Cannot reach the server, so practice data is not loaded. Try reloading the page.")}</Plain>;
   if (!courses.length)
     return (
       <Plain card>
-        Bạn chưa có môn học nào. <CoursesLink>Thêm môn và tải tài liệu</CoursesLink> để bắt đầu luyện tập.
+        {tr("Bạn chưa có môn học nào.", "You have no course yet.")} <CoursesLink>{tr("Thêm môn và tải tài liệu", "Add a course and upload materials")}</CoursesLink> {tr("để bắt đầu luyện tập.", "to start practising.")}
       </Plain>
     );
 
@@ -165,11 +169,11 @@ export function StudyView() {
   if (quiz)
     return (
       <div ref={top} className="max-w-2xl scroll-mt-32">
-        <h1 className="sr-only">Luyện tập</h1>
+        <h1 className="sr-only">{tr("Luyện tập", "Practice")}</h1>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-ink-500">{quiz.all ? "Ôn lại câu sai của mọi môn" : course?.name}</p>
+          <p className="text-sm text-ink-500">{quiz.all ? tr("Ôn lại câu sai của mọi môn", "Reviewing wrong answers from all courses") : course?.name}</p>
           <button type="button" className="btn-ghost px-3 py-1.5 text-xs" onClick={() => setQuiz(null)}>
-            {results ? "Về trang luyện tập" : "Thoát, không lưu kết quả"}
+            {results ? tr("Về trang luyện tập", "Back to practice") : tr("Thoát, không lưu kết quả", "Exit without saving")}
           </button>
         </div>
         {quiz.note && !results && <p className="mb-4 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">{quiz.note}</p>}
@@ -177,17 +181,17 @@ export function StudyView() {
           <QuizRunner key={quiz.items.map((i) => i.id).join()} items={quiz.items} onFinish={finish} />
         ) : (
           <div className="space-y-4">
-            <QuizSummary results={results} wrongNote="vào lịch ôn: làm lại từ ngày mai, trả lời đúng thì hỏi lại sau 3, 7 rồi 16 ngày." />
+            <QuizSummary results={results} wrongNote={tr("vào lịch ôn: làm lại từ ngày mai, trả lời đúng thì hỏi lại sau 3, 7 rồi 16 ngày.", "they go to the review schedule: redo from tomorrow; a correct answer is asked again after 3, 7, then 16 days.")} />
             {saveError && (
               <p className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
-                Chưa lưu được kết quả: {saveError}{" "}
+                {tr("Chưa lưu được kết quả:", "Results not saved:")} {saveError}{" "}
                 <button type="button" className="font-semibold underline" onClick={() => void save(results)}>
-                  Lưu lại
+                  {tr("Lưu lại", "Save again")}
                 </button>
               </p>
             )}
             <button type="button" className="btn-primary" onClick={() => setQuiz(null)}>
-              Xem điểm mạnh và phần cần ôn
+              {tr("Xem điểm mạnh và phần cần ôn", "See strengths and what to review")}
             </button>
           </div>
         )}
@@ -197,9 +201,9 @@ export function StudyView() {
   if (sqlOpen)
     return (
       <div ref={top} className="scroll-mt-32">
-        <h1 className="sr-only">Luyện tập</h1>
+        <h1 className="sr-only">{tr("Luyện tập", "Practice")}</h1>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-ink-500">Bài SQL đến hạn làm lại. Làm đúng thì hỏi lại sau 3, 7 rồi 16 ngày; làm sai thì hỏi lại ngày mai.</p>
+          <p className="text-sm text-ink-500">{tr("Bài SQL đến hạn làm lại. Làm đúng thì hỏi lại sau 3, 7 rồi 16 ngày; làm sai thì hỏi lại ngày mai.", "SQL exercises due for review. Correct: asked again after 3, 7, then 16 days; wrong: asked again tomorrow.")}</p>
           <button
             type="button"
             className="btn-ghost px-3 py-1.5 text-xs"
@@ -208,7 +212,7 @@ export function StudyView() {
               void load(courseId);
             }}
           >
-            Về trang luyện tập
+            {tr("Về trang luyện tập", "Back to practice")}
           </button>
         </div>
         <div className="card p-4 sm:p-6">
@@ -217,13 +221,13 @@ export function StudyView() {
       </div>
     );
 
-  const head = <h1 className="sr-only">Luyện tập</h1>;
+  const head = <h1 className="sr-only">{tr("Luyện tập", "Practice")}</h1>;
 
   if (!data)
     return (
       <>
         {head}
-        {loadError ? <Notice>{loadError}</Notice> : <p className="text-sm text-ink-500">Đang tải…</p>}
+        {loadError ? <Notice>{loadError}</Notice> : <p className="text-sm text-ink-500">{tr("Đang tải…", "Loading…")}</p>}
       </>
     );
 
@@ -246,24 +250,24 @@ export function StudyView() {
     <div ref={top} className="scroll-mt-32">
       {head}
       {due && (
-        <section aria-label="Việc cần ôn hôm nay" className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3">
+        <section aria-label={tr("Việc cần ôn hôm nay", "To review today")} className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3">
           <RotateCcw className="h-5 w-5 shrink-0 text-amber-700" aria-hidden />
           <p className="min-w-0 flex-1 basis-60 text-sm text-ink-900">
             <span className="font-semibold">
-              Hôm nay cần ôn: {[data.redo > 0 && `${data.redo} câu trắc nghiệm`, data.redoSql > 0 && `${data.redoSql} bài SQL`].filter(Boolean).join(" + ")}.
+              {tr("Hôm nay cần ôn:", "Due today:")} {[data.redo > 0 && tr(`${data.redo} câu trắc nghiệm`, `${data.redo} multiple-choice questions`), data.redoSql > 0 && tr(`${data.redoSql} bài SQL`, `${data.redoSql} SQL exercises`)].filter(Boolean).join(" + ")}.
             </span>{" "}
-            <span className="text-ink-700">{data.redo > 0 ? "Làm xong mới tạo được câu hỏi mới của môn này." : "Viết lại câu lệnh để xem bạn còn nhớ không."}</span>
+            <span className="text-ink-700">{data.redo > 0 ? tr("Làm xong mới tạo được câu hỏi mới của môn này.", "Finish these before creating new questions for this course.") : tr("Viết lại câu lệnh để xem bạn còn nhớ không.", "Rewrite the statements to see whether you still remember.")}</span>
           </p>
           <div className="flex flex-wrap gap-2">
             {data.redo > 0 && (
               <button type="button" className="btn-primary px-3 py-1.5" disabled={busy !== null} onClick={() => void redo()}>
                 <RotateCcw className="h-4 w-4" aria-hidden />
-                Làm lại {data.redo} câu
+                {tr(`Làm lại ${data.redo} câu`, `Redo ${data.redo} questions`)}
               </button>
             )}
             {data.redoSql > 0 && (
               <button type="button" className={`${data.redo > 0 ? "btn-secondary" : "btn-primary"} px-3 py-1.5`} disabled={busy !== null} onClick={() => setSqlOpen(true)}>
-                Làm lại {data.redoSql} bài SQL
+                {tr(`Làm lại ${data.redoSql} bài SQL`, `Redo ${data.redoSql} SQL exercises`)}
               </button>
             )}
           </div>
@@ -277,15 +281,15 @@ export function StudyView() {
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <section aria-labelledby="make-quiz" className="card p-5 sm:p-6">
           <h2 id="make-quiz" className="text-base font-semibold text-ink-900">
-            Bắt đầu luyện
+            {tr("Bắt đầu luyện", "Start practising")}
           </h2>
           <p className="mt-0.5 text-sm text-ink-500">
-            {course?.name} · {data.documents.length} tài liệu
+            {course?.name} · {data.documents.length} {tr("tài liệu", "documents")}
           </p>
-          <div role="group" aria-label="Nguồn câu hỏi" className="mt-3 flex gap-1 rounded-lg bg-slate-100 p-1">
+          <div role="group" aria-label={tr("Nguồn câu hỏi", "Question source")} className="mt-3 flex gap-1 rounded-lg bg-slate-100 p-1">
             {([
-              ["docs", "Từ tài liệu"],
-              ["bank", `Bộ câu hỏi của bạn${data.provided ? ` (${data.provided})` : ""}`],
+              ["docs", tr("Từ tài liệu", "From materials")],
+              ["bank", `${tr("Bộ câu hỏi của bạn", "Your question bank")}${data.provided ? ` (${data.provided})` : ""}`],
             ] as const).map(([id, label]) => (
               <button
                 key={id}
@@ -303,12 +307,12 @@ export function StudyView() {
             <BankPractice provided={data.provided} chapters={data.chapters} practicing={busy === "bank"} disabled={busy !== null} onPractice={practiceBank} onManage={() => setBankOpen(true)} />
           ) : noDocs ? (
             <p className="mt-4 text-sm text-ink-700">
-              Môn {course?.name} chưa có tài liệu nào dùng được. <CoursesLink>Tải tài liệu lên</CoursesLink> (PDF có chữ, DOCX hoặc TXT).
+              {tr(`Môn ${course?.name} chưa có tài liệu nào dùng được.`, `${course?.name} has no usable material yet.`)} <CoursesLink>{tr("Tải tài liệu lên", "Upload materials")}</CoursesLink> {tr("(PDF có chữ, DOCX hoặc TXT).", "(text PDF, DOCX or TXT).")}
             </p>
           ) : (
             <>
               <fieldset className="mt-4" disabled={busy !== null}>
-                <legend className="text-sm text-ink-500">Chọn tối đa {data.maxDocuments} tài liệu</legend>
+                <legend className="text-sm text-ink-500">{tr(`Chọn tối đa ${data.maxDocuments} tài liệu`, `Choose up to ${data.maxDocuments} documents`)}</legend>
                 <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">
                   {data.documents.map((d) => (
                     <li key={d.id}>
@@ -322,13 +326,13 @@ export function StudyView() {
                         />
                         <FileText className="mt-0.5 h-4 w-4 shrink-0 text-ink-400" aria-hidden />
                         <span className="min-w-0 flex-1 break-words text-ink-900">{d.name}</span>
-                        {d.topics > 0 && <span className="shrink-0 text-xs text-ink-500">{d.topics} chủ đề</span>}
+                        {d.topics > 0 && <span className="shrink-0 text-xs text-ink-500">{d.topics} {tr("chủ đề", "topics")}</span>}
                       </label>
                     </li>
                   ))}
                 </ul>
               </fieldset>
-              <div role="group" aria-label="Số câu" className="mt-4 flex gap-2">
+              <div role="group" aria-label={tr("Số câu", "Number of questions")} className="mt-4 flex gap-2">
                 {COUNTS.map((n) => (
                   <button
                     key={n}
@@ -338,24 +342,24 @@ export function StudyView() {
                     onClick={() => setCount(n)}
                     className={`focus-ring rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${count === n ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-line bg-white text-ink-700 hover:border-indigo-600"}`}
                   >
-                    {n} câu
+                    {n} {tr("câu", "questions")}
                   </button>
                 ))}
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
                 <button type="button" className="btn-primary" disabled={busy !== null || !picked.length || outOfQuota} onClick={() => void generate("docs", { documentIds: picked })}>
                   <Sparkles className="h-4 w-4" aria-hidden />
-                  {busy === "docs" ? "Đang tạo câu hỏi…" : "Tạo câu hỏi"}
+                  {busy === "docs" ? tr("Đang tạo câu hỏi…", "Creating questions…") : tr("Tạo câu hỏi", "Create questions")}
                 </button>
                 <span className="text-xs text-ink-500">
-                  Đã tạo {data.quota.used}/{data.quota.max} bài trong 24 giờ
+                  {tr(`Đã tạo ${data.quota.used}/${data.quota.max} bài trong 24 giờ`, `${data.quota.used}/${data.quota.max} sets created in 24 hours`)}
                 </span>
               </div>
             </>
           )}
           {busy && busy !== "redo" && busy !== "bank" && (
             <p className="mt-3 text-sm text-ink-500" role="status">
-              AI đang đọc tài liệu, soạn câu hỏi rồi tự giải lại để loại câu sai. Bạn chờ một chút nhé.
+              {tr("AI đang đọc tài liệu, soạn câu hỏi rồi tự giải lại để loại câu sai. Bạn chờ một chút nhé.", "AI is reading the materials, writing questions and solving them again to drop wrong ones. Please wait a moment.")}
             </p>
           )}
           {error && (
@@ -363,35 +367,35 @@ export function StudyView() {
               {error}
             </p>
           )}
-          {mode === "docs" && !noDocs && <p className="mt-3 text-xs text-ink-500">Câu hỏi do AI soạn, có thể còn sót lỗi; gặp câu sai hãy bấm “Báo lỗi câu này”.</p>}
+          {mode === "docs" && !noDocs && <p className="mt-3 text-xs text-ink-500">{tr("Câu hỏi do AI soạn, có thể còn sót lỗi; gặp câu sai hãy bấm “Báo lỗi câu này”.", "Questions are written by AI and may contain errors; if one is wrong, press “Report this question”.")}</p>}
         </section>
 
         <section aria-labelledby="topic-progress" className="card p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 id="topic-progress" className="text-base font-semibold text-ink-900">
-                Điểm mạnh và phần cần ôn
+                {tr("Điểm mạnh và phần cần ôn", "Strengths and what to review")}
               </h2>
-              <p className="mt-1 text-sm text-ink-500">28 ngày gần đây ({data.insights.window.label}), tính từ câu trả lời của bạn, không do AI đánh giá.</p>
+              <p className="mt-1 text-sm text-ink-500">{tr(`28 ngày gần đây (${data.insights.window.label}), tính từ câu trả lời của bạn, không do AI đánh giá.`, `Last 28 days (${data.insights.window.label}), computed from your answers, not judged by AI.`)}</p>
             </div>
             <button type="button" className="inline-flex items-center gap-1 text-sm text-indigo-600 hover:underline" aria-expanded={howOpen} onClick={() => setHowOpen((v) => !v)}>
-              <Info className="h-4 w-4" aria-hidden /> Cách tính
+              <Info className="h-4 w-4" aria-hidden /> {tr("Cách tính", "How it works")}
             </button>
           </div>
           {howOpen && (
             <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-ink-700">
-              Làm tốt: đúng từ 80%. Cần ôn thêm: dưới 50%, có câu sai 3 lần, hoặc từ 2 câu chờ làm lại khi chưa đạt 80%. Cần ít nhất 3 câu để đánh giá.
+              {tr("Làm tốt: đúng từ 80%. Cần ôn thêm: dưới 50%, có câu sai 3 lần, hoặc từ 2 câu chờ làm lại khi chưa đạt 80%. Cần ít nhất 3 câu để đánh giá.", "Good: 80% or more correct. Needs review: under 50%, a question missed 3 times, or 2+ pending redos while under 80%. At least 3 questions are needed.")}
             </p>
           )}
           {topics.length === 0 ? (
-            <p className="mt-4 text-sm text-ink-700">Chưa có chủ đề nào. Hãy tạo câu hỏi đầu tiên: các chủ đề trong tài liệu sẽ hiện ở đây.</p>
+            <p className="mt-4 text-sm text-ink-700">{tr("Chưa có chủ đề nào. Hãy tạo câu hỏi đầu tiên: các chủ đề trong tài liệu sẽ hiện ở đây.", "No topics yet. Create your first questions and the topics of your materials will appear here.")}</p>
           ) : (
             <>
               <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {tile(levelCount("weak"), "cần ôn thêm", "bg-rose-50 text-rose-800")}
-                {tile(levelCount("untested"), "chưa luyện", "bg-slate-100 text-ink-900")}
-                {tile(levelCount("ok") + levelCount("insufficient"), "đang theo dõi", "bg-slate-100 text-ink-900")}
-                {tile(levelCount("strong"), "làm tốt", "bg-emerald-50 text-emerald-800")}
+                {tile(levelCount("weak"), tr("cần ôn thêm", "need review"), "bg-rose-50 text-rose-800")}
+                {tile(levelCount("untested"), tr("chưa luyện", "not practised"), "bg-slate-100 text-ink-900")}
+                {tile(levelCount("ok") + levelCount("insufficient"), tr("đang theo dõi", "being tracked"), "bg-slate-100 text-ink-900")}
+                {tile(levelCount("strong"), tr("làm tốt", "good"), "bg-emerald-50 text-emerald-800")}
               </div>
               <TopicList topics={topics} busy={busy} disabled={busy !== null || outOfQuota} onPractice={(id) => void generate(`t${id}`, { topicIds: [id] })} />
             </>
@@ -399,7 +403,7 @@ export function StudyView() {
           {data.documents.length > 0 && (
             <details className="group mt-2 border-t border-line">
               <summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-semibold text-ink-900 [&::-webkit-details-marker]:hidden">
-                Theo kỹ năng
+                {tr("Theo kỹ năng", "By skill")}
                 <ChevronDown className="ml-auto h-4 w-4 text-ink-500 transition-transform group-open:rotate-180" aria-hidden />
               </summary>
               <SkillList
@@ -408,7 +412,7 @@ export function StudyView() {
                 disabled={busy !== null || outOfQuota || !picked.length}
                 onPractice={(skill) => void generate(skill, { documentIds: picked, skill })}
               />
-              <p className="mt-1 pb-2 text-xs text-ink-500">Câu hỏi lấy từ các tài liệu đang chọn. Nhãn kỹ năng do AI gắn khi soạn câu hỏi; câu cũ chưa có nhãn nên không được tính.</p>
+              <p className="mt-1 pb-2 text-xs text-ink-500">{tr("Câu hỏi lấy từ các tài liệu đang chọn. Nhãn kỹ năng do AI gắn khi soạn câu hỏi; câu cũ chưa có nhãn nên không được tính.", "Questions come from the selected documents. Skill labels are set by AI; older questions have no label and are not counted.")}</p>
             </details>
           )}
         </section>
@@ -419,16 +423,17 @@ export function StudyView() {
   );
 }
 
-const DOT: Record<TopicLevel, { dot: string; bar: string; label: string }> = {
-  weak: { dot: "bg-rose-500", bar: "bg-rose-500", label: "Cần ôn thêm" },
-  untested: { dot: "bg-indigo-600", bar: "bg-indigo-600", label: "Chưa luyện" },
-  insufficient: { dot: "bg-slate-400", bar: "bg-slate-400", label: "Chưa đủ dữ liệu" },
-  ok: { dot: "bg-slate-500", bar: "bg-slate-500", label: "Ổn" },
-  strong: { dot: "bg-emerald-500", bar: "bg-emerald-500", label: "Làm tốt" },
+const DOT: Record<TopicLevel, { dot: string; bar: string; label: Pair }> = {
+  weak: { dot: "bg-rose-500", bar: "bg-rose-500", label: ["Cần ôn thêm", "Needs review"] },
+  untested: { dot: "bg-indigo-600", bar: "bg-indigo-600", label: ["Chưa luyện", "Not practised"] },
+  insufficient: { dot: "bg-slate-400", bar: "bg-slate-400", label: ["Chưa đủ dữ liệu", "Not enough data"] },
+  ok: { dot: "bg-slate-500", bar: "bg-slate-500", label: ["Ổn", "OK"] },
+  strong: { dot: "bg-emerald-500", bar: "bg-emerald-500", label: ["Làm tốt", "Good"] },
 };
 const LIST_LIMIT = 6;
 
 function TopicList({ topics, busy, disabled, onPractice }: { topics: Topic[]; busy: string | null; disabled: boolean; onPractice: (id: number) => void }) {
+  const { tr } = useLang();
   const [all, setAll] = useState(false);
   const shown = all ? topics : topics.slice(0, LIST_LIMIT);
   return (
@@ -440,7 +445,7 @@ function TopicList({ topics, busy, disabled, onPractice }: { topics: Topic[]; bu
       </ul>
       {topics.length > LIST_LIMIT && (
         <button type="button" className="mb-2 mt-1 text-sm text-indigo-600 hover:underline" aria-expanded={all} onClick={() => setAll((v) => !v)}>
-          {all ? "Thu gọn" : `Xem tất cả ${topics.length} chủ đề`}
+          {all ? tr("Thu gọn", "Show less") : tr(`Xem tất cả ${topics.length} chủ đề`, `Show all ${topics.length} topics`)}
         </button>
       )}
     </>
@@ -448,44 +453,45 @@ function TopicList({ topics, busy, disabled, onPractice }: { topics: Topic[]; bu
 }
 
 function TopicRow({ t, busy, disabled, onPractice }: { t: Topic; busy: string | null; disabled: boolean; onPractice: (id: number) => void }) {
+  const { tr } = useLang();
   const facts = [
-    t.quiz.total > 0 && `đúng ${t.quiz.correct}/${t.quiz.total} câu`,
-    t.exercise.attempted > 0 && `bài SQL đạt ${t.exercise.passed}/${t.exercise.attempted}`,
-    t.retest.pending > 0 && `${t.retest.pending} câu chờ làm lại`,
-    t.retest.escalated > 0 && `${t.retest.escalated} câu sai 3 lần`,
+    t.quiz.total > 0 && tr(`đúng ${t.quiz.correct}/${t.quiz.total} câu`, `${t.quiz.correct}/${t.quiz.total} correct`),
+    t.exercise.attempted > 0 && tr(`bài SQL đạt ${t.exercise.passed}/${t.exercise.attempted}`, `SQL passed ${t.exercise.passed}/${t.exercise.attempted}`),
+    t.retest.pending > 0 && tr(`${t.retest.pending} câu chờ làm lại`, `${t.retest.pending} pending redo`),
+    t.retest.escalated > 0 && tr(`${t.retest.escalated} câu sai 3 lần`, `${t.retest.escalated} missed 3 times`),
   ].filter(Boolean);
   const d = DOT[t.level];
   const pct = t.quiz.total > 0 ? Math.round((t.quiz.correct / t.quiz.total) * 100) : null;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line py-3">
-      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${d.dot}`} title={d.label} aria-hidden />
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${d.dot}`} title={tr(...d.label)} aria-hidden />
       <div className="min-w-0 flex-1 basis-52">
         <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink-900">
           {t.topic}
-          <span className="sr-only">{d.label}</span>
+          <span className="sr-only">{tr(...d.label)}</span>
           {t.trend === "up" && (
             <span className="inline-flex items-center gap-1 text-xs font-normal text-emerald-700">
               <TrendingUp className="h-3.5 w-3.5" aria-hidden />
-              tiến bộ 7 ngày qua
+              {tr("tiến bộ 7 ngày qua", "up in the last 7 days")}
             </span>
           )}
           {t.trend === "down" && (
             <span className="inline-flex items-center gap-1 text-xs font-normal text-rose-700">
               <TrendingDown className="h-3.5 w-3.5" aria-hidden />
-              giảm 7 ngày qua
+              {tr("giảm 7 ngày qua", "down in the last 7 days")}
             </span>
           )}
         </p>
         <p className="mt-0.5 break-words text-xs text-ink-500">{[...facts, t.documents.join(", ")].filter(Boolean).join(" · ")}</p>
       </div>
       {pct !== null && (
-        <div className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`Đúng ${pct}%`}>
+        <div className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-slate-100" role="img" aria-label={tr(`Đúng ${pct}%`, `${pct}% correct`)}>
           <div className={`h-full ${d.bar}`} style={{ width: `${pct}%` }} />
         </div>
       )}
       {t.topicId !== null && (
-        <button type="button" className="btn-secondary px-3 py-1 text-xs" disabled={disabled} onClick={() => onPractice(t.topicId!)} aria-label={`Luyện chủ đề ${t.topic}`}>
-          {busy === `t${t.topicId}` ? "Đang tạo…" : "Luyện"}
+        <button type="button" className="btn-secondary px-3 py-1 text-xs" disabled={disabled} onClick={() => onPractice(t.topicId!)} aria-label={tr(`Luyện chủ đề ${t.topic}`, `Practise topic ${t.topic}`)}>
+          {busy === `t${t.topicId}` ? tr("Đang tạo…", "Creating…") : tr("Luyện", "Practise")}
         </button>
       )}
     </li>
@@ -493,9 +499,10 @@ function TopicRow({ t, busy, disabled, onPractice }: { t: Topic; busy: string | 
 }
 
 function Plain({ children, card = false }: { children: React.ReactNode; card?: boolean }) {
+  const { tr } = useLang();
   return (
     <>
-      <h1 className="sr-only">Luyện tập</h1>
+      <h1 className="sr-only">{tr("Luyện tập", "Practice")}</h1>
       {card ? <Notice>{children}</Notice> : <p className="text-sm text-ink-500">{children}</p>}
     </>
   );

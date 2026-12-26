@@ -7,8 +7,10 @@ import { Modal } from "@/components/ui/Modal";
 import { apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
 import { privacyNotSent, privacySent } from "@/lib/mock";
+import { useLang } from "@/lib/i18n";
 
 export function PrivacyView() {
+  const { tr } = useLang();
   const { logout } = useDemo();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [password, setPassword] = useState("");
@@ -23,11 +25,11 @@ export function PrivacyView() {
     setDownloadError(null);
     const { data, error } = await apiOrError<Record<string, unknown>>("/account/export");
     setDownloading(false);
-    if (!data) return setDownloadError(error ?? "Chưa tải được dữ liệu. Bạn thử lại nhé.");
+    if (!data) return setDownloadError(error ?? tr("Chưa tải được dữ liệu. Bạn thử lại nhé.", "Could not download your data. Please try again."));
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `persoai-du-lieu-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `${tr("persoai-du-lieu", "persoai-data")}-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -49,7 +51,7 @@ export function PrivacyView() {
     if (!data) {
       setPassword("");
       passwordRef.current?.focus();
-      return setDeleteError(error ?? "Chưa xoá được tài khoản. Bạn thử lại nhé.");
+      return setDeleteError(error ?? tr("Chưa xoá được tài khoản. Bạn thử lại nhé.", "Could not delete the account. Please try again."));
     }
     // Study progress and quiz answers are also remembered in this browser.
     try {
@@ -67,10 +69,9 @@ export function PrivacyView() {
           <div className="flex items-start gap-4">
             <ShieldCheck className="mt-0.5 h-7 w-7 shrink-0 text-indigo-600" aria-hidden />
             <div>
-              <h2 className="text-xl font-semibold text-ink-900">Dữ liệu nào được gửi tới mô hình ngôn ngữ (LLM)?</h2>
+              <h2 className="text-xl font-semibold text-ink-900">{tr("Dữ liệu nào được gửi tới mô hình ngôn ngữ (LLM)?", "What data is sent to the language model (LLM)?")}</h2>
               <p className="mt-1 text-sm leading-6 text-ink-700">
-                PersoAI dùng mô hình Claude của Anthropic để trả lời câu hỏi, soạn lộ trình, kế hoạch và viết nhận xét. Mỗi tính
-                năng chỉ gửi phần dữ liệu nêu dưới đây. Số liệu báo cáo được tính bằng SQL, không do mô hình tính.
+                {tr("PersoAI dùng mô hình Claude của Anthropic để trả lời câu hỏi, soạn lộ trình, kế hoạch và viết nhận xét. Mỗi tính năng chỉ gửi phần dữ liệu nêu dưới đây. Số liệu báo cáo được tính bằng SQL, không do mô hình tính.", "PersoAI uses Anthropic's Claude model to answer questions, draft roadmaps and plans and write comments. Each feature sends only the data listed below. Report figures are computed with SQL, not by the model.")}
               </p>
             </div>
           </div>
@@ -84,10 +85,10 @@ export function PrivacyView() {
               <span className="grid h-7 w-7 place-items-center rounded-lg bg-indigo-50 text-indigo-600" aria-hidden>
                 <Send className="h-3.5 w-3.5" />
               </span>
-              Được gửi
+              {tr("Được gửi", "Sent")}
             </h3>
             <ul className="mt-3 space-y-2.5">
-              {privacySent.map((t) => (
+              {privacySent.map((p) => tr(...p)).map((t) => (
                 <li key={t} className="flex gap-2.5 text-sm text-ink-700">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" aria-hidden />
                   {t}
@@ -102,10 +103,10 @@ export function PrivacyView() {
               <span className="grid h-7 w-7 place-items-center rounded-lg bg-emerald-50 text-emerald-600" aria-hidden>
                 <ShieldCheck className="h-3.5 w-3.5" />
               </span>
-              Không bao giờ gửi
+              {tr("Không bao giờ gửi", "Never sent")}
             </h3>
             <ul className="mt-3 space-y-2.5">
-              {privacyNotSent.map((t) => (
+              {privacyNotSent.map((p) => tr(...p)).map((t) => (
                 <li key={t} className="flex gap-2.5 text-sm text-ink-700">
                   <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" aria-hidden />
                   {t}
@@ -119,12 +120,12 @@ export function PrivacyView() {
       <FadeUp delay={0.15}>
         <section aria-labelledby="data-heading" className="card p-5 sm:p-6">
           <h3 id="data-heading" className="text-base font-bold text-ink-900">
-            Dữ liệu của bạn
+            {tr("Dữ liệu của bạn", "Your data")}
           </h3>
           <div className="mt-4 flex flex-col gap-4 rounded-2xl bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-sm font-semibold text-ink-900">Tải bản sao dữ liệu</p>
-              <p className="text-sm text-ink-500">Hồ sơ, kế hoạch, nhật ký, kết quả làm bài, lịch sử hỏi đáp và tin nhắn (file JSON). Không gồm file tài liệu gốc và ảnh.</p>
+              <p className="text-sm font-semibold text-ink-900">{tr("Tải bản sao dữ liệu", "Download a copy of your data")}</p>
+              <p className="text-sm text-ink-500">{tr("Hồ sơ, kế hoạch, nhật ký, kết quả làm bài, lịch sử hỏi đáp và tin nhắn (file JSON). Không gồm file tài liệu gốc và ảnh.", "Profile, plans, logs, quiz results, Q&A history and messages (a JSON file). Original documents and images are not included.")}</p>
               {downloadError && (
                 <p className="mt-1 text-sm font-medium text-rose-700" role="alert">
                   {downloadError}
@@ -138,17 +139,17 @@ export function PrivacyView() {
               disabled={downloading}
             >
               {downloading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Download className="h-4 w-4" aria-hidden />}
-              {downloading ? "Đang chuẩn bị…" : "Tải dữ liệu của tôi"}
+              {downloading ? tr("Đang chuẩn bị…", "Preparing…") : tr("Tải dữ liệu của tôi", "Download my data")}
             </button>
           </div>
           <div className="mt-3 flex flex-col gap-4 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-sm font-semibold text-rose-800">Vùng nguy hiểm</p>
-              <p className="text-sm text-rose-700/80">Xoá vĩnh viễn tài khoản, tài liệu, kế hoạch và nhật ký.</p>
+              <p className="text-sm font-semibold text-rose-800">{tr("Vùng nguy hiểm", "Danger zone")}</p>
+              <p className="text-sm text-rose-700/80">{tr("Xoá vĩnh viễn tài khoản, tài liệu, kế hoạch và nhật ký.", "Permanently delete your account, documents, plans and logs.")}</p>
             </div>
             <button type="button" className="btn-danger shrink-0" onClick={() => setConfirmOpen(true)}>
               <Trash2 className="h-4 w-4" aria-hidden />
-              Xoá tài khoản và toàn bộ dữ liệu
+              {tr("Xoá tài khoản và toàn bộ dữ liệu", "Delete account and all data")}
             </button>
           </div>
         </section>
@@ -157,29 +158,29 @@ export function PrivacyView() {
       <Modal
         open={confirmOpen}
         onClose={closeConfirm}
-        title="Xoá tài khoản và toàn bộ dữ liệu?"
-        description="Hành động này không thể hoàn tác."
+        title={tr("Xoá tài khoản và toàn bộ dữ liệu?", "Delete your account and all data?")}
+        description={tr("Hành động này không thể hoàn tác.", "This cannot be undone.")}
         tone="danger"
         size="sm"
         icon={<AlertOctagon className="h-5 w-5" />}
         footer={
           <>
             <button type="button" className="btn-secondary" onClick={closeConfirm} disabled={deleting}>
-              Huỷ
+              {tr("Huỷ", "Cancel")}
             </button>
             <button type="submit" form="delete-account" className="btn-danger" disabled={!password || deleting}>
               {deleting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Trash2 className="h-4 w-4" aria-hidden />}
-              {deleting ? "Đang xoá…" : "Xoá vĩnh viễn"}
+              {deleting ? tr("Đang xoá…", "Deleting…") : tr("Xoá vĩnh viễn", "Delete forever")}
             </button>
           </>
         }
       >
         <p className="text-sm leading-6 text-ink-700">
-          Toàn bộ tài liệu đã tải lên, hồ sơ, các phiên bản kế hoạch, nhật ký học, lịch sử hỏi đáp và tin nhắn với mentor hoặc học viên (cả hai phía) sẽ bị xoá khỏi PersoAI. Chỉ còn lại số liệu chi phí AI, không gắn với bạn.
+          {tr("Toàn bộ tài liệu đã tải lên, hồ sơ, các phiên bản kế hoạch, nhật ký học, lịch sử hỏi đáp và tin nhắn với mentor hoặc học viên (cả hai phía) sẽ bị xoá khỏi PersoAI. Chỉ còn lại số liệu chi phí AI, không gắn với bạn.", "All uploaded documents, your profile, plan versions, study logs, Q&A history and messages with your mentor or students (both sides) are deleted from PersoAI. Only AI cost figures remain, not linked to you.")}
         </p>
         <form id="delete-account" onSubmit={(e) => void removeAccount(e)} className="mt-4">
           <label htmlFor="delete-password" className="text-sm font-semibold text-ink-700">
-            Nhập mật khẩu để xác nhận
+            {tr("Nhập mật khẩu để xác nhận", "Enter your password to confirm")}
           </label>
           <input
             id="delete-password"

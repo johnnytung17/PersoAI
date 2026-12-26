@@ -16,6 +16,9 @@ import { goalState, QuizRunner, QuizSummary, type QuizGoal, type QuizResult } fr
 import { StudyCorner, TaskStudyCorner } from "./StudyCorner";
 import { LogStep, OtherTasks, TaskBanner, TodayCourses, useToday } from "./TaskCard";
 
+import type { Tr } from "@/lib/i18n";
+import { useLang } from "@/lib/i18n";
+
 type StepState = "todo" | "done";
 type Saved = { state?: Partial<Record<SessionStepKey, StepState>>; current?: SessionStepKey; retestResults?: QuizResult[] | null; quizResults?: QuizResult[] | null };
 
@@ -29,9 +32,15 @@ function readSaved(key: string | null): Saved | null {
   }
 }
 
+// The week label arrives in Vietnamese ("Tuần 1 · 0/5 nhiệm vụ xong"); only its wording is translated for display.
+function weekText(label: string, tr: Tr) {
+  return tr(label, label.replace("Tuần", "Week").replace("nhiệm vụ xong", "tasks done"));
+}
+
 // One session = one task: redo → Study Corner → practice → log → quiz (SES-01, UC-08/09).
 // Q&A lives only in the Study Assistant (floating chat), not placed in a step.
 export function TodayView() {
+  const { tr } = useLang();
   const toast = useToast();
   const { firstWeek: newAccount, user } = useDemo();
   const today = useToday();
@@ -156,7 +165,7 @@ export function TodayView() {
     // Redo first: while earlier wrong answers are not redone, every other step leads back to the Redo step.
     if (retestPending && key !== "retest" && !force) {
       setCurrent("retest");
-      toast.show("Hãy làm lại các câu sai của buổi trước để học nội dung mới");
+      toast.show(tr("Hãy làm lại các câu sai của buổi trước để học nội dung mới", "Redo last session's wrong answers before starting new content"));
       return;
     }
     setCurrent(key);
@@ -184,7 +193,7 @@ export function TodayView() {
     setMaking(true);
     const res = await apiOrError<{ items: QuizItem[] }>("/study/quiz", { method: "POST", body: { taskId: Number(id) } });
     setMaking(false);
-    if (!res.data) return toast.show(res.error ?? "Chưa tạo được câu hỏi.");
+    if (!res.data) return toast.show(res.error ?? tr("Chưa tạo được câu hỏi.", "Could not create questions."));
     // The new questions join the ones already in the bank, so ask the server for the whole set.
     const all = await apiOrError<{ items: QuizItem[]; canGenerate: boolean; want?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null }>(`/quiz/session?task=${id}`);
     if (openTask.current === id) setQuizLive({ items: all.data?.items ?? res.data.items, canGenerate: false, want: all.data?.want, focus: all.data?.focus, goal: quizLive?.goal });
@@ -199,6 +208,9 @@ export function TodayView() {
   // "Xem lại" on a finished task's card; until then the card is folded and the lesson stays out of the way.
   const [reviewTask, setReviewTask] = useState<string | null>(null);
   const quizCount = (real ? quizLive?.items.length : quizItems.length) ?? 0;
+  // Once done, wrong answers move to the redo queue, so the loaded set no longer says how many questions the quiz had.
+  const quizSize = quizResults?.length ?? quizCount;
+  const scored = quizResults?.filter((r) => !r.flagged);
   const quizPending = !quizResults && quizCount > 0;
   const folded = task.status === "Xong" && !quizPending && reviewTask !== task.id;
   const focus = (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
@@ -210,14 +222,14 @@ export function TodayView() {
   const week = /(\d+)\/(\d+) nhiệm vụ/.exec(weekLabel);
   const greeting = (
     <header>
-      <h1 className="page-title">{user.name ? `Chào ${user.name} 👋` : "Hôm nay"}</h1>
+      <h1 className="page-title">{user.name ? tr(`Chào ${user.name} 👋`, `Hi ${user.name} 👋`) : tr("Hôm nay", "Today")}</h1>
       <p className="mt-0.5 text-sm text-ink-500">
-        {(real ? today.dateLabel : null) ?? todayLabel} · {week ? `Tuần này ${week[1]}/${week[2]} nhiệm vụ` : weekLabel.split(" · ")[0]}
+        {(real ? today.dateLabel : null) ?? todayLabel} · {week ? tr(`Tuần này ${week[1]}/${week[2]} nhiệm vụ`, `${week[1]}/${week[2]} tasks this week`) : weekText(weekLabel.split(" · ")[0], tr)}
       </p>
     </header>
   );
 
-  if (today.status === "loading" || (real && today.hasTask && retestLive === null)) return <p className="text-sm text-ink-500">Đang tải buổi học…</p>;
+  if (today.status === "loading" || (real && today.hasTask && retestLive === null)) return <p className="text-sm text-ink-500">{tr("Đang tải buổi học…", "Loading your session…")}</p>;
   if (today.status === "offline") return <OfflineState onRetry={reload} />;
   // Real data but nothing to do today: say why instead of showing a sample task.
   if (real && !today.hasTask)
@@ -229,14 +241,14 @@ export function TodayView() {
           </div>
         </CoachPanel>
         <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
-          <h2 className="text-xl font-semibold text-ink-900">{today.hasPlan ? "Hôm nay bạn không có nhiệm vụ" : "Chưa có kế hoạch đang áp dụng"}</h2>
+          <h2 className="text-xl font-semibold text-ink-900">{today.hasPlan ? tr("Hôm nay bạn không có nhiệm vụ", "You have no task today") : tr("Chưa có kế hoạch đang áp dụng", "No active plan yet")}</h2>
           <p className="max-w-xl text-sm text-ink-500">
             {today.hasPlan
-              ? "Kế hoạch tuần này không xếp nhiệm vụ cho hôm nay (ngày nghỉ, giờ bận hoặc đã làm xong). Xem lịch cả tuần ở trang Kế hoạch."
-              : "Hoàn tất các bước ở trang Kế hoạch tuần (soạn và xác nhận kế hoạch) để có nhiệm vụ đầu tiên."}
+              ? tr("Kế hoạch tuần này không xếp nhiệm vụ cho hôm nay (ngày nghỉ, giờ bận hoặc đã làm xong). Xem lịch cả tuần ở trang Kế hoạch.", "This week's plan has nothing for today (day off, busy hours or already done). See the whole week on the Plan page.")
+              : tr("Hoàn tất các bước ở trang Kế hoạch tuần (soạn và xác nhận kế hoạch) để có nhiệm vụ đầu tiên.", "Finish the steps on the Weekly plan page (draft and confirm a plan) to get your first task.")}
           </p>
           <Link href="/ke-hoach" className="btn-primary">
-            Mở kế hoạch tuần
+            {tr("Mở kế hoạch tuần", "Open the weekly plan")}
           </Link>
         </div>
         {others.length > 0 && (
@@ -253,10 +265,10 @@ export function TodayView() {
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-3">
           <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => (current === "retest" ? setRedoing(false) : goTo(retestPending ? "retest" : "study"))}>
             <ArrowLeft className="h-4 w-4" aria-hidden />
-            Thoát bài
+            {tr("Thoát bài", "Exit")}
           </button>
           <p className="ml-auto min-w-0 text-sm text-ink-500 [overflow-wrap:anywhere]">
-            {task.title} · {stepMeta.label}
+            {task.title} · {tr(...stepMeta.label)}
           </p>
         </div>
       ) : (
@@ -277,7 +289,7 @@ export function TodayView() {
                   onReview={(open) => setReviewTask(open ? task.id : null)}
                   goal={quizLive?.goal}
                   goalMet={quizLive?.goal && quizResults && goalState(quizResults, quizLive.goal) !== "short" ? goalState(quizResults, quizLive.goal) === "met" : null}
-                  score={quizResults ? `${quizResults.filter((r) => r.correct).length}/${quizResults.length}` : null}
+                  score={scored ? `${scored.filter((r) => r.correct).length}/${scored.length}` : null}
                   onPick={(key) => goTo(key as SessionStepKey)}
                   onStart={(key) => {
                     goTo(key as SessionStepKey);
@@ -287,7 +299,7 @@ export function TodayView() {
                   steps={steps.map((s) => ({
                     key: s.key,
                     label:
-                      s.key === "retest" ? `Làm lại ${retestLive?.length ?? 0} câu` : s.key === "study" ? "Đọc tài liệu" : s.key === "practice" ? `Thực hành ${practice.passed}/${practice.total}` : s.key === "log" ? "Ghi nhật ký" : quizCount ? `Luyện ${quizCount} câu` : "Bài luyện",
+                      s.key === "retest" ? tr(`Làm lại ${retestLive?.length ?? 0} câu`, `Redo ${retestLive?.length ?? 0}`) : s.key === "study" ? tr("Đọc tài liệu", "Read") : s.key === "practice" ? tr(`Thực hành ${practice.passed}/${practice.total}`, `Practice ${practice.passed}/${practice.total}`) : s.key === "log" ? tr("Ghi nhật ký", "Log") : quizSize ? tr(`Luyện ${quizSize} câu`, `Quiz: ${quizSize}`) : tr("Bài luyện", "Quiz"),
                     done: state[s.key] !== "todo",
                     active: s.key === current,
                     locked: retestPending && s.key !== "retest",
@@ -312,16 +324,16 @@ export function TodayView() {
       <div className="mt-5">
         <section ref={contentRef} aria-labelledby="step-heading" className="min-w-0 scroll-mt-20">
           <h2 id="step-heading" className="sr-only">
-            {stepMeta.label}
+            {tr(...stepMeta.label)}
           </h2>
 
           {retestPending && current !== "retest" && (
             <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm" role="status">
               <span className="min-w-[220px] flex-1 text-ink-900">
-                Còn {retestLive?.length ?? 0} câu sai từ buổi trước cần làm lại trước nội dung mới của môn này.
+                {tr(`Còn ${retestLive?.length ?? 0} câu sai từ buổi trước cần làm lại trước nội dung mới của môn này.`, `${retestLive?.length ?? 0} wrong answers from last session must be redone before new content in this course.`)}
               </span>
               <button type="button" className="btn-secondary px-3 py-1.5" onClick={() => goTo("retest")}>
-                Làm lại ngay
+                {tr("Làm lại ngay", "Redo now")}
               </button>
             </div>
           )}
@@ -331,17 +343,17 @@ export function TodayView() {
               <div className="space-y-4">
                 {retestResults && <QuizSummary results={retestResults} />}
                 <button type="button" className="btn-primary" onClick={() => goTo("study")}>
-                  Sang Góc học tập
+                  {tr("Sang Góc học tập", "Go to Study Corner")}
                 </button>
               </div>
             ) : (
               <div className="max-w-2xl">
-                <p className="mb-4 text-sm text-ink-500">Làm lại các câu sai của buổi trước rồi mới học nội dung mới.</p>
+                <p className="mb-4 text-sm text-ink-500">{tr("Làm lại các câu sai của buổi trước rồi mới học nội dung mới.", "Redo last session's wrong answers before new content.")}</p>
                 <QuizRunner
                   saveKey={quizKey("retest")}
                   onStart={() => setRedoing(true)}
                   items={retestLive ?? []}
-                  finishLabel="Hoàn tất làm lại"
+                  finishLabel={tr("Hoàn tất làm lại", "Finish redo")}
                   onFinish={async (r) => {
                     setRetestResults(r);
                     await saveQuiz("retest", r);
@@ -355,7 +367,7 @@ export function TodayView() {
                       toast.show(res.error);
                       return false;
                     }
-                    toast.show("Đã bỏ qua phần làm lại hôm nay; các câu này sẽ hỏi lại ở buổi sau.");
+                    toast.show(tr("Đã bỏ qua phần làm lại hôm nay; các câu này sẽ hỏi lại ở buổi sau.", "Redo skipped for today; these questions come back next session."));
                     complete("retest");
                     return true;
                   }}
@@ -368,10 +380,10 @@ export function TodayView() {
               {real ? <TaskStudyCorner task={task} courseId={today.courseId} /> : <StudyCorner />}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <button type="button" className="btn-primary" onClick={() => complete("study")}>
-                  Đã đọc xong, sang {steps[stepIndex + 1]?.label ?? "bước tiếp"}
+                  {tr("Đã đọc xong, sang", "Done reading, go to")} {steps[stepIndex + 1] ? tr(...steps[stepIndex + 1].label) : tr("bước tiếp", "the next step")}
                   <ChevronRight className="h-4 w-4" aria-hidden />
                 </button>
-                <span className="text-sm text-ink-500">Hỏi đáp không bắt buộc</span>
+                <span className="text-sm text-ink-500">{tr("Hỏi đáp không bắt buộc", "Asking questions is optional")}</span>
               </div>
             </div>
           )}
@@ -381,9 +393,9 @@ export function TodayView() {
               <PracticePanel onPassedChange={(passed, total) => setPractice({ passed, total })} />
               <div className="border-t border-line pt-4">
                 <button type="button" className="btn-primary" onClick={() => complete("practice")}>
-                  Kết thúc thực hành
+                  {tr("Kết thúc thực hành", "Finish practice")}
                 </button>
-                <p className="mt-2 text-xs text-ink-500">Bài chưa đạt khi kết thúc buổi sẽ vào hàng đợi làm lại.</p>
+                <p className="mt-2 text-xs text-ink-500">{tr("Bài chưa đạt khi kết thúc buổi sẽ vào hàng đợi làm lại.", "Exercises not passed by the end of the session join the redo queue.")}</p>
               </div>
             </div>
           )}
@@ -392,8 +404,8 @@ export function TodayView() {
             <div className="max-w-2xl">
               {real && state.log !== "todo" ? (
                 <div className="card space-y-2 p-5 text-sm text-ink-700" role="status">
-                  <p className="font-semibold text-ink-900">Đã ghi nhật ký. Buổi học hôm nay đã xong.</p>
-                  <p>Kết quả được tính vào báo cáo tuần. Xem các ngày còn lại ở trang Kế hoạch tuần.</p>
+                  <p className="font-semibold text-ink-900">{tr("Đã ghi nhật ký. Buổi học hôm nay đã xong.", "Log saved. Today's session is done.")}</p>
+                  <p>{tr("Kết quả được tính vào báo cáo tuần. Xem các ngày còn lại ở trang Kế hoạch tuần.", "It counts towards the weekly report. See the other days on the Weekly plan page.")}</p>
                 </div>
               ) : (
                 <LogStep
@@ -421,14 +433,14 @@ export function TodayView() {
                   }}
                 />
                 {logged ? (
-                  <p className="text-sm text-ink-500">Buổi học đã xong. Kết quả được tính vào báo cáo tuần.</p>
+                  <p className="text-sm text-ink-500">{tr("Buổi học đã xong. Kết quả được tính vào báo cáo tuần.", "Session done. The result counts towards the weekly report.")}</p>
                 ) : (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                     <button type="button" className="btn-primary" onClick={() => goTo("log")}>
-                      Ghi nhật ký
+                      {tr("Ghi nhật ký", "Log")}
                       <ChevronRight className="h-4 w-4" aria-hidden />
                     </button>
-                    <span className="text-sm text-ink-500">Còn bước ghi nhật ký để xong buổi học.</span>
+                    <span className="text-sm text-ink-500">{tr("Còn bước ghi nhật ký để xong buổi học.", "Write the study log to finish the session.")}</span>
                   </div>
                 )}
               </div>
@@ -438,16 +450,16 @@ export function TodayView() {
                   <div>
                     <p className="text-sm text-ink-700">
                       {real && quizLive === null
-                        ? "Đang tải câu hỏi…"
+                        ? tr("Đang tải câu hỏi…", "Loading questions…")
                         : quizLive?.queued
-                          ? `${quizLive.queued} câu của môn này đang chờ làm lại, sẽ được hỏi trước buổi học kế tiếp.`
+                          ? tr(`${quizLive.queued} câu của môn này đang chờ làm lại, sẽ được hỏi trước buổi học kế tiếp.`, `${quizLive.queued} questions of this course are waiting to be redone; they come before your next session.`)
                           : quizLive?.canGenerate
-                          ? "Môn này chưa có câu hỏi luyện tập. AI có thể soạn câu hỏi từ tài liệu của nhiệm vụ này."
-                          : "Môn này chưa có câu hỏi và chưa có tài liệu để soạn câu hỏi. Bạn đã xong buổi học hôm nay."}
+                          ? tr("Môn này chưa có câu hỏi luyện tập. AI có thể soạn câu hỏi từ tài liệu của nhiệm vụ này.", "This course has no practice questions yet. AI can write some from this task's materials.")
+                          : tr("Môn này chưa có câu hỏi và chưa có tài liệu để soạn câu hỏi. Bạn đã xong buổi học hôm nay.", "This course has no questions and no materials to write them from. You are done for today.")}
                     </p>
                     {quizLive?.canGenerate && (
                       <button type="button" className="btn-primary mt-4" disabled={making} onClick={() => void makeQuiz()}>
-                        {making ? "Đang soạn câu hỏi…" : "Tạo câu hỏi từ tài liệu"}
+                        {making ? tr("Đang soạn câu hỏi…", "Writing questions…") : tr("Tạo câu hỏi từ tài liệu", "Create questions from materials")}
                       </button>
                     )}
                   </div>
@@ -456,18 +468,18 @@ export function TodayView() {
                     {real && startedTask !== task.id && quizLive?.canGenerate && quizLive.want !== undefined && quizLive.items.length < quizLive.want && (
                       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-slate-50 px-4 py-3 text-sm text-ink-700">
                         <span>
-                          Mới có {quizLive.items.length}/{quizLive.want} câu cho nhiệm vụ này. AI có thể soạn thêm {quizLive.want - quizLive.items.length} câu từ tài liệu (nên bấm trước khi bắt đầu làm).
+                          {tr(`Mới có ${quizLive.items.length}/${quizLive.want} câu cho nhiệm vụ này. AI có thể soạn thêm ${quizLive.want - quizLive.items.length} câu từ tài liệu (nên bấm trước khi bắt đầu làm).`, `Only ${quizLive.items.length}/${quizLive.want} questions for this task so far. AI can write ${quizLive.want - quizLive.items.length} more from the materials (best before you start).`)}
                         </span>
                         <button type="button" className="btn-secondary px-3 py-1.5 text-xs" disabled={making} onClick={() => void makeQuiz()}>
-                          {making ? "Đang soạn câu hỏi…" : "Soạn thêm"}
+                          {making ? tr("Đang soạn câu hỏi…", "Writing questions…") : tr("Soạn thêm", "Write more")}
                         </button>
                       </div>
                     )}
                     {real && startedTask !== task.id && quizLive?.focus && (
                       <p className="mb-3 text-sm text-ink-700">
-                        Bám theo bài hôm nay: <span className="font-medium text-ink-900">{quizLive.focus.topics.join(", ")}</span>. {quizLive.focus.today} câu theo bài
-                        {quizLive.focus.earlier > 0 && `, ${quizLive.focus.earlier} câu ôn lại các buổi trước`}
-                        {quizLive.focus.other > 0 && `, ${quizLive.focus.other} câu khác của môn`}.
+                        {tr("Bám theo bài hôm nay:", "Following today's lesson:")} <span className="font-medium text-ink-900">{quizLive.focus.topics.join(", ")}</span>. {quizLive.focus.today} {tr("câu theo bài", "on the lesson")}
+                        {quizLive.focus.earlier > 0 && tr(`, ${quizLive.focus.earlier} câu ôn lại các buổi trước`, `, ${quizLive.focus.earlier} reviewing earlier sessions`)}
+                        {quizLive.focus.other > 0 && tr(`, ${quizLive.focus.other} câu khác của môn`, `, ${quizLive.focus.other} other course questions`)}.
                       </p>
                     )}
                     <QuizRunner
@@ -498,13 +510,14 @@ export function TodayView() {
 
 /** SES-07 soft block: the redo can be skipped for today, but only with a reason. */
 function SkipRetest({ onSkip }: { onSkip: (reason: string) => Promise<boolean> }) {
+  const { tr } = useLang();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   if (!open)
     return (
       <button type="button" className="mt-4 text-sm font-semibold text-ink-500 underline-offset-2 hover:underline" onClick={() => setOpen(true)}>
-        Bỏ qua phần làm lại hôm nay
+        {tr("Bỏ qua phần làm lại hôm nay", "Skip today's redo")}
       </button>
     );
   return (
@@ -520,7 +533,7 @@ function SkipRetest({ onSkip }: { onSkip: (reason: string) => Promise<boolean> }
       }}
     >
       <label className="block text-sm font-semibold text-ink-700" htmlFor="skip-reason">
-        Lý do bỏ qua (bắt buộc)
+        {tr("Lý do bỏ qua (bắt buộc)", "Reason for skipping (required)")}
       </label>
       <textarea
         id="skip-reason"
@@ -529,15 +542,15 @@ function SkipRetest({ onSkip }: { onSkip: (reason: string) => Promise<boolean> }
         maxLength={300}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
-        placeholder="Ví dụ: hôm nay chỉ có 20 phút, ưu tiên bài mới"
+        placeholder={tr("Ví dụ: hôm nay chỉ có 20 phút, ưu tiên bài mới", "E.g. only 20 minutes today, new material first")}
       />
-      <p className="mt-1 text-xs text-ink-500">Các câu vẫn nằm trong hàng đợi và sẽ được hỏi lại từ buổi sau.</p>
+      <p className="mt-1 text-xs text-ink-500">{tr("Các câu vẫn nằm trong hàng đợi và sẽ được hỏi lại từ buổi sau.", "The questions stay in the queue and come back from the next session.")}</p>
       <div className="mt-3 flex gap-2">
         <button type="submit" className="btn-primary" disabled={busy || reason.trim().length < 5}>
-          Bỏ qua hôm nay
+          {tr("Bỏ qua hôm nay", "Skip for today")}
         </button>
         <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>
-          Huỷ
+          {tr("Huỷ", "Cancel")}
         </button>
       </div>
     </form>

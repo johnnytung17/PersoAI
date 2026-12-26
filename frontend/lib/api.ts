@@ -1,4 +1,5 @@
 // Calls the NestJS API. The frontend still works when the backend is down: functions return null so screens use local data.
+import { currentLang, translate, type Lang } from "./i18n";
 import type { Source } from "./mock";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/$/, "");
@@ -143,17 +144,17 @@ export async function apiOrError<T>(path: string, init?: { method?: string; body
     });
     notifyUnauthorized(res);
     const json = await res.json().catch(() => null);
-    if (!res.ok) return { data: null, error: (json && (json.message as string)) || `Lỗi ${res.status}`, status: res.status };
+    if (!res.ok) return { data: null, error: (json && (json.message as string)) || translate(`Lỗi ${res.status}`, `Error ${res.status}`), status: res.status };
     return { data: json as T, error: null, status: res.status };
   } catch {
-    return { data: null, error: "Không kết nối được máy chủ API.", status: 0 };
+    return { data: null, error: translate("Không kết nối được máy chủ API.", "Cannot reach the API server."), status: 0 };
   }
 }
 
 /* ---------- Login (AUTH-01..03) ---------- */
 
 export type Role = "student" | "mentor";
-export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null };
+export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null; lang: Lang };
 /** offline: the server did not answer or failed (5xx), so nothing is known about the session. */
 type AuthResult = { user: AuthUser | null; error: string | null; offline?: boolean };
 
@@ -167,10 +168,10 @@ async function authCall(path: string, method: "GET" | "POST" | "PUT", body?: unk
       cache: "no-store",
     });
     const json = await res.json().catch(() => null);
-    if (!res.ok) return { user: null, offline: res.status >= 500, error: (json && typeof json.message === "string" && json.message) || `Lỗi ${res.status}` };
+    if (!res.ok) return { user: null, offline: res.status >= 500, error: (json && typeof json.message === "string" && json.message) || translate(`Lỗi ${res.status}`, `Error ${res.status}`) };
     return { user: (json?.user as AuthUser) ?? null, error: null };
   } catch {
-    return { user: null, error: "Không kết nối được máy chủ. Hãy kiểm tra backend (cổng 4000) đang chạy.", offline: true };
+    return { user: null, error: translate("Không kết nối được máy chủ. Hãy kiểm tra backend (cổng 4000) đang chạy.", "Cannot reach the server. Check that the backend (port 4000) is running."), offline: true };
   }
 }
 
@@ -178,10 +179,10 @@ async function authPlain(path: string, body: unknown): Promise<{ error: string |
   try {
     const res = await fetch(`${API_URL}/api/auth/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: CREDENTIALS, cache: "no-store" });
     const json = await res.json().catch(() => null);
-    if (!res.ok) return { error: (json && typeof json.message === "string" && json.message) || `Lỗi ${res.status}` };
+    if (!res.ok) return { error: (json && typeof json.message === "string" && json.message) || translate(`Lỗi ${res.status}`, `Error ${res.status}`) };
     return { error: null };
   } catch {
-    return { error: "Không kết nối được máy chủ. Hãy kiểm tra backend (cổng 4000) đang chạy." };
+    return { error: translate("Không kết nối được máy chủ. Hãy kiểm tra backend (cổng 4000) đang chạy.", "Cannot reach the server. Check that the backend (port 4000) is running.") };
   }
 }
 
@@ -191,7 +192,8 @@ export const authApi = {
   me: () => authCall("me", "GET"),
   login: (email: string, password: string) => authCall("login", "POST", { email, password }),
   register: (email: string, password: string, displayName: string, consent: boolean, role: Role = "student") =>
-    authCall("register", "POST", { email, password, displayName, consent, role }),
+    authCall("register", "POST", { email, password, displayName, consent, role, lang: currentLang() }),
   logout: () => authCall("logout", "POST", {}),
+  setLang: (lang: Lang) => authCall("lang", "PUT", { lang }),
   setAvatar: (avatar: string | null) => authCall("avatar", "PUT", { avatar }),
 };
