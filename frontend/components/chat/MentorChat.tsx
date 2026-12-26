@@ -261,7 +261,7 @@ export function MentorChat({ linkId, otherName }: { linkId: string; otherName: s
             </div>
           )}
           <div className="flex items-end gap-2">
-            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void pick(e.target.files?.[0])} />
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
             <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()} disabled={sending || preparing} aria-label="Đính kèm ảnh">
               <ImagePlus className="h-4 w-4" aria-hidden />
             </button>
