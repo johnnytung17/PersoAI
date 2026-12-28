@@ -38,6 +38,14 @@ const DATE_LABEL = /^((Thứ (Hai|Ba|Tư|Năm|Sáu|Bảy)|Chủ [Nn]hật|T[2-7]
 const FREE_PROFILE = new Set(['semester_goal', 'weaknesses', 'strengths', 'study_year_major']);
 const PROFILE_KEYS = new Set(['busy_slots', 'weekly_budget_min', 'preferred_times', 'session_length_min', 'rest_days', 'work_hours_week', 'learning_style', 'explain_language']);
 
+// The ready answers of two choice fields, which the screens translate themselves. A student may say more than these
+// ("Tiếng Anh (US)"): such an answer is free text and is translated like the others.
+const READY_ANSWERS: Record<string, Set<string>> = {
+  learning_style: new Set(['Đọc tài liệu', 'Xem ví dụ', 'Làm bài tập']),
+  explain_language: new Set(['Tiếng Việt', 'Tiếng Anh', 'Kết hợp']),
+};
+const isFreeAnswer = (key: string, value: unknown) => FREE_PROFILE.has(key) || (key in READY_ANSWERS && typeof value === 'string' && !READY_ANSWERS[key].has(value));
+
 /** A person's name as shown in English: without Vietnamese marks. */
 export const plainName = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
 
@@ -81,9 +89,9 @@ export function textSlots(value: unknown, keys: Set<string>, skip: Set<string>):
       const o = node as Record<string, unknown>;
       for (const [k, v] of Object.entries(o)) {
         if (skip.has(k)) continue;
-        if (k === 'value' && typeof o.key === 'string' && PROFILE_KEYS.has(o.key) && !FREE_PROFILE.has(o.key)) continue;
+        if (k === 'value' && typeof o.key === 'string' && PROFILE_KEYS.has(o.key) && !isFreeAnswer(o.key, v)) continue;
         if (typeof v === 'string') {
-          if (keys.has(k)) out.push({ get: () => o[k] as string, set: (s) => (o[k] = s), free: k === 'value' && FREE_PROFILE.has(String(o.key)) });
+          if (keys.has(k)) out.push({ get: () => o[k] as string, set: (s) => (o[k] = s), free: k === 'value' && isFreeAnswer(String(o.key), v) });
         } else walk(v, keys.has(k));
       }
     }

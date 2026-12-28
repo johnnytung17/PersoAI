@@ -38,3 +38,8 @@ test('the SQL feedback written by the grader reads fully in English', () => {
     assert.equal(serverText(vi, 'vi'), vi);
   }
 });
+
+test('a choice field with more than a ready answer is translated, a ready answer is left to the screen', () => {
+  const body = { fields: [{ key: 'explain_language', value: 'Tiếng Anh (US)' }, { key: 'explain_language', value: 'Tiếng Anh' }, { key: 'learning_style', value: 'Xem ví dụ' }] };
+  assert.deepEqual(textSlots(body, TEXT_KEYS, SKIP_KEYS).map((x) => [x.get(), x.free]), [['Tiếng Anh (US)', true]]);
+});

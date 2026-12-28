@@ -27,7 +27,7 @@ Quy tắc:
 
 /** Free text follows the language of the app; the other fields keep the one form the plan rules read. */
 const languageRule = (lang: 'vi' | 'en') =>
-  `\n- study_year_major, strengths, weaknesses, semester_goal: viết bằng ${lang === 'en' ? 'tiếng Anh' : 'tiếng Việt, giữ thuật ngữ tiếng Anh'}. Các khóa còn lại: luôn viết bằng tiếng Việt theo đúng định dạng nêu trên.\n- courses: ghi tên môn đúng ngôn ngữ sinh viên đã viết, không dịch.`;
+  `\n- study_year_major, strengths, weaknesses, semester_goal, learning_style, explain_language: viết bằng ${lang === 'en' ? 'tiếng Anh' : 'tiếng Việt, giữ thuật ngữ tiếng Anh'}. Các khóa còn lại: luôn viết bằng tiếng Việt theo đúng định dạng nêu trên.\n- courses: ghi tên môn đúng ngôn ngữ sinh viên đã viết, không dịch.`;
 
 @Injectable()
 export class ProfileExtractService {
