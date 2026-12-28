@@ -1,5 +1,5 @@
 // How the 12 profile fields read on screen. The keys and the saved values stay as the server knows them (values are Vietnamese text or plain numbers).
-import type { Pair } from "./i18n";
+import { dayText, type Pair } from "./i18n";
 
 export type ProfileText = {
   label: Pair;
@@ -36,11 +36,32 @@ export const PROFILE_GROUPS: { title: Pair; keys: string[] }[] = [
   { title: ["Việc học", "Studies"], keys: ["semester_goal", "weaknesses", "strengths", "learning_style", "study_year_major", "explain_language"] },
 ];
 
+// Words of the time fields ("T4 cả ngày; T5 18:00–22:00", "tối sau 20:00"). The stored text stays Vietnamese: the plan rules read it.
+const TIME_FIELDS = new Set(["busy_slots", "preferred_times", "rest_days"]);
+const TIME_WORDS: [RegExp, string][] = [
+  [/cả ngày/gi, "all day"],
+  [/sáng/gi, "morning"],
+  [/chiều/gi, "afternoon"],
+  [/tối/gi, "evening"],
+  [/trước/gi, "before"],
+  [/sau/gi, "after"],
+  [/từ/gi, "from"],
+  [/đến|tới/gi, "to"],
+  [/và/gi, "and"],
+];
+
+/** A time field in English, or the text as saved when a word in it is not known (never half translated). */
+function timeText(value: string): string {
+  const shown = TIME_WORDS.reduce((s, [from, to]) => s.replace(from, to), dayText(value, "en"));
+  return /\p{L}/u.test(shown.replace(/[a-z]/gi, "")) ? value : shown;
+}
+
 /** A saved value as shown to the student: a ready answer in their language, a number with its unit, or the text itself. */
 export function profileValue(key: string, value: string): Pair {
   const text = PROFILE_TEXT[key];
   const choice = text?.choices?.find((c) => c.value === value);
   if (choice) return choice.text;
   if (text?.unit && /^\d+$/.test(value)) return [`${value} ${text.unit[0]}`, `${value} ${text.unit[1]}`];
-  return [value, value];
+  if (text?.unit && value.endsWith(` ${text.unit[0]}`) && /^\d+ \S+$/.test(value)) return [value, value.replace(text.unit[0], text.unit[1])];
+  return [value, TIME_FIELDS.has(key) ? timeText(value) : value];
 }

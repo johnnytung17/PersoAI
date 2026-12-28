@@ -89,7 +89,7 @@ function Figures({ metrics }: { metrics: Metric[] }) {
 }
 
 import type { Pair } from "@/lib/i18n";
-import { useLang } from "@/lib/i18n";
+import { dayText, useLang } from "@/lib/i18n";
 
 type Decision = "pending" | "accepted" | "dismissed";
 
@@ -100,7 +100,7 @@ function SuggestionCard({
   s: Suggestion;
   onDecide?: (decision: "accepted" | "rejected") => Promise<{ ok: boolean; version?: number | null }>;
 }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const initial: Decision = s.status === "accepted" ? "accepted" : s.status === "rejected" || s.status === "expired" ? "dismissed" : "pending";
   const [state, setState] = useState<Decision>(initial);
   const [newVersion, setNewVersion] = useState<number | null>(null);
@@ -123,14 +123,14 @@ function SuggestionCard({
             <>
               <span className="text-ink-500 line-through">
                 <span className="sr-only">{tr("Cũ: ", "Old: ")}</span>
-                {s.diff.from}
+                {dayText(s.diff.from, lang)}
               </span>
               <ArrowRight className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />
             </>
           )}
           <span className="font-semibold text-ink-900">
             <span className={s.diff.from === "—" ? "" : "sr-only"}>{tr("Mới: ", "New: ")}</span>
-            {s.diff.to}
+            {dayText(s.diff.to, lang)}
           </span>
         </p>
       )}

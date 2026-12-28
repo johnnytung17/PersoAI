@@ -30,6 +30,14 @@ const PATTERNS: [RegExp, string][] = [
   [/^Tuần ([\d, ]+) dùng gần hết quỹ giờ \(nên chừa ≥ 10%\)$/, "Week $1 uses almost all the time (keep at least 10% free)"],
   [/^Sau 2 lần sửa vẫn lỗi: code đã cắt bớt.*$/, "Still failing after 2 repairs, so minutes or weeks were cut to fit your time. To keep the workload, move the deadline."],
   [/^Sau 2 lần sửa vẫn lỗi và không giảm phạm vi được.*$/, "Still failing after 2 repairs and the scope cannot be reduced: move the deadline or choose a lighter direction."],
+  // How a SQL submission differs from the answer (backend describeDiff in practice/grader.ts), joined with " · ".
+  [/số cột chưa đúng \((\d+\/\d+)\)/, "wrong number of columns ($1)"],
+  [/số cột đúng \((\d+\/\d+)\)/, "right number of columns ($1)"],
+  [/thiếu 1 dòng so với đáp án/, "1 row missing compared with the answer"],
+  [/thiếu (\d+) dòng so với đáp án/, "$1 rows missing compared with the answer"],
+  [/thừa 1 dòng/, "1 extra row"],
+  [/thừa (\d+) dòng/, "$1 extra rows"],
+  [/đủ dòng nhưng sai thứ tự \(kiểm tra ORDER BY\)/, "all rows present but in the wrong order (check ORDER BY)"],
   // The review milestone the code adds when it reduces the scope.
   [/^Ôn tập và làm lại câu sai$/, "Review and redo wrong answers"],
   [/^Làm lại đúng các câu đã sai$/, "Answer the previously wrong questions correctly"],

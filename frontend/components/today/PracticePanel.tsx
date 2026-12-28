@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronDown, Circle, Database, Eye, Lightbulb, Loader2, P
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
+import { serverText } from "@/lib/serverText";
 
 type Status = "Đạt" | "Chưa đạt" | "Chưa làm";
 type Ex = { id: number; title: string; topic: string; level: string | null; kind: "sql_select" | "sql_dml"; prompt: string; attempts: number; status: Status };
@@ -51,7 +52,7 @@ function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] })
 // comparing result sets, not by AI (BR-13). Nothing here is simulated: when the server is unreachable the panel says so.
 // `review`: the exercises due for review today instead of those of a task.
 export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (passed: number, total: number) => void; review?: boolean }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const [data, setData] = useState<ListRes | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [list, setList] = useState<Ex[]>([]);
@@ -272,7 +273,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
             )}
             {result?.kind === "fail" && (
               <div className="rounded-lg border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm">
-                <p className="font-semibold text-rose-900">{tr("Chưa đạt", "Not passed")} · {result.diff}</p>
+                <p className="font-semibold text-rose-900">{tr("Chưa đạt", "Not passed")} · {serverText(result.diff, lang)}</p>
                 {result.examples.length > 0 && (
                   <>
                     <p className="mt-2 text-xs font-semibold text-ink-500">{tr("Ví dụ dòng còn thiếu", "Examples of missing rows")}</p>
