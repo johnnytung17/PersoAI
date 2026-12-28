@@ -144,6 +144,7 @@ export class QuizService {
       const rows = await this.db.query<ItemRow>(
         `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
           WHERE q.status = 'active' AND q.course_id = $3 AND (q.user_id IS NULL OR q.user_id = $1)
+            AND (q.origin = 'provided' OR q.lang = (SELECT lang FROM app_user WHERE id = $1))
             AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
             AND NOT (q.id = ANY($4::int[]))
             AND ($5::int[] IS NULL OR (CASE WHEN q.origin = 'provided' THEN q.doc_topic_id ELSE q.topic_id END) = ANY($5::int[]))

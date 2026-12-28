@@ -55,3 +55,6 @@ const DAY_NAMES: Record<string, string> = {
 };
 /** Day names inside a label the server wrote in Vietnamese ("T4", "Thứ Năm, 05/11"), translated for display only. */
 export const dayText = (label: string, lang: Lang) => (lang === "en" ? label.replace(/Thứ (Hai|Ba|Tư|Năm|Sáu|Bảy)|Chủ [Nn]hật|\bT[2-7]\b|\bCN\b/g, (d) => DAY_NAMES[d] ?? d) : label);
+
+/** A person's name as shown: without Vietnamese marks in English ("Nguyễn Tấn Tài" → "Nguyen Tan Tai"). Display only. */
+export const personName = (name: string, lang: Lang) => (lang === "en" ? name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D") : name);

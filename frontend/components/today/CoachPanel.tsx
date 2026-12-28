@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { storeCourse } from "@/lib/courses";
 import type { Pair } from "@/lib/i18n";
 import { useLang } from "@/lib/i18n";
+import { serverText } from "@/lib/serverText";
 
 type CoachItem = {
   kind: "setup" | "review" | "sql" | "task" | "overdue" | "topic";
@@ -104,7 +105,7 @@ export function CoachHints({ data, courseId, redoShown }: { data: Coach | null; 
 
 /** Every course side by side: time, deadline, reviews due and topic levels. */
 export function CourseOverview() {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const data = useCoach();
   if (!data || data.courses.length < 2) return null;
   return (
@@ -128,7 +129,7 @@ export function CourseOverview() {
             {data.courses.map((c) => (
               <tr key={c.id} className="border-t border-line align-top text-ink-700">
                 <th scope="row" className="py-2.5 pr-4 font-semibold text-ink-900">
-                  {c.name}
+                  {serverText(c.name, lang)}
                 </th>
                 <td className="py-2.5 pr-4">{c.daysLeft === null ? tr("Chưa có", "None") : c.daysLeft === 0 ? tr("Hôm nay", "Today") : tr(`Còn ${c.daysLeft} ngày`, `${c.daysLeft} days left`)}</td>
                 <td className="py-2.5 pr-4">{c.share ? tr(`${c.share} phút/tuần`, `${c.share} min/week`) : tr("Chưa có lộ trình", "No roadmap")}</td>

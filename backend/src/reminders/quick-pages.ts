@@ -1,5 +1,5 @@
 import { ddmm, isoWeekday, WEEKDAY } from '../common/dates';
-import { escHtml as esc, QUICK_QUESTION } from './mail-templates';
+import { escHtml as esc, LABELS, MailLang, pick, QUICK_QUESTION } from './mail-templates';
 import type { DaySummary, MakeupItem, QuickTask } from './quick-actions.service';
 
 /** The pages behind the email buttons: plain server-rendered HTML for a phone, no scripts. Everything from the database is escaped. */
@@ -10,46 +10,56 @@ p{margin:0 0 10px}ul{margin:0 0 12px;padding-left:20px}.btn{display:block;width:
 .sec{background:#fff;color:#0056D2}.plain{background:#fff;color:#4b5563;border-color:#d1d5db}fieldset{border:0;padding:0;margin:0 0 14px}legend{font-weight:600;margin-bottom:6px}
 label.opt{display:block;border:1px solid #d1d5db;border-radius:8px;padding:10px 12px;margin:6px 0}.muted{color:#6b7280;font-size:14px}`;
 
-const page = (title: string, body: string) =>
-  `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>${esc(title)} · PersoAI</title><style>${CSS}</style></head><body><main><div class="card">${body}</div></main></body></html>`;
+const page = (title: string, body: string, lang: MailLang) =>
+  `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><title>${esc(title)} · PersoAI</title><style>${CSS}</style></head><body><main><div class="card">${body}</div></main></body></html>`;
 
 const link = (href: string, label: string, cls = '') => `<a class="btn ${cls}" href="${esc(href)}">${esc(label)}</a>`;
-const label = (date: string, time: string | null) => `${WEEKDAY[isoWeekday(date)]}, ${ddmm(date)}${time ? `, ${time.slice(0, 5)}` : ''}`;
-const taskLine = (t: QuickTask) => `<li>${t.start_time ? `${esc(t.start_time.slice(0, 5))}: ` : ''}${esc(t.title)} (${t.minutes} phút)</li>`;
+const WEEKDAY_EN = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** A day label written by the server in Vietnamese, in English. */
+const dayEn = (s: string) => Object.entries(WEEKDAY).reduce((out, [n, vi]) => out.split(vi).join(WEEKDAY_EN[Number(n)] ?? vi), s);
+const label = (date: string, time: string | null, lang: MailLang) => `${(lang === 'en' ? WEEKDAY_EN : WEEKDAY)[isoWeekday(date)]}, ${ddmm(date)}${time ? `, ${time.slice(0, 5)}` : ''}`;
+const minutes = (n: number, lang: MailLang) => `${n} ${pick(lang, 'phút', 'min')}`;
+const taskLine = (t: QuickTask, lang: MailLang) => `<li>${t.start_time ? `${esc(t.start_time.slice(0, 5))}: ` : ''}${esc(t.title)} (${minutes(t.minutes, lang)})</li>`;
 
-export const messagePage = (title: string, text: string) => page(title, `<h1>${esc(title)}</h1><p>${esc(text)}</p>`);
+export const messagePage = (title: string, text: string, lang: MailLang = 'vi') => page(title, `<h1>${esc(title)}</h1><p>${esc(text)}</p>`, lang);
 
-export function menuPage(token: string): string {
+export function menuPage(token: string, lang: MailLang): string {
   const u = `/api/q/${token}`;
-  return page('Việc hôm nay', `<h1>${esc(QUICK_QUESTION)}</h1>${link(`${u}?a=busy`, 'Mình bận, dời việc hôm nay')}${link(`${u}?a=sick`, 'Mình ốm, mệt', 'sec')}${link(`${u}?a=ok`, 'Mình vẫn làm được', 'plain')}`);
+  return page(pick(lang, 'Việc hôm nay', "Today's tasks"), `<h1>${esc(QUICK_QUESTION[lang])}</h1>${link(`${u}?a=busy`, LABELS[lang].busy)}${link(`${u}?a=sick`, LABELS[lang].sick, 'sec')}${link(`${u}?a=ok`, LABELS[lang].ok, 'plain')}`, lang);
 }
 
-export const okPage = () => messagePage('Đã giữ nguyên lịch', 'Lịch hôm nay không đổi. Chúc bạn học tốt!');
+export const okPage = (lang: MailLang) => messagePage(pick(lang, 'Đã giữ nguyên lịch', 'Plan unchanged'), pick(lang, 'Lịch hôm nay không đổi. Chúc bạn học tốt!', "Today's plan stays as it is. Happy studying!"), lang);
 
-export function confirmPage(token: string, reason: 'busy' | 'sick', tasks: QuickTask[]): string {
+export function confirmPage(token: string, reason: 'busy' | 'sick', tasks: QuickTask[], lang: MailLang): string {
+  const t = (vi: string, en: string) => pick(lang, vi, en);
   if (!tasks.length) {
-    return page('Không còn việc để dời', `<h1>Không còn việc để dời</h1><p>Hôm nay không còn việc nào chưa xong.</p>${link(`/api/q/${token}?s=makeup`, 'Xem việc chờ làm bù', 'sec')}`);
+    const title = t('Không còn việc để dời', 'Nothing left to move');
+    return page(title, `<h1>${title}</h1><p>${t('Hôm nay không còn việc nào chưa xong.', 'No unfinished task is left today.')}</p>${link(`/api/q/${token}?s=makeup`, t('Xem việc chờ làm bù', 'See tasks waiting for a new day'), 'sec')}`, lang);
   }
   return page(
-    'Dời việc hôm nay',
-    `<h1>Dời việc hôm nay?</h1><p>Lý do: <strong>${reason === 'busy' ? 'Bận đột xuất' : 'Ốm, mệt'}</strong>. Các việc sau sẽ được đánh dấu là bỏ lỡ, và ở bước sau bạn chọn ngày làm bù:</p><ul>${tasks.map(taskLine).join('')}</ul>
-<form method="post" action="/api/q/${token}"><input type="hidden" name="step" value="confirm"><input type="hidden" name="a" value="${reason}"><button class="btn" type="submit">Xác nhận</button></form>${link(`/api/q/${token}?a=ok`, 'Không, giữ nguyên', 'plain')}`,
+    t('Dời việc hôm nay', "Move today's tasks"),
+    `<h1>${t('Dời việc hôm nay?', "Move today's tasks?")}</h1><p>${t('Lý do', 'Reason')}: <strong>${reason === 'busy' ? t('Bận đột xuất', 'Something came up') : t('Ốm, mệt', 'Ill or tired')}</strong>. ${t('Các việc sau sẽ được đánh dấu là bỏ lỡ, và ở bước sau bạn chọn ngày làm bù:', 'These tasks will be marked as missed; in the next step you pick a new day:')}</p><ul>${tasks.map((x) => taskLine(x, lang)).join('')}</ul>
+<form method="post" action="/api/q/${token}"><input type="hidden" name="step" value="confirm"><input type="hidden" name="a" value="${reason}"><button class="btn" type="submit">${t('Xác nhận', 'Confirm')}</button></form>${link(`/api/q/${token}?a=ok`, t('Không, giữ nguyên', 'No, keep the plan'), 'plain')}`,
+    lang,
   );
 }
 
-export function makeupPage(token: string, items: MakeupItem[]): string {
-  if (!items.length) return messagePage('Không có việc chờ làm bù', 'Mọi việc bỏ lỡ hôm nay đã có lịch làm bù.');
+export function makeupPage(token: string, items: MakeupItem[], lang: MailLang): string {
+  const t = (vi: string, en: string) => pick(lang, vi, en);
+  if (!items.length) return messagePage(t('Không có việc chờ làm bù', 'Nothing waiting for a new day'), t('Mọi việc bỏ lỡ hôm nay đã có lịch làm bù.', "Every task missed today already has a new day."), lang);
   const fields = items
     .map(
-      (t) => `<fieldset><legend>${esc(t.title)} (${t.minutes} phút)</legend>
-${t.slots.map((s) => `<label class="opt"><input type="radio" name="d_${t.id}" value="${esc(s.date)}"> ${esc(s.label)}</label>`).join('')}
-<label class="opt"><input type="radio" name="d_${t.id}" value="" checked> Để sau, mình tự chọn trong ứng dụng</label>${t.slots.length ? '' : '<p class="muted">Chưa có ngày trống trong 7 ngày tới.</p>'}</fieldset>`,
+      (it) => `<fieldset><legend>${esc(it.title)} (${minutes(it.minutes, lang)})</legend>
+${it.slots.map((s) => `<label class="opt"><input type="radio" name="d_${it.id}" value="${esc(s.date)}"> ${esc(lang === 'en' ? dayEn(s.label) : s.label)}</label>`).join('')}
+<label class="opt"><input type="radio" name="d_${it.id}" value="" checked> ${t('Để sau, mình tự chọn trong ứng dụng', "Later, I'll choose in the app")}</label>${it.slots.length ? '' : `<p class="muted">${t('Chưa có ngày trống trong 7 ngày tới.', 'No free day in the next 7 days.')}</p>`}</fieldset>`,
     )
     .join('');
-  return page('Chọn ngày làm bù', `<h1>Chọn ngày làm bù</h1><form method="post" action="/api/q/${token}"><input type="hidden" name="step" value="makeup">${fields}<button class="btn" type="submit">Lưu lịch làm bù</button></form>`);
+  const title = t('Chọn ngày làm bù', 'Pick a new day');
+  return page(title, `<h1>${title}</h1><form method="post" action="/api/q/${token}"><input type="hidden" name="step" value="makeup">${fields}<button class="btn" type="submit">${t('Lưu lịch làm bù', 'Save')}</button></form>`, lang);
 }
 
-export function donePage(rows: DaySummary[]): string {
-  const items = rows.map((r) => `<li>${esc(r.title)}: ${r.m_date ? `làm bù ${esc(label(r.m_date, r.m_time))}` : 'chưa xếp, chọn trong ứng dụng'}</li>`).join('');
-  return page('Đã lưu', `<h1>Đã lưu</h1><ul>${items}</ul><p class="muted">Bạn có thể đóng trang này.</p>`);
+export function donePage(rows: DaySummary[], lang: MailLang): string {
+  const t = (vi: string, en: string) => pick(lang, vi, en);
+  const items = rows.map((r) => `<li>${esc(r.title)}: ${r.m_date ? `${t('làm bù', 'moved to')} ${esc(label(r.m_date, r.m_time, lang))}` : t('chưa xếp, chọn trong ứng dụng', 'not scheduled yet, choose in the app')}</li>`).join('');
+  return page(t('Đã lưu', 'Saved'), `<h1>${t('Đã lưu', 'Saved')}</h1><ul>${items}</ul><p class="muted">${t('Bạn có thể đóng trang này.', 'You can close this page.')}</p>`, lang);
 }

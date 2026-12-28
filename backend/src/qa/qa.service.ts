@@ -15,13 +15,14 @@ export class QaService {
     const fromTask = !courseId && taskId && /^\d+$/.test(taskId) ? await this.data.courseOfTask(userId, Number(taskId)).catch(() => null) : null;
     const course = await this.data.resolveCourse(userId, courseId ?? fromTask ?? undefined); // 404 for a course that is not this user's, not a fake "AI paused" answer
     const info = await this.data.courseInfo(userId, course).catch(() => ({ name: '', documents: new Map<string, number>() }));
+    const lang = await this.data.userLang(userId);
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 90000); // retrieval on a CPU alone takes about 30 s
       const res = await fetch(`${this.pyUrl}/qa`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, owner: userId, course, course_name: info.name, task_id: taskId, mode, history }),
+        body: JSON.stringify({ question, owner: userId, course, course_name: info.name, task_id: taskId, mode, history, lang }),
         signal: controller.signal,
       });
       clearTimeout(timer);
@@ -43,7 +44,10 @@ export class QaService {
       if (err instanceof ServiceUnavailableException) throw err;
       this.logger.warn(`Không gọi được ai-service (${(err as Error).message}) → trả lời từ chối.`);
       return {
-        answer: 'Dịch vụ AI đang tạm dừng nên chưa thể tìm trong tài liệu. Bạn thử lại sau ít phút.',
+        answer:
+          lang === 'en'
+            ? 'The AI service is paused, so your materials cannot be searched yet. Try again in a few minutes.'
+            : 'Dịch vụ AI đang tạm dừng nên chưa thể tìm trong tài liệu. Bạn thử lại sau ít phút.',
         refusal: true,
         sources: [],
         rankingBefore: [],

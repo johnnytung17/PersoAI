@@ -36,6 +36,7 @@ from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
 from study.followup import MAX_TURNS, merge_usage, standalone_question
+from study.language import english_answer, has_vietnamese, in_language
 from study.requery import lacks_accents, vietnamese_question
 from rag.ingest import MAX_FILE_BYTES, ChunkStore, IngestError, IngestService, NoTextError, UnsupportedFormat, load_bge_counter, tokenizer_counter
 
@@ -134,6 +135,7 @@ class AskRequest(BaseModel):
     explain_language: Literal["vi", "en", "mixed"] = "vi"
     # CHAT-09: follow-up on the same Top-5 as the answer to `question`. Needs the LLM (no extractive version).
     mode: Literal["answer", "expand", "example"] = "answer"
+    lang: Literal["vi", "en"] = "vi"  # the app's VI | EN switch: language of everything the model writes
     # Last turns of the same conversation, oldest first; used only to resolve a follow-up question (mode "answer").
     history: List[ChatTurn] = Field(default_factory=list, max_length=MAX_TURNS)
 
@@ -167,18 +169,28 @@ async def qa(req: AskRequest) -> Dict:
         out = rag.answer(req.question, req.owner, req.course)
     else:
         prep = qa_llm.prepare(rag, req.question, req.owner, req.course)  # torch: main thread
-        provider = provider_for_course(llm["qa"], req.course, req.course_name)
+        if req.lang == "en":
+            req = req.model_copy(update={"explain_language": "en"})
+        course_provider = provider_for_course(llm["qa"], req.course, req.course_name)
+        provider = in_language(course_provider, req.lang)
         # One cache per prompt wording: the course name is not part of the adapter's cache key.
         caches = state["llm_cache"]
         if sum(len(c) for c in caches.values()) > 500:  # bound the in-memory cache
             caches.clear()
-        cache = caches.setdefault("" if provider is llm["qa"] else clean_course_name(req.course_name), {})
+        key = "" if course_provider is llm["qa"] else clean_course_name(req.course_name)
+        cache = caches.setdefault(key if req.lang == "vi" else f"en:{key}", {})
         # The blocking Claude call (seconds) runs in a worker thread so the event loop keeps serving; it uses no torch.
-        if req.mode != "answer":
+        greeting = smalltalk.canned_reply(original) if req.lang == "en" and req.mode == "answer" else None
+        if greeting:
+            # "Hi" is not a course question: in EN mode the model tended to answer it from whatever passages came up.
+            out = {**qa_llm._base(rag, prep, greeting, False, []), "chat": True, "llm": {"called": False}}
+        elif req.mode != "answer":
             out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, req.question, req.mode, provider, cache, explain_language=req.explain_language)
         else:
             out = await asyncio.to_thread(answer_or_explain, rag, prep, req, provider, cache)
-            if out["refusal"] and lacks_accents(req.question) and not smalltalk.canned_reply(req.question):
+            # In EN mode an English question over English documents needs no Vietnamese rewrite: translating it would not help.
+            searchable = req.lang == "vi" or has_vietnamese(c.quote for c in _readable_chunks(req.owner, req.course))
+            if out["refusal"] and searchable and lacks_accents(req.question) and not smalltalk.canned_reply(req.question):
                 out, req = await _search_in_vietnamese(rag, req, provider, cache, out)
     if out["sources"] and state.get("focus"):  # torch + PyMuPDF: main thread
         try:
@@ -192,7 +204,7 @@ async def qa(req: AskRequest) -> Dict:
     if req.question != original:
         out["standaloneQuestion"] = req.question
     out["taskId"] = req.task_id
-    return out
+    return english_answer(out) if req.lang == "en" else out
 
 
 async def _search_in_vietnamese(rag, req: AskRequest, provider, cache, refused: Dict) -> tuple[Dict, AskRequest]:
@@ -223,7 +235,7 @@ def _chat_instead_of_refusal(out: Dict, original: str, req: AskRequest, llm) -> 
         return smalltalk.as_chat_answer(out, reply)
     if not llm:
         return out
-    reply, kind, usage = smalltalk.chat_reply(provider_for_course(llm["qa"], req.course, req.course_name), original, [t.model_dump() for t in req.history], name)
+    reply, kind, usage = smalltalk.chat_reply(in_language(provider_for_course(llm["qa"], req.course, req.course_name), req.lang), original, [t.model_dump() for t in req.history], name)
     return smalltalk.as_chat_answer(out, reply, usage, general=kind == "general") if reply else out
 
 
@@ -257,6 +269,7 @@ class LlmJsonRequest(BaseModel):
     system: str = Field(..., min_length=1, max_length=4000)
     user: str = Field(..., min_length=1, max_length=20000)
     max_tokens: int = Field(1500, ge=1, le=4000)
+    lang: Literal["vi", "en"] = "vi"
 
 
 @app.post("/llm/json")
@@ -265,7 +278,7 @@ async def llm_json(req: LlmJsonRequest) -> Dict:
     if not llm:
         raise HTTPException(503, {"code": "llm_disabled", "message": "Chưa cấu hình ANTHROPIC_API_KEY."})
     try:
-        data, usage = await asyncio.to_thread(complete_json, llm[req.task], req.system, req.user, req.max_tokens)
+        data, usage = await asyncio.to_thread(complete_json, in_language(llm[req.task], req.lang), req.system, req.user, req.max_tokens)
     except BudgetExceeded:
         raise HTTPException(429, {"code": "budget_exceeded", "message": "Tạm hết hạn mức LLM."})
     except LLMRefusal:
@@ -359,6 +372,7 @@ async def doc_page(owner: str, doc: str, page: int, course: str = "csdl", width:
 
 # Quiz from documents (20/12). Same rule as /ingest: `owner` comes from NestJS, and only chunks this owner may read are used.
 class OutlineRequest(BaseModel):
+    lang: Literal["vi", "en"] = "vi"
     owner: str = Field(..., min_length=1, max_length=64)
     course: str = Field(..., min_length=1, max_length=32)
     course_name: str = Field("", max_length=120)
@@ -372,6 +386,7 @@ class QuizTarget(BaseModel):
 
 
 class QuizRequest(BaseModel):
+    lang: Literal["vi", "en"] = "vi"
     owner: str = Field(..., min_length=1, max_length=64)
     course: str = Field(..., min_length=1, max_length=32)
     course_name: str = Field("", max_length=120)
@@ -499,7 +514,7 @@ def _quiz_llm():
 
 @app.post("/study/outline")
 async def study_outline(req: OutlineRequest) -> Dict:
-    provider = _quiz_llm()
+    provider = in_language(_quiz_llm(), req.lang)
     chunks = [c for c in _readable_chunks(req.owner, req.course) if c.doc == req.doc]
     if not chunks:
         raise HTTPException(404, {"code": "no_chunks", "message": "Tài liệu chưa có nội dung đã lập chỉ mục."})
@@ -509,7 +524,7 @@ async def study_outline(req: OutlineRequest) -> Dict:
 
 @app.post("/study/quiz")
 async def study_quiz(req: QuizRequest) -> Dict:
-    provider = _quiz_llm()
+    provider = in_language(_quiz_llm(), req.lang)
     by_id = {c.id: c for c in _readable_chunks(req.owner, req.course)}
     targets = [quiz_gen.Target(t.topic, [by_id[i] for i in t.chunks if i in by_id]) for t in req.targets]
     if not any(t.chunks for t in targets):
@@ -522,6 +537,7 @@ async def study_quiz(req: QuizRequest) -> Dict:
 
 
 class EvidenceRequest(BaseModel):
+    lang: Literal["vi", "en"] = "vi"
     owner: str
     course: str
     course_name: str = Field("", max_length=120)
@@ -535,7 +551,7 @@ async def study_evidence(req: EvidenceRequest) -> Dict:
     """The passage of the student's course documents that proves (or contradicts) a question's answer. Only NestJS calls it."""
     if req.key >= len(req.options):
         raise HTTPException(422, {"code": "no_result", "message": "Đáp án không hợp lệ."})
-    provider = _quiz_llm()
+    provider = in_language(_quiz_llm(), req.lang)
     rag = state["rag"]
     # torch: main thread (see /qa). The answer is part of the query: many stems ("Đặc điểm của …:") say little on their own.
     ranked = rag.retrieve(f"{req.stem} {req.options[req.key]}"[:500], req.owner, req.course).ranked

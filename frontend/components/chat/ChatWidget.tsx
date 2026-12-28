@@ -17,6 +17,7 @@ import { pageTitles, todayTaskId, type ChatSource, type Source } from "@/lib/moc
 // rag: answer from the documents · refusal: no evidence · notice: a fixed message (not supported here) · error: the assistant could not be reached.
 import type { Tr } from "@/lib/i18n";
 import { useLang } from "@/lib/i18n";
+import { serverText } from "@/lib/serverText";
 
 type Mode = "rag" | "chat" | "refusal" | "notice" | "error";
 
@@ -111,7 +112,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const conversation = useRef(0); // raised by tr("Cuộc trò chuyện mới", "New conversation") so an answer still on its way is dropped
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const pageName = pageTitles[pathname] ? tr(...pageTitles[pathname]) : "PersoAI";
   // CHAT-02: with no course there are no documents to answer from; invite the user to add a course first.
   const { setup } = useDemo();
@@ -120,7 +121,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
   // setup.course means "has a goal"; a student who only added a course and uploaded documents can already ask.
   const noCourse = courses ? courses.length === 0 : !setup.course;
   const openTask = pathname === "/" ? getCurrentTask() : null;
-  const courseName = openTask ? tr("môn của nhiệm vụ này", "this task's course") : (courses?.find((c) => c.id === courseId)?.name ?? tr("môn đang chọn", "the selected course"));
+  const courseName = openTask ? tr("môn của nhiệm vụ này", "this task's course") : serverText(courses?.find((c) => c.id === courseId)?.name ?? tr("môn đang chọn", "the selected course"), lang);
 
   const [host, setHost] = useState<HTMLElement | null>(null);
   // The phone menu, which opens the assistant there, is not visible over a full-screen document.

@@ -3,8 +3,10 @@
 // The student's courses and which one the screens are showing. The choice is remembered in the browser (per-viewer convenience only):
 // the course is always validated by the backend against the logged-in user, so a stale id from another account just falls back to the first course.
 // Every change goes through storeCourse(), which tells the other components on the page (header select, Courses, Roadmap, Plan) to follow.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { useLang } from "./i18n";
+import { serverText } from "./serverText";
 
 export type CourseInfo = { id: string; code: string; name: string; label: string; builtIn: boolean; goals: number; documents: number };
 
@@ -72,5 +74,8 @@ export function useCourseChoice() {
     setCourseIdState(id);
   }, []);
 
-  return { courses, courseId, setCourseId, reload };
+  const { lang } = useLang();
+  const shown = useMemo(() => courses && courses.map((c) => ({ ...c, name: serverText(c.name, lang), label: serverText(c.label, lang) })), [courses, lang]);
+
+  return { courses: shown, courseId, setCourseId, reload };
 }

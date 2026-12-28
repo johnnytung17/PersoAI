@@ -453,6 +453,12 @@ export class DataService {
   }
 
   /** Course name and the student's readable documents by file name (Q&A: prompt wording and links to the cited page). */
+  /** The VI | EN choice of the account: the language of what the AI writes for this user. */
+  async userLang(userId: string): Promise<'vi' | 'en'> {
+    const [u] = await this.db.query<{ lang: string }>('SELECT lang FROM app_user WHERE id = $1', [userId]);
+    return u?.lang === 'en' ? 'en' : 'vi';
+  }
+
   async courseInfo(userId: string, course: string): Promise<{ name: string; documents: Map<string, number> }> {
     const [c] = await this.db.query<{ name: string }>('SELECT name FROM course WHERE id = $1', [course]);
     const docs = await this.db.query<{ id: number; name: string }>(

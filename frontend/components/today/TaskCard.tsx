@@ -11,6 +11,7 @@ import { onCourseChange, readStoredCourse, storeCourse } from "@/lib/courses";
 import { dayText, type Pair } from "@/lib/i18n";
 import { logStatuses, todayTask as mockTask, todayTaskId, weekProgress, type LogStatus } from "@/lib/mock";
 import { useLang } from "@/lib/i18n";
+import { serverText } from "@/lib/serverText";
 
 const STATUS_TEXT: Record<LogStatus, Pair> = { Xong: ["Xong", "Done"], "Đang làm": ["Đang làm", "In progress"], "Bỏ qua": ["Bỏ qua", "Skipped"] };
 
@@ -73,7 +74,7 @@ export function useToday() {
 
 /** Every course that has a plan this week, with how many tasks are still open today. Shown only when there are two or more. */
 export function TodayCourses({ courses, courseId }: { courses: TodayCourse[]; courseId: string | null }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   if (courses.length < 2) return null;
   return (
     <div className="scrollbar-thin flex gap-2 overflow-x-auto p-0.5" role="group" aria-label={tr("Môn học hôm nay", "Today's courses")}>
@@ -87,7 +88,7 @@ export function TodayCourses({ courses, courseId }: { courses: TodayCourse[]; co
             c.courseId === courseId ? "border-indigo-600 bg-indigo-50 text-indigo-700" : "border-line bg-white text-ink-700 hover:border-indigo-600"
           }`}
         >
-          {c.courseName}
+          {serverText(c.courseName, lang)}
           <span className={`ml-2 text-xs font-normal ${c.openToday > 0 ? "text-amber-700" : "text-ink-500"}`}>
             {c.tasksToday === 0 ? tr("không có việc", "nothing today") : c.openToday > 0 ? tr(`${c.openToday} việc hôm nay`, `${c.openToday} to do today`) : tr("đã xong", "done")}
           </span>

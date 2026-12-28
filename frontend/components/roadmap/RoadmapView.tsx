@@ -10,6 +10,7 @@ import { OfflineState } from "@/components/ui/OfflineState";
 import { useCourseChoice, type CourseInfo } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import { useLang } from "@/lib/i18n";
+import { serverText } from "@/lib/serverText";
 
 type Direction = { id: string; name: string; focus: string; prereq: string; load: string; perWeek: number; feasible: boolean; why: string; risk: string };
 type Rule = { id: string; label: string; ok: boolean; warn?: boolean; detail: string };
@@ -47,7 +48,7 @@ export function RoadmapView() {
 }
 
 function CourseChips({ courses, courseId, onPick }: { courses: CourseInfo[]; courseId: string; onPick: (id: string) => void }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   return (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label={tr("Chọn môn học", "Choose a course")}>
       {courses.map((c) => (
@@ -61,7 +62,7 @@ function CourseChips({ courses, courseId, onPick }: { courses: CourseInfo[]; cou
           }`}
         >
           {c.code}
-          <span className="ml-2 font-normal text-ink-500">{c.name}</span>
+          <span className="ml-2 font-normal text-ink-500">{serverText(c.name, lang)}</span>
         </button>
       ))}
     </div>
@@ -69,7 +70,7 @@ function CourseChips({ courses, courseId, onPick }: { courses: CourseInfo[]; cou
 }
 
 function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed: () => void }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const toast = useToast();
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -184,7 +185,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
               {pending && <span className="pill ml-2 bg-amber-50 align-middle text-amber-800">{tr("Bản nháp", "Draft")}</span>}
             </h2>
             <p className="mt-1 text-sm text-ink-500">
-              {goal.courseName} · {tr("Hạn", "Due")} {goal.deadline} · {goal.budget} {tr("phút/tuần", "min/week")}
+              {serverText(goal.courseName, lang)} · {tr("Hạn", "Due")} {goal.deadline} · {goal.budget} {tr("phút/tuần", "min/week")}
               {collapsed && (
                 <>
                   {" · "}
@@ -289,7 +290,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
                       </span>
                       <span className="mt-1 block text-sm text-ink-500">{d.focus}</span>
                       <span className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                        <span className={d.perWeek > goal.budget ? "text-rose-700" : "text-ink-900"}>{d.load}</span>
+                        <span className={d.perWeek > goal.budget ? "text-rose-700" : "text-ink-900"}>{serverText(d.load, lang)}</span>
                         {d.feasible ? (
                           <span className="pill bg-emerald-50 text-emerald-700">{tr("Khả thi", "Feasible")}</span>
                         ) : (
@@ -302,7 +303,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
                       <summary className="focus-ring cursor-pointer rounded text-ink-500">{tr("Chi tiết", "Details")}</summary>
                       <div className="mt-2 space-y-1.5 text-ink-700">
                         <p>
-                          <span className="text-ink-500">{tr("Tiên quyết:", "Prerequisites:")}</span> {d.prereq}
+                          <span className="text-ink-500">{tr("Tiên quyết:", "Prerequisites:")}</span> {serverText(d.prereq, lang)}
                         </p>
                         <p>{d.why}</p>
                         <p>
@@ -372,7 +373,7 @@ function WeekProgress({ milestones }: { milestones: Milestone[] }) {
 
 // One row per week; only the current (or late) week starts open, weeks further ahead stay behind a button.
 function Milestones({ milestones }: { milestones: Milestone[] }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const [all, setAll] = useState(false);
   const current = milestones.findIndex((m) => m.state === "current");
   const openAt = current >= 0 ? current : 0;
@@ -400,7 +401,7 @@ function Milestones({ milestones }: { milestones: Milestone[] }) {
                 {m.state === "done" ? <Check className="h-3.5 w-3.5" aria-label={tr(`Tuần ${m.week} đã xong`, `Week ${m.week} done`)} /> : m.week}
               </span>
               <span className={`w-16 shrink-0 ${isCurrent ? "font-semibold text-indigo-700" : "text-ink-500"}`}>{isCurrent ? tr("Tuần này", "This week") : tr(`Tuần ${m.week}`, `Week ${m.week}`)}</span>
-              <span className={`min-w-0 flex-1 text-ink-900 ${isCurrent ? "font-semibold" : ""}`}>{m.topic}</span>
+              <span className={`min-w-0 flex-1 text-ink-900 ${isCurrent ? "font-semibold" : ""}`}>{serverText(m.topic, lang)}</span>
               {m.state === "behind" && <span className="pill bg-rose-50 text-rose-700">{tr("Chậm", "Behind")}</span>}
               <ChevronDown className="h-4 w-4 shrink-0 text-ink-500 transition-transform group-open:rotate-180" aria-hidden />
             </summary>
@@ -409,10 +410,10 @@ function Milestones({ milestones }: { milestones: Milestone[] }) {
                 {m.range} · {m.minutes} {tr("phút", "min")}
               </p>
               <p>
-                <span className="text-ink-500">{tr("Cần làm được:", "You should be able to:")}</span> {m.output}
+                <span className="text-ink-500">{tr("Cần làm được:", "You should be able to:")}</span> {serverText(m.output, lang)}
               </p>
               <p>
-                <span className="text-ink-500">{tr("Kiểm tra:", "Check:")}</span> {m.check}
+                <span className="text-ink-500">{tr("Kiểm tra:", "Check:")}</span> {serverText(m.check, lang)}
               </p>
             </div>
           </details>
@@ -429,7 +430,7 @@ function Milestones({ milestones }: { milestones: Milestone[] }) {
 
 // R1–R6 fold into one line; the list opens by itself when something failed or warns.
 function RuleChecks({ rules }: { rules: Rule[] }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   if (rules.length === 0) return null;
   const passed = rules.filter((r) => r.ok).length;
   const blocking = rules.filter((r) => !r.ok && !r.warn).length;
@@ -460,9 +461,9 @@ function RuleChecks({ rules }: { rules: Rule[] }) {
             )}
             <span>
               <span className="font-semibold text-ink-900">
-                {r.id} {r.label}
+                {r.id} {serverText(r.label, lang)}
               </span>
-              <span className="block text-ink-500">{r.detail}</span>
+              <span className="block text-ink-500">{serverText(r.detail, lang)}</span>
             </span>
           </li>
         ))}

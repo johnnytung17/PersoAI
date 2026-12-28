@@ -3,8 +3,13 @@
 export type MailSection = { title: string; lines: string[]; today?: boolean };
 export type QuickLinks = { busy: string; sick: string; ok: string };
 
-export const QUICK_QUESTION = 'Hôm nay bạn có việc đột xuất không?';
-const LABELS = { busy: 'Mình bận, dời việc hôm nay', sick: 'Mình ốm, mệt', ok: 'Mình vẫn làm được' } as const;
+export type MailLang = 'vi' | 'en';
+export const pick = (lang: MailLang, vi: string, en: string) => (lang === 'en' ? en : vi);
+export const QUICK_QUESTION: Record<MailLang, string> = { vi: 'Hôm nay bạn có việc đột xuất không?', en: 'Has something come up today?' };
+export const LABELS: Record<MailLang, Record<'busy' | 'sick' | 'ok', string>> = {
+  vi: { busy: 'Mình bận, dời việc hôm nay', sick: 'Mình ốm, mệt', ok: 'Mình vẫn làm được' },
+  en: { busy: "I'm busy, move today's tasks", sick: "I'm ill or tired", ok: 'I can still do them' },
+};
 
 export const quickLinks = (base: string, token: string): QuickLinks => ({
   busy: `${base}/api/q/${token}?a=busy`,
@@ -15,13 +20,13 @@ export const quickLinks = (base: string, token: string): QuickLinks => ({
 export const escHtml = (s: unknown): string =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
-export function dailyText(name: string, sections: MailSection[], footer: string, links?: QuickLinks): string {
+export function dailyText(name: string, sections: MailSection[], footer: string, links?: QuickLinks, lang: MailLang = 'vi'): string {
   const blocks = sections.map((s) => {
     const head = `${s.title}\n${s.lines.join('\n')}`;
     if (!links || !s.today) return head;
-    return `${head}\n\n${QUICK_QUESTION}\n${(['busy', 'sick', 'ok'] as const).map((k) => `• ${LABELS[k]}: ${links[k]}`).join('\n')}`;
+    return `${head}\n\n${QUICK_QUESTION[lang]}\n${(['busy', 'sick', 'ok'] as const).map((k) => `• ${LABELS[lang][k]}: ${links[k]}`).join('\n')}`;
   });
-  return `Chào ${name},\n\n${blocks.join('\n\n')}\n\n${footer}`;
+  return `${pick(lang, 'Chào', 'Hi')} ${name},\n\n${blocks.join('\n\n')}\n\n${footer}`;
 }
 
 function linesHtml(lines: string[]): string {
@@ -43,23 +48,23 @@ const STYLE = {
   ok: 'background:#ffffff;color:#4b5563;border:1px solid #d1d5db;',
 } as const;
 
-export function dailyHtml(name: string, sections: MailSection[], footer: string, links?: QuickLinks): string {
+export function dailyHtml(name: string, sections: MailSection[], footer: string, links?: QuickLinks, lang: MailLang = 'vi'): string {
   const body = sections
     .map((s) => {
       const buttons =
         links && s.today
-          ? `<div style="margin:12px 0 4px;padding:12px;background:#f4f6fb;border-radius:8px"><p style="margin:0 0 4px;font-weight:600">${escHtml(QUICK_QUESTION)}</p>${(['busy', 'sick', 'ok'] as const)
-              .map((k) => `<a href="${escHtml(links[k])}" style="${BTN}${STYLE[k]}">${escHtml(LABELS[k])}</a>`)
+          ? `<div style="margin:12px 0 4px;padding:12px;background:#f4f6fb;border-radius:8px"><p style="margin:0 0 4px;font-weight:600">${escHtml(QUICK_QUESTION[lang])}</p>${(['busy', 'sick', 'ok'] as const)
+              .map((k) => `<a href="${escHtml(links[k])}" style="${BTN}${STYLE[k]}">${escHtml(LABELS[lang][k])}</a>`)
               .join('')}</div>`
           : '';
       return `<h2 style="font-size:16px;margin:16px 0 6px">${escHtml(s.title)}</h2>${linesHtml(s.lines)}${buttons}`;
     })
     .join('');
-  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="margin:0;background:#f4f6fb;font-family:'Segoe UI',Arial,sans-serif;color:#1b1f2a;font-size:15px;line-height:1.45">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:8px"><tr><td style="padding:20px">
-<p style="margin:0 0 4px">Chào ${escHtml(name)},</p>${body}
+<p style="margin:0 0 4px">${pick(lang, 'Chào', 'Hi')} ${escHtml(name)},</p>${body}
 <p style="margin:20px 0 0;font-size:12px;color:#6b7280">${escHtml(footer).replace(/\n/g, '<br>')}</p>
 </td></tr></table></td></tr></table></body></html>`;
 }
