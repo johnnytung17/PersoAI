@@ -1,4 +1,4 @@
-﻿# PersoAI v2 — open the 3 services, each in its own PowerShell window.
+﻿# PersoAI — open the 3 services, each in its own PowerShell window.
 # Run: powershell -ExecutionPolicy Bypass -File .\start.ps1
 # (Run "npm install" in frontend/backend and "pip install -r requirements.txt" in ai-service first.)
 
