@@ -14,6 +14,7 @@ import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import { useLang, type Pair } from "@/lib/i18n";
 import { accountItems, navItems, pageTitles, type NavItem } from "@/lib/mock";
+import { Footer } from "./Footer";
 import { LangToggle } from "./LangToggle";
 import { NotificationBell } from "./NotificationBell";
 
@@ -439,7 +440,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
   return (
-    <div className="min-h-screen bg-white">
+    <div className="flex min-h-screen flex-col bg-white">
       <a
         href="#main"
         className="sr-only z-[70] rounded-lg bg-white px-4 py-2 font-semibold text-indigo-700 shadow-lift focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
@@ -454,10 +455,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.2 }}
-        className="mx-auto max-w-page px-4 pb-28 pt-6 outline-none sm:px-6 lg:px-8"
+        className="mx-auto w-full max-w-page flex-1 px-4 pb-12 pt-6 outline-none sm:px-6 lg:px-8"
       >
         {setupFailed && role !== "mentor" ? <OfflineState onRetry={reloadSetup} /> : children}
       </motion.main>
+      <Footer mentor={role === "mentor"} />
       {role !== "mentor" && <BottomNav pathname={pathname} />}
       {role !== "mentor" && <ChatWidget pathname={pathname} />}
     </div>
