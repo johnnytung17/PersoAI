@@ -91,3 +91,13 @@ test('suggestion: the weekly budget holds for several suggestions together', () 
   assert.ok(fit(over, { taskId: 1, minutes: 60 }), 'a plan already over budget may be reduced');
   assert.equal(fit(over, { taskId: null, title: 'Ôn', minutes: 15, date: '2026-11-06' }), null);
 });
+
+test('report: task ids written by the model become the task day; an id alone in brackets is dropped', () => {
+  const { hideTaskIds } = require('../dist/report/report.service.js');
+  const tasks = [{ id: 683, date: '2026-12-29' }, { id: 684, date: '2026-12-31' }];
+  assert.equal(hideTaskIds('Nhiệm vụ 683 đã quá hạn 45 phút.', tasks, 'vi'), 'Nhiệm vụ ngày 29/12 đã quá hạn 45 phút.');
+  assert.equal(hideTaskIds('còn nhiệm vụ task:683 chưa làm', tasks, 'vi'), 'còn nhiệm vụ ngày 29/12 chưa làm');
+  assert.equal(hideTaskIds('The UPDATE practice (task 684) was done.', tasks, 'en'), 'The UPDATE practice was done.');
+  assert.equal(hideTaskIds('Task 683 is overdue; moving the task 683 to 01/01.', tasks, 'en'), 'The task of 29/12 is overdue; moving the task of 29/12 to 01/01.');
+  assert.equal(hideTaskIds('Task 999 and 683 minutes stay as they are.', tasks, 'en'), 'Task 999 and 683 minutes stay as they are.');
+});

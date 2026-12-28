@@ -4,7 +4,7 @@ import { ArrowRight, BarChart3, CheckCircle2, ChevronLeft, ChevronRight, Info, L
 import { useCallback, useEffect, useState } from "react";
 import { FadeUp } from "@/components/ui/FadeUp";
 import { Segmented } from "@/components/ui/Segmented";
-import { reportNote, type Metric, type Suggestion, type WeeklyReport } from "@/lib/mock";
+import { reportNote, type Metric, type Suggestion, type TaskText, type WeeklyReport } from "@/lib/mock";
 import { api, apiOrError } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -104,6 +104,7 @@ function SuggestionCard({
   const initial: Decision = s.status === "accepted" ? "accepted" : s.status === "rejected" || s.status === "expired" ? "dismissed" : "pending";
   const [state, setState] = useState<Decision>(initial);
   const [newVersion, setNewVersion] = useState<number | null>(null);
+  const taskText = (t: TaskText) => `${t.title} (${t.minutes} ${tr("phút", "min")}, ${t.date.slice(8, 10)}/${t.date.slice(5, 7)})`;
 
   async function decide(next: Decision) {
     if (onDecide) {
@@ -123,14 +124,14 @@ function SuggestionCard({
             <>
               <span className="text-ink-500 line-through">
                 <span className="sr-only">{tr("Cũ: ", "Old: ")}</span>
-                {dayText(s.diff.from, lang)}
+                {s.diff.before ? taskText(s.diff.before) : dayText(s.diff.from, lang)}
               </span>
               <ArrowRight className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />
             </>
           )}
           <span className="font-semibold text-ink-900">
             <span className={s.diff.from === "—" ? "" : "sr-only"}>{tr("Mới: ", "New: ")}</span>
-            {dayText(s.diff.to, lang)}
+            {s.diff.after ? taskText(s.diff.after) : dayText(s.diff.to, lang)}
           </span>
         </p>
       )}

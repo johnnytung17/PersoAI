@@ -250,12 +250,15 @@ export type Metric = {
   tone: "indigo" | "cyan" | "rose" | "amber";
 };
 
+export type TaskText = { title: string; minutes: number; date: string };
+
 export type Suggestion = {
   id: string;
   title: string;
   reason: string;
   evidence: string[];
-  diff: { from: string; to: string };
+  /** before/after: the task parts (absent in reports stored before them, then from/to are shown as they are). */
+  diff: { from: string; to: string; before?: TaskText | null; after?: TaskText | null };
   status?: string;
 };
 
