@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Quyền riêng tư · PersoAI" };
 export default function PrivacyPage() {
   return (
     <>
-      <PageHeader title="Quyền riêng tư" description="Dữ liệu nào rời khỏi máy chủ PersoAI, và cách xoá dữ liệu của bạn." />
+      <PageHeader title={["Quyền riêng tư", "Privacy"]} description={["Dữ liệu nào rời khỏi máy chủ PersoAI, và cách xoá dữ liệu của bạn.", "What data leaves the PersoAI server, and how to delete your data."]} />
       <PrivacyView />
     </>
   );

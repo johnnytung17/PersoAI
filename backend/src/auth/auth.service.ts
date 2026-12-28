@@ -13,9 +13,10 @@ const BCRYPT_COST = 12;
 const DUMMY_HASH = '$2b$12$jXKtLlrw7RF//jSC1KcTY.eNoANM/d7zOBGqZcZXNcTefHYscgs1K';
 
 export type Role = 'student' | 'mentor';
+export type Lang = 'vi' | 'en';
 export type Session = { userId: string; sid: string; iat: number };
-export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null };
-type UserRow = { id: string; email: string; password_hash: string; display_name: string; class_name: string | null; role: Role; avatar: string | null };
+export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null; lang: Lang };
+type UserRow = { id: string; email: string; password_hash: string; display_name: string; class_name: string | null; role: Role; avatar: string | null; lang: Lang };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -92,7 +93,7 @@ export class AuthService {
   /* ---------- Accounts ---------- */
 
   private toUser(row: UserRow, hasProfile: boolean): AuthUser {
-    return { id: row.id, email: row.email, displayName: row.display_name, className: row.class_name, hasProfile, role: row.role ?? 'student', avatar: row.avatar ?? null };
+    return { id: row.id, email: row.email, displayName: row.display_name, className: row.class_name, hasProfile, role: row.role ?? 'student', avatar: row.avatar ?? null, lang: row.lang === 'en' ? 'en' : 'vi' };
   }
 
   private async hasProfile(userId: string): Promise<boolean> {
@@ -110,7 +111,7 @@ export class AuthService {
     await this.db.query('UPDATE app_user SET password_hash = $2, sessions_valid_from = $3 WHERE id = $1', [userId, await hash(password, BCRYPT_COST), new Date()]);
   }
 
-  async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown }): Promise<AuthUser> {
+  async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown; lang?: unknown }): Promise<AuthUser> {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const displayName = typeof body.displayName === 'string' && body.displayName.trim() ? body.displayName.trim().slice(0, 60) : email.split('@')[0];
@@ -122,9 +123,9 @@ export class AuthService {
     const passwordHash = await hash(password, BCRYPT_COST);
     const id = `u-${randomUUID().slice(0, 8)}`;
     const rows = await this.db.query<UserRow>(
-      `INSERT INTO app_user (id, email, password_hash, display_name, consent_at, role) VALUES ($1, $2, $3, $4, now(), $5)
+      `INSERT INTO app_user (id, email, password_hash, display_name, consent_at, role, lang) VALUES ($1, $2, $3, $4, now(), $5, $6)
        ON CONFLICT (email) DO NOTHING RETURNING *`,
-      [id, email, passwordHash, displayName, role],
+      [id, email, passwordHash, displayName, role, body.lang === 'en' ? 'en' : 'vi'],
     );
     if (!rows.length) throw new ConflictException('Email này đã được đăng ký.');
     return this.toUser(rows[0], false);
@@ -164,6 +165,12 @@ export class AuthService {
 
   async me(userId: string): Promise<AuthUser | null> {
     const [row] = await this.db.query<UserRow>('SELECT * FROM app_user WHERE id = $1', [userId]);
+    return row ? this.toUser(row, await this.hasProfile(userId)) : null;
+  }
+
+  async setLang(userId: string, lang: unknown): Promise<AuthUser | null> {
+    if (lang !== 'vi' && lang !== 'en') throw new BadRequestException('Ngôn ngữ không hợp lệ.');
+    const [row] = await this.db.query<UserRow>('UPDATE app_user SET lang = $2 WHERE id = $1 RETURNING *', [userId, lang]);
     return row ? this.toUser(row, await this.hasProfile(userId)) : null;
   }
 

@@ -63,6 +63,14 @@ export class AuthController {
     return { user };
   }
 
+  /** Display language of the current account: { lang: 'vi' | 'en' }. */
+  @Put('lang')
+  async lang(@CurrentUser() userId: string, @Body() body: Record<string, unknown>) {
+    const user = await this.auth.setLang(userId, body?.lang);
+    if (!user) throw new UnauthorizedException('Tài khoản không còn tồn tại.');
+    return { user };
+  }
+
   /** Changes the avatar of the current account only; { avatar: null } goes back to the first letter of the name. */
   @Put('avatar')
   async avatar(@CurrentUser() userId: string, @Body() body: Record<string, unknown>) {

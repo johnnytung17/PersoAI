@@ -7,6 +7,7 @@ import { Avatar, avatarColors, avatarIcons, formatAvatar, parseAvatar, type Avat
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { useDemo } from "@/lib/demo";
+import { useLang } from "@/lib/i18n";
 
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_FILE_MB = 10;
@@ -37,6 +38,7 @@ async function toSquarePhoto(file: File): Promise<string> {
 const ring = (on: boolean) => (on ? "ring-2 ring-indigo-600 ring-offset-2" : "");
 
 export function AvatarDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { tr } = useLang();
   const toast = useToast();
   const { user, changeAvatar } = useDemo();
   const [choice, setChoice] = useState<AvatarChoice>(() => parseAvatar(user.avatar));
@@ -65,13 +67,13 @@ export function AvatarDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (!file) return;
     const id = ++pickId.current;
     setError(null);
-    if (!PHOTO_TYPES.includes(file.type)) return setError("Chỉ nhận ảnh JPG, PNG hoặc WebP.");
-    if (file.size > MAX_FILE_MB * 1024 * 1024) return setError(`Ảnh vượt quá ${MAX_FILE_MB} MB.`);
+    if (!PHOTO_TYPES.includes(file.type)) return setError(tr("Chỉ nhận ảnh JPG, PNG hoặc WebP.", "Only JPG, PNG or WebP images."));
+    if (file.size > MAX_FILE_MB * 1024 * 1024) return setError(tr(`Ảnh vượt quá ${MAX_FILE_MB} MB.`, `The image is larger than ${MAX_FILE_MB} MB.`));
     try {
       const photo = await toSquarePhoto(file);
       if (id === pickId.current) setChoice((c) => ({ ...c, photo, icon: null }));
     } catch {
-      if (id === pickId.current) setError("Không đọc được ảnh này. Bạn thử ảnh khác nhé.");
+      if (id === pickId.current) setError(tr("Không đọc được ảnh này. Bạn thử ảnh khác nhé.", "This image could not be read. Try another one."));
     }
   }
 
@@ -80,7 +82,7 @@ export function AvatarDialog({ open, onClose }: { open: boolean; onClose: () => 
     const err = await changeAvatar(formatAvatar(choice));
     setSaving(false);
     if (err) return setError(err);
-    toast.show("Đã đổi ảnh đại diện");
+    toast.show(tr("Đã đổi ảnh đại diện", "Avatar changed"));
     onClose();
   }
 
@@ -91,15 +93,15 @@ export function AvatarDialog({ open, onClose }: { open: boolean; onClose: () => 
     <Modal
       open={open}
       onClose={onClose}
-      title="Đổi ảnh đại diện"
+      title={tr("Đổi ảnh đại diện", "Change avatar")}
       size="sm"
       footer={
         <>
           <button type="button" className="btn-secondary" onClick={onClose}>
-            Huỷ
+            {tr("Huỷ", "Cancel")}
           </button>
           <button type="button" className="btn-primary" disabled={saving || value === user.avatar} onClick={save}>
-            {saving ? "Đang lưu…" : "Lưu"}
+            {saving ? tr("Đang lưu…", "Saving…") : tr("Lưu", "Save")}
           </button>
         </>
       }
@@ -110,15 +112,15 @@ export function AvatarDialog({ open, onClose }: { open: boolean; onClose: () => 
           <div className="min-w-0">
             <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()} data-autofocus>
               <Upload className="h-4 w-4" aria-hidden />
-              Tải ảnh lên
+              {tr("Tải ảnh lên", "Upload a photo")}
             </button>
-            <p className="mt-1.5 text-xs text-ink-500">JPG, PNG hoặc WebP, tối đa {MAX_FILE_MB} MB. Ảnh được cắt vuông ở giữa.</p>
+            <p className="mt-1.5 text-xs text-ink-500">{tr(`JPG, PNG hoặc WebP, tối đa ${MAX_FILE_MB} MB. Ảnh được cắt vuông ở giữa.`, `JPG, PNG or WebP, up to ${MAX_FILE_MB} MB. The middle square is kept.`)}</p>
             <input
               ref={fileRef}
               type="file"
               accept={PHOTO_TYPES.join(",")}
               className="hidden"
-              aria-label="Chọn ảnh đại diện từ máy"
+              aria-label={tr("Chọn ảnh đại diện từ máy", "Choose an avatar from your device")}
               onChange={(e) => {
                 void pickFile(e.target.files?.[0]);
                 e.target.value = ""; // the same file can be picked again
@@ -132,25 +134,25 @@ export function AvatarDialog({ open, onClose }: { open: boolean; onClose: () => 
           </p>
         )}
         <fieldset>
-          <legend className="text-sm font-semibold text-ink-900">Chữ cái hoặc biểu tượng</legend>
+          <legend className="text-sm font-semibold text-ink-900">{tr("Chữ cái hoặc biểu tượng", "Initial or icon")}</legend>
           <div className="mt-2 flex flex-wrap gap-3">
-            <button type="button" aria-label="Chữ cái đầu của tên" aria-pressed={!choice.photo && !choice.icon} onClick={() => pick({ icon: null })} className={`focus-ring rounded-full ${ring(!choice.photo && !choice.icon)}`}>
+            <button type="button" aria-label={tr("Chữ cái đầu của tên", "First letter of your name")} aria-pressed={!choice.photo && !choice.icon} onClick={() => pick({ icon: null })} className={`focus-ring rounded-full ${ring(!choice.photo && !choice.icon)}`}>
               <Avatar value={formatAvatar({ photo: null, icon: null, color: choice.color })} initials={user.initials} className="h-10 w-10" />
             </button>
             {(Object.keys(avatarIcons) as AvatarIcon[]).map((icon) => (
-              <button key={icon} type="button" aria-label={avatarIcons[icon].label} title={avatarIcons[icon].label} aria-pressed={choice.icon === icon} onClick={() => pick({ icon })} className={`focus-ring rounded-full ${ring(choice.icon === icon)}`}>
+              <button key={icon} type="button" aria-label={tr(...avatarIcons[icon].label)} title={tr(...avatarIcons[icon].label)} aria-pressed={choice.icon === icon} onClick={() => pick({ icon })} className={`focus-ring rounded-full ${ring(choice.icon === icon)}`}>
                 <Avatar value={`icon:${icon}:${choice.color}`} initials="" className="h-10 w-10" />
               </button>
             ))}
           </div>
         </fieldset>
         <fieldset>
-          <legend className="text-sm font-semibold text-ink-900">Màu nền</legend>
+          <legend className="text-sm font-semibold text-ink-900">{tr("Màu nền", "Background colour")}</legend>
           <div className="mt-2 flex flex-wrap gap-3">
             {(Object.keys(avatarColors) as AvatarColor[]).map((color) => {
               const on = !choice.photo && choice.color === color;
               return (
-                <button key={color} type="button" aria-label={avatarColors[color].label} title={avatarColors[color].label} aria-pressed={on} onClick={() => pick({ color })} className={`focus-ring grid h-8 w-8 place-items-center rounded-full text-white ${ring(on)}`} style={{ backgroundColor: avatarColors[color].hex }}>
+                <button key={color} type="button" aria-label={tr(...avatarColors[color].label)} title={tr(...avatarColors[color].label)} aria-pressed={on} onClick={() => pick({ color })} className={`focus-ring grid h-8 w-8 place-items-center rounded-full text-white ${ring(on)}`} style={{ backgroundColor: avatarColors[color].hex }}>
                   {on && <Check className="h-4 w-4" aria-hidden />}
                 </button>
               );

@@ -3,18 +3,19 @@
 // Real login session (httpOnly cookie issued by NestJS) + setup state of the new user.
 // "tung" = the in-progress account (full data in PostgreSQL); every other account (Lan, a newly registered user) follows the new-user flow (persona SRS 4.1).
 // Progress of the 4 "Get started" steps is still stored in localStorage, separately per user id.
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, authApi, UNAUTHORIZED_EVENT, type AuthUser, type Role } from "./api";
+import { currentLang, translate, useLang, type Lang, type Pair } from "./i18n";
 
 export type AccountId = "tung" | "lan";
 export type SetupStep = "survey" | "course" | "roadmap" | "plan";
 export type Setup = Record<SetupStep, boolean>;
 
-export const setupSteps: { key: SetupStep; label: string; hint: string; href: string }[] = [
-  { key: "survey", label: "Khảo sát hồ sơ học tập", hint: "Kể về thói quen, giờ bận, điểm mạnh/yếu; xác nhận 12 trường", href: "/khao-sat" },
-  { key: "course", label: "Thêm môn học và tài liệu", hint: "Mục tiêu, hạn chót và ít nhất một tài liệu đã lập chỉ mục", href: "/mon-hoc" },
-  { key: "roadmap", label: "Chọn hướng học và xác nhận lộ trình", hint: "Chọn 1 trong 2–3 hướng, lộ trình qua kiểm tra R1–R6", href: "/lo-trinh" },
-  { key: "plan", label: "Xác nhận kế hoạch tuần", hint: "Nhiệm vụ theo ngày cho tuần kế tiếp, được kiểm tra tự động trước khi xác nhận", href: "/ke-hoach" },
+export const setupSteps: { key: SetupStep; label: Pair; hint: Pair; href: string }[] = [
+  { key: "survey", label: ["Khảo sát hồ sơ học tập", "Study profile survey"], hint: ["Kể về thói quen, giờ bận, điểm mạnh/yếu; xác nhận 12 trường", "Describe your habits, busy hours and strengths/weaknesses; confirm 12 fields"], href: "/khao-sat" },
+  { key: "course", label: ["Thêm môn học và tài liệu", "Add a course and materials"], hint: ["Mục tiêu, hạn chót và ít nhất một tài liệu đã lập chỉ mục", "A goal, a deadline and at least one indexed document"], href: "/mon-hoc" },
+  { key: "roadmap", label: ["Chọn hướng học và xác nhận lộ trình", "Pick a direction and confirm the roadmap"], hint: ["Chọn 1 trong 2–3 hướng, lộ trình qua kiểm tra R1–R6", "Choose 1 of 2–3 directions; the roadmap passes checks R1–R6"], href: "/lo-trinh" },
+  { key: "plan", label: ["Xác nhận kế hoạch tuần", "Confirm the weekly plan"], hint: ["Nhiệm vụ theo ngày cho tuần kế tiếp, được kiểm tra tự động trước khi xác nhận", "Daily tasks for next week, checked automatically before you confirm"], href: "/ke-hoach" },
 ];
 
 /** Sample accounts in seed.sql (password demo1234), used for the prefill buttons on the login page. */
@@ -57,6 +58,8 @@ type Ctx = {
   logout: () => Promise<void>;
   /** Saves the avatar (null = first letter of the name); returns the error message, or null when saved. */
   changeAvatar: (avatar: string | null) => Promise<string | null>;
+  /** Switches the display language and, when signed in, stores it on the account. */
+  changeLang: (lang: Lang) => void;
   complete: (step: SetupStep) => void;
 };
 
@@ -91,6 +94,10 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   // Screens wait for the server's answer so a step never flashes as done/undone from stale browser data.
   const [setupLoaded, setSetupLoaded] = useState(false);
   const [setupFailed, setSetupFailed] = useState(false);
+  const { setLang } = useLang();
+  // A language picked on the login/register page wins over the one stored on the account.
+  const pickedWhileOut = useRef(false);
+  const signedInRef = useRef(false);
 
   const reloadSetup = useCallback(async () => {
     const server = await api<Setup>("/setup");
@@ -105,9 +112,13 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     setSetup(s);
     setSetupLoaded(false);
     setSession("in");
+    signedInRef.current = true;
+    if (pickedWhileOut.current) void authApi.setLang(currentLang());
+    else if (u.lang) setLang(u.lang);
+    pickedWhileOut.current = false;
     void reloadSetup();
     return { setup: s };
-  }, [reloadSetup]);
+  }, [reloadSetup, setLang]);
 
   const signedOut = useCallback(() => {
     setAuthUser(null);
@@ -115,6 +126,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     setSetupFailed(false);
     setSetupLoaded(true);
     setSession("out");
+    signedInRef.current = false;
   }, []);
 
   // Restore the session when the page is opened/reloaded: if the cookie is still valid go straight in, otherwise go to /dang-nhap.
@@ -144,11 +156,20 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   const changeAvatar = useCallback(async (avatar: string | null) => {
     const r = await authApi.setAvatar(avatar);
     const saved = r.user;
-    if (!saved) return r.error ?? "Không lưu được ảnh đại diện.";
+    if (!saved) return r.error ?? translate("Không lưu được ảnh đại diện.", "Could not save the avatar.");
     // Only the avatar changes; ignore the answer if another account signed in meanwhile.
     setAuthUser((u) => (u?.id === saved.id ? { ...u, avatar: saved.avatar } : u));
     return null;
   }, []);
+
+  const changeLang = useCallback(
+    (lang: Lang) => {
+      setLang(lang);
+      if (signedInRef.current) void authApi.setLang(lang);
+      else pickedWhileOut.current = true;
+    },
+    [setLang],
+  );
 
   const complete = useCallback(
     (step: SetupStep) => {
@@ -182,9 +203,10 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       signedIn,
       logout,
       changeAvatar,
+      changeLang,
       complete,
     };
-  }, [session, authUser, setup, setupLoaded, setupFailed, reloadSetup, checkSession, signedIn, logout, changeAvatar, complete]);
+  }, [session, authUser, setup, setupLoaded, setupFailed, reloadSetup, checkSession, signedIn, logout, changeAvatar, changeLang, complete]);
 
   return <DemoCtx.Provider value={value}>{children}</DemoCtx.Provider>;
 }

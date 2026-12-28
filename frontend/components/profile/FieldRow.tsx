@@ -4,7 +4,12 @@ import { BadgeCheck, Check, CircleHelp, PenLine, ScanText, X } from "lucide-reac
 import { useState } from "react";
 import type { ProfileField, Provenance } from "@/lib/mock";
 
+import type { Pair } from "@/lib/i18n";
+import { useLang } from "@/lib/i18n";
+
 // Origin of each profile field (ONB-05): typed, extracted, confirmed.
+export const PROVENANCE_TEXT: Record<Provenance, Pair> = { "Đã xác nhận": ["Đã xác nhận", "Confirmed"], "Trích xuất": ["Trích xuất", "Extracted"], "Tự nhập": ["Tự nhập", "Typed"] };
+
 export const provStyle: Record<Provenance, { cls: string; icon: React.ReactNode }> = {
   "Đã xác nhận": { cls: "bg-emerald-50 text-emerald-700", icon: <BadgeCheck className="h-3.5 w-3.5" aria-hidden /> },
   "Trích xuất": { cls: "bg-indigo-50 text-indigo-700", icon: <ScanText className="h-3.5 w-3.5" aria-hidden /> },
@@ -12,13 +17,14 @@ export const provStyle: Record<Provenance, { cls: string; icon: React.ReactNode 
 };
 
 export function ProvenanceLegend() {
+  const { tr } = useLang();
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-ink-500">
-      <span className="font-semibold">Nguồn gốc:</span>
+      <span className="font-semibold">{tr("Nguồn gốc:", "Source:")}</span>
       {(Object.keys(provStyle) as Provenance[]).map((p) => (
         <span key={p} className={`pill ${provStyle[p].cls}`}>
           {provStyle[p].icon}
-          {p}
+          {tr(...PROVENANCE_TEXT[p])}
         </span>
       ))}
     </div>
@@ -26,6 +32,7 @@ export function ProvenanceLegend() {
 }
 
 export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (value: string) => void }) {
+  const { tr } = useLang();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(field.value ?? "");
   const inputId = `pf-${field.key}`;
@@ -48,7 +55,7 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
               <p className="flex items-start gap-2 text-sm text-ink-700">
                 <CircleHelp className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
                 <span>
-                  <span className="font-semibold">PersoAI hỏi lại: </span>
+                  <span className="font-semibold">{tr("PersoAI hỏi lại: ", "PersoAI asks: ")}</span>
                   {field.question}
                 </span>
               </p>
@@ -59,13 +66,13 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && save()}
-                placeholder="Nhập câu trả lời…"
+                placeholder={tr("Nhập câu trả lời…", "Type your answer…")}
                 className="field min-w-0 flex-1 py-2"
               />
               <div className="flex gap-2">
                 <button type="button" className="btn-primary px-3 py-2" onClick={save} disabled={!draft.trim()}>
                   <Check className="h-4 w-4" aria-hidden />
-                  Lưu
+                  {tr("Lưu", "Save")}
                 </button>
                 {editing && (
                   <button
@@ -77,7 +84,7 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
                     }}
                   >
                     <X className="h-4 w-4" aria-hidden />
-                    Huỷ
+                    {tr("Huỷ", "Cancel")}
                   </button>
                 )}
               </div>
@@ -92,17 +99,17 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
               {field.source && (
                 <span className={`pill ${provStyle[field.source].cls}`}>
                   {provStyle[field.source].icon}
-                  <span className="sr-only">Nguồn gốc: </span>
-                  {field.source}
+                  <span className="sr-only">{tr("Nguồn gốc:", "Source:")} </span>
+                  {tr(...PROVENANCE_TEXT[field.source])}
                 </span>
               )}
               <button
                 type="button"
                 className="focus-ring rounded px-2 py-1 text-sm font-semibold text-indigo-600 hover:bg-indigo-50"
                 onClick={() => setEditing(true)}
-                aria-label={`Sửa ${field.label}`}
+                aria-label={tr(`Sửa ${field.label}`, `Edit ${field.label}`)}
               >
-                Sửa
+                {tr("Sửa", "Edit")}
               </button>
             </span>
           </div>

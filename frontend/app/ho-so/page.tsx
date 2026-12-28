@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Hồ sơ · PersoAI" };
 export default function ProfilePage() {
   return (
     <>
-      <PageHeader title="Hồ sơ học tập" description="12 trường PersoAI dùng để lập kế hoạch và chọn cách giải thích. Mỗi lần sửa là một phiên bản mới." />
+      <PageHeader title={["Hồ sơ học tập", "Learning profile"]} description={["12 trường PersoAI dùng để lập kế hoạch và chọn cách giải thích. Mỗi lần sửa là một phiên bản mới.", "The 12 fields PersoAI uses to plan and to choose how to explain. Each edit creates a new version."]} />
       <MentorAccess />
       <Suspense>
         <ProfileView />

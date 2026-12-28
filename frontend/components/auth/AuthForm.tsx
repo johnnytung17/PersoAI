@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authApi, type Role } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
+import { useLang } from "@/lib/i18n";
 
 function Field({
   id,
@@ -27,6 +28,7 @@ function Field({
   autoComplete: string;
   hint?: string;
 }) {
+  const { tr } = useLang();
   const [show, setShow] = useState(false);
   const isPassword = type === "password";
   return (
@@ -52,7 +54,7 @@ function Field({
             type="button"
             onClick={() => setShow((s) => !s)}
             className="focus-ring absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-ink-400 hover:text-ink-700"
-            aria-label={show ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+            aria-label={show ? tr("Ẩn mật khẩu", "Hide password") : tr("Hiện mật khẩu", "Show password")}
           >
             {show ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
           </button>
@@ -64,6 +66,7 @@ function Field({
 }
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
+  const { tr } = useLang();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -85,15 +88,15 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     e.preventDefault();
     if (busy) return;
     if (!isLogin && password.length < 8) {
-      setError("Mật khẩu cần ít nhất 8 ký tự.");
+      setError(tr("Mật khẩu cần ít nhất 8 ký tự.", "The password needs at least 8 characters."));
       return;
     }
     if (!isLogin && password !== confirm) {
-      setError("Mật khẩu nhập lại không khớp.");
+      setError(tr("Mật khẩu nhập lại không khớp.", "The passwords do not match."));
       return;
     }
     if (!isLogin && !consent) {
-      setError("Bạn cần đồng ý với điều khoản dữ liệu để tiếp tục.");
+      setError(tr("Bạn cần đồng ý với điều khoản dữ liệu để tiếp tục.", "You need to accept the data terms to continue."));
       return;
     }
     setError(null);
@@ -101,7 +104,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     const r = isLogin ? await authApi.login(email.trim(), password) : await authApi.register(email.trim(), password, displayName.trim(), consent, role);
     if (!r.user) {
       setBusy(false);
-      setError(r.error ?? "Không đăng nhập được.");
+      setError(r.error ?? tr("Không đăng nhập được.", "Could not log in."));
       return;
     }
     // Registration = new user (starts empty). Login: if the profile is not confirmed, go to Survey (activity 4.2).
@@ -118,13 +121,13 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           <span>perso<span className="text-ink-900">AI</span></span>
         </span>
         <div className="max-w-md">
-          <h2 className="text-[34px] font-semibold leading-tight text-ink-900">Học bất kỳ môn nào, theo kế hoạch vừa sức với quỹ giờ của bạn.</h2>
+          <h2 className="text-[34px] font-semibold leading-tight text-ink-900">{tr("Học bất kỳ môn nào, theo kế hoạch vừa sức với quỹ giờ của bạn.", "Learn any course, with a plan that fits the time you have.")}</h2>
           <ul className="mt-8 space-y-3 text-[15px] text-ink-700">
             {[
-              "Tự thêm môn học và tải tài liệu của chính bạn",
-              "Lộ trình và kế hoạch tuần theo giờ rảnh và hạn chót thật",
-              "Hỏi đáp trích nguồn từ tài liệu bạn đã tải lên",
-              "Báo cáo tuần từ nhật ký bạn đã ghi",
+              tr("Tự thêm môn học và tải tài liệu của chính bạn", "Add your own courses and upload your own materials"),
+              tr("Lộ trình và kế hoạch tuần theo giờ rảnh và hạn chót thật", "Roadmaps and weekly plans built on your real free hours and deadlines"),
+              tr("Hỏi đáp trích nguồn từ tài liệu bạn đã tải lên", "Answers that cite the materials you uploaded"),
+              tr("Báo cáo tuần từ nhật ký bạn đã ghi", "Weekly reports from the study log you keep"),
             ].map((t) => (
               <li key={t} className="flex items-start gap-2.5">
                 <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" aria-hidden />
@@ -133,7 +136,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             ))}
           </ul>
         </div>
-        <p className="text-xs text-ink-500">PersoAI · Trợ lý học tập cá nhân hóa</p>
+        <p className="text-xs text-ink-500">{tr("PersoAI · Trợ lý học tập cá nhân hóa", "PersoAI · Personalized study assistant")}</p>
       </section>
 
       <section className="flex items-center justify-center px-4 py-10 sm:px-8">
@@ -142,9 +145,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             <LogoMark className="h-9 w-9" />
             <span>perso<span className="text-ink-900">AI</span></span>
           </span>
-          <h1 className="text-[28px] font-semibold tracking-tight text-ink-900">{isLogin ? "Đăng nhập" : "Tạo tài khoản"}</h1>
+          <h1 className="text-[28px] font-semibold tracking-tight text-ink-900">{isLogin ? tr("Đăng nhập", "Log in") : tr("Tạo tài khoản", "Create account")}</h1>
           <p className="mt-1 text-sm text-ink-500">
-            {isLogin ? "Chào mừng bạn quay lại. Đăng nhập để tiếp tục kế hoạch tuần." : "Chỉ cần email và mật khẩu. Hồ sơ học tập sẽ tạo ở bước sau."}
+            {isLogin ? tr("Chào mừng bạn quay lại. Đăng nhập để tiếp tục kế hoạch tuần.", "Welcome back. Log in to continue your weekly plan.") : tr("Chỉ cần email và mật khẩu. Hồ sơ học tập sẽ tạo ở bước sau.", "Just an email and a password. Your study profile comes next.")}
           </p>
 
           <form onSubmit={submit} className="card mt-6 space-y-4 p-6" noValidate>
@@ -156,11 +159,11 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             )}
             {!isLogin && (
               <fieldset>
-                <legend className="mb-1.5 text-sm font-semibold text-ink-900">Bạn là</legend>
+                <legend className="mb-1.5 text-sm font-semibold text-ink-900">{tr("Bạn là", "You are a")}</legend>
                 <div className="grid grid-cols-2 gap-2" role="radiogroup">
                   {([
-                    ["student", "Học viên", "Lập kế hoạch và tự học"],
-                    ["mentor", "Mentor", "Theo dõi học viên đã đồng ý"],
+                    ["student", tr("Học viên", "Student"), tr("Lập kế hoạch và tự học", "Plan and study on your own")],
+                    ["mentor", "Mentor", tr("Theo dõi học viên đã đồng ý", "Follow students who accepted you")],
                   ] as const).map(([v, label, hint]) => (
                     <label
                       key={v}
@@ -175,24 +178,24 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               </fieldset>
             )}
             {!isLogin && (
-              <Field id="name" label="Tên hiển thị" type="text" value={displayName} onChange={setDisplayName} icon={<User className="h-4 w-4" />} autoComplete="name" />
+              <Field id="name" label={tr("Tên hiển thị", "Display name")} type="text" value={displayName} onChange={setDisplayName} icon={<User className="h-4 w-4" />} autoComplete="name" />
             )}
             <Field id="email" label="Email" type="email" value={email} onChange={setEmail} icon={<Mail className="h-4 w-4" />} autoComplete="email" />
             <Field
               id="password"
-              label="Mật khẩu"
+              label={tr("Mật khẩu", "Password")}
               type="password"
               value={password}
               onChange={setPassword}
               icon={<Lock className="h-4 w-4" />}
               autoComplete={isLogin ? "current-password" : "new-password"}
-              hint={isLogin ? undefined : "Ít nhất 8 ký tự. Mật khẩu được lưu dạng băm, không lưu bản gốc."}
+              hint={isLogin ? undefined : tr("Ít nhất 8 ký tự. Mật khẩu được lưu dạng băm, không lưu bản gốc.", "At least 8 characters. Only a hash is stored, never the password itself.")}
             />
             {!isLogin && (
               <>
                 <Field
                   id="confirm"
-                  label="Nhập lại mật khẩu"
+                  label={tr("Nhập lại mật khẩu", "Confirm password")}
                   type="password"
                   value={confirm}
                   onChange={setConfirm}
@@ -207,7 +210,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                     className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600"
                   />
                   <span>
-                    Tôi từ 18 tuổi trở lên và đồng ý để PersoAI gửi các đoạn cần thiết tới dịch vụ LLM bên ngoài (gói không dùng dữ liệu để huấn luyện).
+                    {tr("Tôi từ 18 tuổi trở lên và đồng ý để PersoAI gửi các đoạn cần thiết tới dịch vụ LLM bên ngoài (gói không dùng dữ liệu để huấn luyện).", "I am 18 or older and agree that PersoAI may send the necessary passages to an external LLM service (on a plan that does not train on the data).")}
                   </span>
                 </label>
               </>
@@ -215,26 +218,26 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             {isLogin && (
               <p className="-mt-1 text-right text-sm">
                 <Link href="/quen-mat-khau" className="focus-ring rounded font-semibold text-indigo-600 hover:underline">
-                  Quên mật khẩu?
+                  {tr("Quên mật khẩu?", "Forgot your password?")}
                 </Link>
               </p>
             )}
             <button type="submit" disabled={busy} className="btn-primary w-full disabled:opacity-60">
-              {busy ? "Đang xử lý…" : isLogin ? "Đăng nhập" : "Tạo tài khoản"}
+              {busy ? tr("Đang xử lý…", "Working…") : isLogin ? tr("Đăng nhập", "Log in") : tr("Tạo tài khoản", "Create account")}
               <ArrowRight className="h-4 w-4" aria-hidden />
             </button>
             {isLogin && (
               <p className="flex items-center justify-center gap-1.5 text-xs text-ink-400">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
-                Phiên đăng nhập tự hết hạn sau 8 giờ không hoạt động.
+                {tr("Phiên đăng nhập tự hết hạn sau 8 giờ không hoạt động.", "You are logged out after 8 hours of inactivity.")}
               </p>
             )}
           </form>
 
           <p className="mt-5 text-center text-sm text-ink-500">
-            {isLogin ? "Chưa có tài khoản? " : "Đã có tài khoản? "}
+            {isLogin ? tr("Chưa có tài khoản? ", "No account yet? ") : tr("Đã có tài khoản? ", "Already have an account? ")}
             <Link href={isLogin ? "/dang-ky" : "/dang-nhap"} className="focus-ring rounded font-semibold text-indigo-600 hover:underline">
-              {isLogin ? "Đăng ký" : "Đăng nhập"}
+              {isLogin ? tr("Đăng ký", "Sign up") : tr("Đăng nhập", "Log in")}
             </Link>
           </p>
         </div>
