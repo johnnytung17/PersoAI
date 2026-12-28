@@ -344,10 +344,11 @@ function Citation({ source, onOpen }: { source: SourceRef; onOpen: (s: SourceRef
 /** A score the task asks for ("16/20 câu"); the server reads it from the task's done criterion. */
 export type QuizGoal = { need: number; total: number };
 
-/** Whether the answers reach the task's score. "short": fewer questions were answered than it asks about, so no verdict. */
+/** Whether the answers reach the task's score. "short": fewer questions count (reported ones do not) than it asks about, so no verdict. */
 export function goalState(results: QuizResult[], goal: QuizGoal): "met" | "missed" | "short" {
-  if (results.filter((r) => !r.flagged && r.correct).length >= goal.need) return "met";
-  return results.length < goal.total ? "short" : "missed";
+  const counted = results.filter((r) => !r.flagged);
+  if (counted.filter((r) => r.correct).length >= goal.need) return "met";
+  return counted.length < goal.total ? "short" : "missed";
 }
 
 export function QuizSummary({
@@ -381,7 +382,7 @@ export function QuizSummary({
         <span className="text-sm text-ink-500">câu đúng</span>
         {goal && state && (
           <span className={`ml-2 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 align-middle text-sm font-semibold ${state === "met" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
-            {state === "met" ? "Đạt mục tiêu" : state === "missed" ? `Chưa đạt, thiếu ${goal.need - correct} câu` : `Chưa đủ câu để xét (mới có ${results.length}/${goal.total})`}
+            {state === "met" ? "Đạt mục tiêu" : state === "missed" ? `Chưa đạt, thiếu ${goal.need - correct} câu` : `Chưa đủ câu để xét (mới có ${counted.length}/${goal.total})`}
           </span>
         )}
       </p>

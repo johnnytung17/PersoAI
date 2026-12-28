@@ -86,9 +86,9 @@ export function MentorStudent({ id }: { id: string }) {
             <ArrowLeft className="h-4 w-4" aria-hidden />
             Danh sách học viên
           </Link>
-          <h2 className="mt-2 text-xl font-semibold text-ink-900">
+          <h1 className="mt-2 text-xl font-semibold text-ink-900">
             {data.student.name} {data.student.className && <span className="font-normal text-ink-500">· {data.student.className}</span>}
-          </h2>
+          </h1>
           <p className="text-sm text-ink-500">{data.student.email}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -125,10 +125,10 @@ export function MentorStudent({ id }: { id: string }) {
       )}
 
       <section aria-labelledby="week-heading" className="card overflow-hidden">
-        <h3 id="week-heading" className="flex items-center gap-2 px-5 pt-5 text-base font-semibold text-ink-900">
+        <h2 id="week-heading" className="flex items-center gap-2 px-5 pt-5 text-base font-semibold text-ink-900">
           <CalendarDays className="h-5 w-5 text-indigo-600" aria-hidden />
           Nhiệm vụ tuần {data.week.label}
-        </h3>
+        </h2>
         {data.tasks.length === 0 ? (
           <p className="px-5 pb-5 pt-2 text-sm text-ink-500">Tuần này học viên chưa có kế hoạch đang áp dụng.</p>
         ) : (
@@ -168,10 +168,10 @@ export function MentorStudent({ id }: { id: string }) {
       </section>
 
       <section id="tro-chuyen" aria-labelledby="chat-heading" className="card scroll-mt-24 p-5">
-        <h3 id="chat-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
+        <h2 id="chat-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
           <MessagesSquare className="h-5 w-5 text-indigo-600" aria-hidden />
           Trò chuyện với {data.student.name}
-        </h3>
+        </h2>
         <p className="mb-3 mt-1 text-xs text-ink-500">Chỉ bạn và học viên thấy cuộc trò chuyện này. Nếu học viên ngừng chia sẻ, bạn sẽ không còn xem được.</p>
         <MentorChat linkId={data.linkId} otherName={data.student.name} />
       </section>
@@ -180,10 +180,10 @@ export function MentorStudent({ id }: { id: string }) {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <section aria-labelledby="logs-heading" className="card p-5">
-          <h3 id="logs-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
+          <h2 id="logs-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
             <NotebookPen className="h-5 w-5 text-indigo-600" aria-hidden />
             Nhật ký gần đây
-          </h3>
+          </h2>
           {data.logs.length === 0 ? (
             <p className="mt-2 text-sm text-ink-500">Chưa có nhật ký.</p>
           ) : (
@@ -198,10 +198,10 @@ export function MentorStudent({ id }: { id: string }) {
           )}
         </section>
         <section aria-labelledby="nudges-heading" className="card p-5">
-          <h3 id="nudges-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
+          <h2 id="nudges-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
             <BellRing className="h-5 w-5 text-indigo-600" aria-hidden />
             Lời nhắc bạn đã gửi
-          </h3>
+          </h2>
           {data.nudges.length === 0 ? (
             <p className="mt-2 text-sm text-ink-500">Chưa gửi lời nhắc nào.</p>
           ) : (

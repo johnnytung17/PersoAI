@@ -199,6 +199,9 @@ export function TodayView() {
   // "Xem lại" on a finished task's card; until then the card is folded and the lesson stays out of the way.
   const [reviewTask, setReviewTask] = useState<string | null>(null);
   const quizCount = (real ? quizLive?.items.length : quizItems.length) ?? 0;
+  // Once done, wrong answers move to the redo queue, so the loaded set no longer says how many questions the quiz had.
+  const quizSize = quizResults?.length ?? quizCount;
+  const scored = quizResults?.filter((r) => !r.flagged);
   const quizPending = !quizResults && quizCount > 0;
   const folded = task.status === "Xong" && !quizPending && reviewTask !== task.id;
   const focus = (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
@@ -277,7 +280,7 @@ export function TodayView() {
                   onReview={(open) => setReviewTask(open ? task.id : null)}
                   goal={quizLive?.goal}
                   goalMet={quizLive?.goal && quizResults && goalState(quizResults, quizLive.goal) !== "short" ? goalState(quizResults, quizLive.goal) === "met" : null}
-                  score={quizResults ? `${quizResults.filter((r) => r.correct).length}/${quizResults.length}` : null}
+                  score={scored ? `${scored.filter((r) => r.correct).length}/${scored.length}` : null}
                   onPick={(key) => goTo(key as SessionStepKey)}
                   onStart={(key) => {
                     goTo(key as SessionStepKey);
@@ -287,7 +290,7 @@ export function TodayView() {
                   steps={steps.map((s) => ({
                     key: s.key,
                     label:
-                      s.key === "retest" ? `Làm lại ${retestLive?.length ?? 0} câu` : s.key === "study" ? "Đọc tài liệu" : s.key === "practice" ? `Thực hành ${practice.passed}/${practice.total}` : s.key === "log" ? "Ghi nhật ký" : quizCount ? `Luyện ${quizCount} câu` : "Bài luyện",
+                      s.key === "retest" ? `Làm lại ${retestLive?.length ?? 0} câu` : s.key === "study" ? "Đọc tài liệu" : s.key === "practice" ? `Thực hành ${practice.passed}/${practice.total}` : s.key === "log" ? "Ghi nhật ký" : quizSize ? `Luyện ${quizSize} câu` : "Bài luyện",
                     done: state[s.key] !== "todo",
                     active: s.key === current,
                     locked: retestPending && s.key !== "retest",
