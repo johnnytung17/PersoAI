@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { serverText } from '../../frontend/lib/serverText.ts'; // plain TypeScript, no build needed (Node ≥ 22.18)
 
 const require = createRequire(import.meta.url);
+const { describeDiff } = require('../dist/practice/grader.js');
 const { mask, unmask, sameSlots, needsTranslation, textSlots, TEXT_KEYS, SKIP_KEYS } = require('../dist/i18n/text.js');
 
 test('numbers and names are kept out of the text sent to the model', () => {
@@ -25,4 +27,14 @@ test('only text in the other language is translated', () => {
 test('quotes, notes and fixed profile answers are never touched', () => {
   const body = { title: 'a', note: 'b', sources: [{ title: 'c' }], status: 'd', fields: [{ key: 'preferred_times', value: 'Tối' }, { key: 'weaknesses', value: 'e' }], options: ['f'] };
   assert.deepEqual(textSlots(body, TEXT_KEYS, SKIP_KEYS).map((s) => s.get()).sort(), ['a', 'e', 'f']);
+});
+
+test('the SQL feedback written by the grader reads fully in English', () => {
+  const none = { missingRows: 0, extraRows: 0, wrongColumns: 0, orderWrong: false };
+  assert.equal(serverText(describeDiff({ ...none, missingRows: 3 }, 3, 3), 'en'), 'right number of columns (3/3) · 3 rows missing compared with the answer');
+  for (const d of [{ missingRows: 1, extraRows: 1 }, { extraRows: 12 }, { orderWrong: true }, { wrongColumns: 1, missingRows: 5 }]) {
+    const vi = describeDiff({ ...none, ...d }, 2, 3);
+    assert.ok(!needsTranslation(serverText(vi, 'en'), 'en'), serverText(vi, 'en'));
+    assert.equal(serverText(vi, 'vi'), vi);
+  }
 });
