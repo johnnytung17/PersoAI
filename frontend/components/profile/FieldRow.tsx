@@ -6,6 +6,7 @@ import type { ProfileField, Provenance } from "@/lib/mock";
 
 import type { Pair } from "@/lib/i18n";
 import { useLang } from "@/lib/i18n";
+import { PROFILE_TEXT, profileValue } from "@/lib/profileText";
 
 // Origin of each profile field (ONB-05): typed, extracted, confirmed.
 export const PROVENANCE_TEXT: Record<Provenance, Pair> = { "Đã xác nhận": ["Đã xác nhận", "Confirmed"], "Trích xuất": ["Trích xuất", "Extracted"], "Tự nhập": ["Tự nhập", "Typed"] };
@@ -34,19 +35,21 @@ export function ProvenanceLegend() {
 export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (value: string) => void }) {
   const { tr } = useLang();
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(field.value ?? "");
+  const shown = field.value ? tr(...profileValue(field.key, field.value)) : "";
+  const label = PROFILE_TEXT[field.key] ? tr(...PROFILE_TEXT[field.key].label) : field.label;
+  const [draft, setDraft] = useState("");
   const inputId = `pf-${field.key}`;
 
   function save() {
     if (!draft.trim()) return;
-    onChange(draft.trim());
+    if (draft.trim() !== shown) onChange(draft.trim());
     setEditing(false);
   }
 
   return (
     <div className="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-start sm:gap-4">
       <dt className="pt-1 text-sm font-semibold text-ink-500 sm:w-60 sm:shrink-0">
-        <label htmlFor={inputId}>{field.label}</label>
+        <label htmlFor={inputId}>{label}</label>
       </dt>
       <dd className="min-w-0 flex-1">
         {editing || (!field.value && field.question) ? (
@@ -79,7 +82,6 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
                     type="button"
                     className="btn-ghost px-3 py-2"
                     onClick={() => {
-                      setDraft(field.value ?? "");
                       setEditing(false);
                     }}
                   >
@@ -93,7 +95,7 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span id={inputId} className="text-[15px] font-semibold text-ink-900">
-              {field.value}
+              {shown}
             </span>
             <span className="flex items-center gap-2">
               {field.source && (
@@ -106,8 +108,11 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
               <button
                 type="button"
                 className="focus-ring rounded px-2 py-1 text-sm font-semibold text-indigo-600 hover:bg-indigo-50"
-                onClick={() => setEditing(true)}
-                aria-label={tr(`Sửa ${field.label}`, `Edit ${field.label}`)}
+                onClick={() => {
+                  setDraft(shown);
+                  setEditing(true);
+                }}
+                aria-label={tr(`Sửa ${label}`, `Edit ${label}`)}
               >
                 {tr("Sửa", "Edit")}
               </button>

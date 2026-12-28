@@ -40,6 +40,8 @@ export const PROFILE_GROUPS: { title: Pair; keys: string[] }[] = [
 const TIME_FIELDS = new Set(["busy_slots", "preferred_times", "rest_days"]);
 const TIME_WORDS: [RegExp, string][] = [
   [/cả ngày/gi, "all day"],
+  [/không có/gi, "none"],
+  [/buổi\s*/gi, ""],
   [/sáng/gi, "morning"],
   [/chiều/gi, "afternoon"],
   [/tối/gi, "evening"],
@@ -59,7 +61,9 @@ function timeText(value: string): string {
 /** A saved value as shown to the student: a ready answer in their language, a number with its unit, or the text itself. */
 export function profileValue(key: string, value: string): Pair {
   const text = PROFILE_TEXT[key];
-  const choice = text?.choices?.find((c) => c.value === value);
+  // Older profiles saved the preferred time as "Buổi tối".
+  const saved = key === "preferred_times" ? value.replace(/^buổi\s+(\S)/i, (_, first: string) => first.toUpperCase()) : value;
+  const choice = text?.choices?.find((c) => c.value === saved);
   if (choice) return choice.text;
   if (text?.unit && /^\d+$/.test(value)) return [`${value} ${text.unit[0]}`, `${value} ${text.unit[1]}`];
   if (text?.unit && value.endsWith(` ${text.unit[0]}`) && /^\d+ \S+$/.test(value)) return [value, value.replace(text.unit[0], text.unit[1])];

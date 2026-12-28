@@ -1,5 +1,5 @@
 {
-  "name": "persoai-ban2-backend",
+  "name": "persoai-backend",
   "version": "1.0.0",
   "private": true,
   "description": "PersoAI — NestJS API (port 4000): hỏi đáp qua ai-service, kiểm tra kế hoạch",

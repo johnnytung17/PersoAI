@@ -5,7 +5,7 @@
 // Progress of the 4 "Get started" steps is still stored in localStorage, separately per user id.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, authApi, UNAUTHORIZED_EVENT, type AuthUser, type Role } from "./api";
-import { currentLang, translate, useLang, type Lang, type Pair, personName } from "./i18n";
+import { currentLang, hasStoredLang, translate, useLang, type Lang, type Pair, personName } from "./i18n";
 
 export type AccountId = "tung" | "lan";
 export type SetupStep = "survey" | "course" | "roadmap" | "plan";
@@ -54,7 +54,8 @@ type Ctx = {
   setupDone: boolean;
   nextStep: (typeof setupSteps)[number] | null;
   /** Receives the user from the backend after a successful login/registration; returns the setup state to choose the destination page. */
-  signedIn: (u: AuthUser) => { setup: Setup };
+  /** fromForm: the user just logged in or registered, as opposed to a session restored on page load. */
+  signedIn: (u: AuthUser, fromForm?: boolean) => { setup: Setup };
   logout: () => Promise<void>;
   /** Saves the avatar (null = first letter of the name); returns the error message, or null when saved. */
   changeAvatar: (avatar: string | null) => Promise<string | null>;
@@ -96,8 +97,6 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   const [setupLoaded, setSetupLoaded] = useState(false);
   const [setupFailed, setSetupFailed] = useState(false);
   const { lang, setLang } = useLang();
-  // A language picked on the login/register page wins over the one stored on the account.
-  const pickedWhileOut = useRef(false);
   const signedInRef = useRef(false);
 
   const reloadSetup = useCallback(async () => {
@@ -107,16 +106,17 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     setSetupLoaded(true);
   }, []);
 
-  const signedIn = useCallback((u: AuthUser) => {
+  const signedIn = useCallback((u: AuthUser, fromForm = false) => {
     const s: Setup = { ...readSetup(u.id), survey: u.hasProfile };
     setAuthUser(u);
     setSetup(s);
     setSetupLoaded(false);
     setSession("in");
     signedInRef.current = true;
-    if (pickedWhileOut.current && currentLang() !== u.lang) void authApi.setLang(currentLang()).then((r) => r.user && window.location.reload());
-    else if (!pickedWhileOut.current && u.lang) setLang(u.lang);
-    pickedWhileOut.current = false;
+    // At the login form, the language the page was showing wins and is saved to the account. A new browser (nothing
+    // chosen yet) and a restored session follow the account.
+    if (fromForm && hasStoredLang() && currentLang() !== u.lang) void authApi.setLang(currentLang()).then((r) => r.user && window.location.reload());
+    else if (u.lang) setLang(u.lang);
     void reloadSetup();
     return { setup: s };
   }, [reloadSetup, setLang]);
@@ -169,7 +169,6 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       setLang(lang);
       // The server translates what it sends into the account language, so the screens are loaded again once it is saved.
       if (signedInRef.current) void authApi.setLang(lang).then((r) => r.user && window.location.reload());
-      else pickedWhileOut.current = true;
     },
     [setLang],
   );

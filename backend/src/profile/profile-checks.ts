@@ -1,5 +1,6 @@
 import { weekdaysIn } from '../common/dates';
 import { parseBusySlots } from './busy-slots';
+import { canonicalValues } from './time-words';
 
 export type ProfileIssue = { key: string; level: 'error' | 'warning'; message: string };
 
@@ -14,8 +15,9 @@ export const NUMERIC_FIELDS = Object.keys(RANGES);
 /** The number typed in a numeric field, with or without the field's own unit ("180", "180 phút"); NaN for anything else ("4 tiếng"). "Không có" part-time work is 0 hours. */
 export function fieldNumber(key: string, raw: string): number {
   if (key === 'work_hours_week' && /^không(\s+(có|làm|làm thêm|đi làm|đi làm thêm))?\.?$/i.test(raw.trim().normalize('NFC'))) return 0;
-  const m = /^(\d+(?:[.,]\d+)?)\s*(phút|giờ)?(?:\s*\/\s*tuần)?$/i.exec(raw.trim());
-  if (!m || (m[2] && !RANGES[key].unit.startsWith(m[2].toLowerCase()))) return NaN;
+  const m = /^(\d+(?:[.,]\d+)?)\s*(phút|giờ|minutes?|mins?|hours?)?(?:\s*(?:\/|per|a)\s*(?:tuần|week))?$/i.exec(raw.trim());
+  const unit = m?.[2] && (/^(phút|min)/i.test(m[2]) ? 'phút' : 'giờ');
+  if (!m || (unit && !RANGES[key].unit.startsWith(unit))) return NaN;
   return Number(m[1].replace(',', '.'));
 }
 const DAY_WINDOW = 15 * 60 + 30; // 07:00–22:30, the same study window the plan validator uses (V4)
@@ -52,8 +54,15 @@ export function weeklyFreeMinutes(values: Record<string, string | null | undefin
  * ONB-02 (type and range) and ONB-06 (contradictions) for one set of profile values. Pure function.
  * Errors are type/range problems; warnings are contradictions the student should look at (e.g. "6 giờ/tuần, rảnh 2 giờ").
  */
-export function profileIssues(values: Record<string, string | null | undefined>): ProfileIssue[] {
+export function profileIssues(input: Record<string, string | null | undefined>): ProfileIssue[] {
+  const values = canonicalValues(input);
   const issues: ProfileIssue[] = [];
+  // A busy time the plan cannot read would be ignored and could get tasks placed in it: say so instead.
+  const busy = values.busy_slots?.trim();
+  if (busy && !/^không(\s+(có|bận))?\.?$/i.test(busy)) {
+    const unread = busy.split(/[;\n]+/).map((x) => x.trim()).filter((x) => x && !parseBusySlots(x).length);
+    if (unread.length) issues.push({ key: 'busy_slots', level: 'error', message: `Không đọc được giờ bận "${unread.join('; ')}". Hãy viết theo dạng: T4 cả ngày; T5 18:00–22:00.` });
+  }
   for (const [key, r] of Object.entries(RANGES)) {
     const raw = values[key];
     if (raw === null || raw === undefined || raw === '') continue;

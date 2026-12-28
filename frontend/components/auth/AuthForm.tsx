@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles, User } from "lucide-react";
+import { LangPicker } from "@/components/shell/LangToggle";
 import { LogoMark } from "@/components/shell/LogoMark";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -108,7 +109,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       return;
     }
     // Registration = new user (starts empty). Login: if the profile is not confirmed, go to Survey (activity 4.2).
-    const { setup } = demo.signedIn(r.user);
+    const { setup } = demo.signedIn(r.user, true);
     // A mentor has no study profile: go straight to the student list.
     router.push(r.user.role === "mentor" ? "/mentor" : setup.survey ? "/" : "/khao-sat");
   }
@@ -145,6 +146,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             <LogoMark className="h-9 w-9" />
             <span>perso<span className="text-ink-900">AI</span></span>
           </span>
+          <LangPicker />
           <h1 className="text-[28px] font-semibold tracking-tight text-ink-900">{isLogin ? tr("Đăng nhập", "Log in") : tr("Tạo tài khoản", "Create account")}</h1>
           <p className="mt-1 text-sm text-ink-500">
             {isLogin ? tr("Chào mừng bạn quay lại. Đăng nhập để tiếp tục kế hoạch tuần.", "Welcome back. Log in to continue your weekly plan.") : tr("Chỉ cần email và mật khẩu. Hồ sơ học tập sẽ tạo ở bước sau.", "Just an email and a password. Your study profile comes next.")}
