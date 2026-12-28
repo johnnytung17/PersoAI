@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, CheckCircle2, Flag, Lightbulb, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { SourceModal, type SourceRef } from "@/components/ui/SourceModal";
 import { apiOrError } from "@/lib/api";
 import type { Pair, Tr } from "@/lib/i18n";
@@ -58,6 +58,7 @@ export function QuizRunner({
   finishLabel,
   saveKey,
   onStart,
+  extra,
 }: {
   items: (QuizItem & { wrongCount?: number })[];
   onFinish: (results: QuizResult[]) => void;
@@ -66,6 +67,8 @@ export function QuizRunner({
   saveKey?: string;
   /** Called once the quiz has at least one answer, including answers restored from earlier today. */
   onStart?: () => void;
+  /** A quiet action at the end of the button row, shown while a question is open. */
+  extra?: ReactNode;
 }) {
   const { tr } = useLang();
   const [saved] = useState(() => readProgress(saveKey, items.map((i) => i.id)));
@@ -143,22 +146,25 @@ export function QuizRunner({
 
   return (
     <div>
+      {/* Nothing to go back to before the first answer. */}
+      {(reach > 0 || answered) && items.length > 1 && (
       <Dots
         states={items.map((i) => (answers[i.id] ? (flags[i.id] ? "flagged" : answers[i.id].correct ? "right" : "wrong") : "todo"))}
         current={index}
         reach={reach}
         onPick={go}
       />
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-ink-500">
+      )}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 first:mt-0">
+        <p className="text-sm text-ink-500">
           {tr("Câu", "Question")} {index + 1}/{items.length} · {item.topic}
-          {item.wrongCount ? <span className="ml-2 text-rose-700">{tr(`sai ${item.wrongCount} lần`, `wrong ${item.wrongCount}×`)}</span> : null}
+          {item.wrongCount ? <span className="text-rose-700"> · {tr(`sai ${item.wrongCount} lần`, `wrong ${item.wrongCount}×`)}</span> : null}
         </p>
-        {item.generated && <span className="pill bg-amber-50 text-amber-800">{tr("AI tạo – chưa duyệt", "AI-made – not reviewed")}</span>}
+        {item.generated && <span className="text-sm text-ink-500">{tr("AI tạo, chưa duyệt", "AI-made, not reviewed")}</span>}
       </div>
 
       <fieldset className="mt-2" disabled={answered}>
-        <legend className="whitespace-pre-line text-lg font-semibold text-ink-900">{item.stem}</legend>
+        <legend className="whitespace-pre-line text-lg sm:text-xl font-semibold text-ink-900">{item.stem}</legend>
         <Options name={`q-${item.id}`} options={item.options} choice={choice} answerKey={feedback?.key} onPick={setDraft} />
       </fieldset>
 
@@ -178,37 +184,36 @@ export function QuizRunner({
       )}
 
       <div className="mt-5 flex flex-wrap items-center gap-2">
+        {!answered ? (
+          <>
+            <button type="button" className="btn-primary order-1 min-h-[44px] flex-1 sm:order-none sm:flex-none" disabled={draft === null || busy} onClick={submit}>
+              {busy ? tr("Đang chấm…", "Grading…") : tr("Trả lời", "Answer")}
+            </button>
+            <button type="button" className="btn-secondary min-h-[44px] sm:border-transparent" onClick={() => setHints((h) => ({ ...h, [item.id]: true }))} disabled={hints[item.id]}>
+              <Lightbulb className="h-4 w-4" aria-hidden />
+              {tr("Gợi ý", "Hint")}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn-primary min-h-[44px] flex-1 sm:flex-none" onClick={next} data-autofocus>
+              {index === items.length - 1 ? finishLabel ?? tr("Xem kết quả", "See results") : tr("Câu tiếp", "Next question")}
+            </button>
+            {item.generated && (
+              <button type="button" className="btn-ghost text-ink-500" aria-pressed={!!flags[item.id]} onClick={() => setFlags((f) => ({ ...f, [item.id]: !f[item.id] }))}>
+                <Flag className="h-4 w-4" aria-hidden />
+                {flags[item.id] ? tr("Đã báo lỗi · không tính điểm", "Reported · not scored") : tr("Báo lỗi câu này", "Report this question")}
+              </button>
+            )}
+          </>
+        )}
         {index > 0 && (
-          <button type="button" className="btn-ghost mr-auto" disabled={busy} onClick={() => go(index - 1)}>
+          <button type="button" className="btn-ghost order-2 text-ink-500 sm:order-none sm:ml-auto" disabled={busy} onClick={() => go(index - 1)}>
             <ArrowLeft className="h-4 w-4" aria-hidden />
             {tr("Câu trước", "Previous")}
           </button>
         )}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {!answered ? (
-            <>
-              <button type="button" className="btn-ghost" onClick={() => setHints((h) => ({ ...h, [item.id]: true }))} disabled={hints[item.id]}>
-                <Lightbulb className="h-4 w-4" aria-hidden />
-                {tr("Gợi ý", "Hint")}
-              </button>
-              <button type="button" className="btn-primary" disabled={draft === null || busy} onClick={submit}>
-                {busy ? tr("Đang chấm…", "Grading…") : tr("Trả lời", "Answer")}
-              </button>
-            </>
-          ) : (
-            <>
-              {item.generated && (
-                <button type="button" className="btn-ghost text-ink-500" aria-pressed={!!flags[item.id]} onClick={() => setFlags((f) => ({ ...f, [item.id]: !f[item.id] }))}>
-                  <Flag className="h-4 w-4" aria-hidden />
-                  {flags[item.id] ? tr("Đã báo lỗi · không tính điểm", "Reported · not scored") : tr("Báo lỗi câu này", "Report this question")}
-                </button>
-              )}
-              <button type="button" className="btn-primary" onClick={next} data-autofocus>
-                {index === items.length - 1 ? finishLabel ?? tr("Xem kết quả", "See results") : tr("Câu tiếp", "Next question")}
-              </button>
-            </>
-          )}
-        </div>
+        {extra && !answered && <div className="order-3 flex basis-full justify-center sm:order-none sm:ml-auto sm:basis-auto">{extra}</div>}
       </div>
       <SourceModal source={source} onClose={() => setSource(null)} />
     </div>

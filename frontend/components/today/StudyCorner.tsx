@@ -61,7 +61,7 @@ function SlideViewer({ file, total, startPage, image = false, slide, aside }: Vi
   }
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
+    <div className="space-y-5">
       <section ref={box} aria-label={tr(`Tài liệu ${file}`, `Document ${file}`)} className={`min-w-0 overflow-hidden rounded-lg border border-line ${full ? "flex h-screen flex-col rounded-none border-0 bg-white" : ""}`}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line bg-white px-4 py-3">
           <span className="min-w-0 basis-full break-all text-sm font-semibold text-indigo-600 sm:flex-1 sm:basis-auto">{file}</span>

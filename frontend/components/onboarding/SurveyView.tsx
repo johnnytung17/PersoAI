@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, Loader2, Wand2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { SurveyGuide } from "@/components/onboarding/SurveyGuide";
 import { FieldRow, ProvenanceLegend } from "@/components/profile/FieldRow";
 import { useToast } from "@/components/ui/Toast";
@@ -20,7 +20,7 @@ import { useLang } from "@/lib/i18n";
 export function SurveyView() {
   const { tr } = useLang();
   const toast = useToast();
-  const { setup, complete } = useDemo();
+  const { complete } = useDemo();
   const [step, setStep] = useState(0);
   const [text, setText] = useState("");
   const [extracting, setExtracting] = useState(false);
@@ -86,28 +86,28 @@ export function SurveyView() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <ol className="mb-8 grid grid-cols-4 gap-2" aria-label={tr("Các bước khảo sát", "Survey steps")}>
-        {STEPS.map((label, i) => (
-          <li key={label[0]} aria-current={i === step ? "step" : undefined}>
-            <span className={`block h-1 rounded-full ${i <= step ? "bg-indigo-600" : "bg-slate-200"}`} aria-hidden />
-            <span className={`mt-2 hidden text-sm font-semibold sm:block ${i === step ? "text-indigo-700" : i < step ? "text-ink-900" : "text-ink-400"}`}>
-              {i + 1}. {tr(...label)}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {/* Narrow screen: a single line with the current step label instead of 4 labels that wrap. */}
-      <p className="-mt-6 mb-8 text-sm font-semibold text-indigo-700 sm:hidden">
-        {tr("Bước", "Step")} {step + 1}/{STEPS.length} · {tr(...STEPS[step])}
-      </p>
+      <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <ol className="grid flex-1 basis-52 grid-cols-4 gap-1.5" aria-label={tr("Các bước khảo sát", "Survey steps")}>
+          {STEPS.map((label, i) => (
+            <li key={label[0]} aria-current={i === step ? "step" : undefined}>
+              <span className={`block h-1 rounded-full ${i <= step ? "bg-indigo-600" : "bg-line"}`} aria-hidden />
+              <span className="sr-only">
+                {i + 1}. {tr(...label)}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="text-sm text-ink-500">
+          {tr("Bước", "Step")} {step + 1}/{STEPS.length} · {step === 0 ? tr("khoảng 5 phút", "about 5 minutes") : tr(...STEPS[step])}
+        </p>
+      </div>
 
       {step === 0 && (
         <section aria-labelledby="s0">
-          <h2 id="s0" className="text-xl font-semibold text-ink-900">
-            {tr("Hãy kể ngắn về việc học của bạn", "Tell us briefly about your studies")}
-          </h2>
-          <p className="mt-1 text-[15px] text-ink-500">{tr("Viết tự nhiên. PersoAI chỉ gửi đoạn này để trích hồ sơ; trường nào chưa rõ sẽ để trống và hỏi lại, không đoán.", "Write naturally. PersoAI sends only this text to extract your profile; unclear fields are left blank and asked again, not guessed.")}</p>
-          <SurveyGuide onInsert={insertStarter} />
+          <h1 id="s0" className="page-title">
+            {tr("Kể ngắn về việc học của bạn", "Tell us briefly about your studies")}
+          </h1>
+          <p className="mt-1 text-[15px] text-ink-500">{tr("Viết tự nhiên, đoạn này được gửi cho AI đọc. Phần nào thiếu PersoAI sẽ hỏi lại, không tự đoán.", "Write naturally; an AI reads this text. PersoAI asks about anything missing and never guesses.")}</p>
           <label htmlFor="survey-text" className="sr-only">
             {tr("Lời kể", "Your description")}
           </label>
@@ -119,20 +119,25 @@ export function SurveyView() {
             ref={textRef}
             onChange={(e) => setText(e.target.value)}
             placeholder={tr("Ví dụ: Mình là sinh viên năm 3 ngành Công nghệ thông tin, kỳ này học Cơ sở dữ liệu…", "E.g. I am a third-year IT student taking Databases this term…")}
-            className="field mt-4 resize-y text-[15px] leading-6"
+            className="field mt-5 resize-y px-4 py-3 text-base leading-relaxed"
           />
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-ink-500" aria-live="polite">
+          {text.length > profileMaxChars * 0.8 && (
+            <p className="text-right text-sm text-ink-500" aria-live="polite">
               {text.length.toLocaleString(tr("vi-VN", "en-US"))}/{profileMaxChars.toLocaleString(tr("vi-VN", "en-US"))} {tr("ký tự", "characters")}
-              {!text && (
-                <button type="button" className="focus-ring ml-3 rounded font-semibold text-indigo-600 hover:underline" onClick={() => setText(tr(profileSampleText, profileSampleTextEn))}>
-                  {tr("Dùng ví dụ mẫu", "Use a sample")}
-                </button>
-              )}
-            </span>
-            <button type="button" className="btn-primary" onClick={extract} disabled={!text.trim() || extracting}>
-              {extracting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Wand2 className="h-4 w-4" aria-hidden />}
-              {extracting ? tr("Đang trích hồ sơ…", "Extracting…") : tr("Trích hồ sơ", "Extract profile")}
+            </p>
+          )}
+          <SurveyGuide text={text} onInsert={insertStarter} />
+          <div className="mt-5 flex items-center justify-between gap-3 border-t border-line pt-5">
+            {text ? (
+              <span />
+            ) : (
+              <button type="button" className="focus-ring rounded py-1.5 text-sm font-semibold text-indigo-600 hover:underline" onClick={() => setText(tr(profileSampleText, profileSampleTextEn))}>
+                {tr("Dùng ví dụ mẫu", "Use a sample")}
+              </button>
+            )}
+            <button type="button" className="btn-primary min-h-[44px]" onClick={extract} disabled={!text.trim() || extracting}>
+              {extracting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              {extracting ? tr("Đang đọc…", "Reading…") : tr("Tiếp tục", "Continue")}
             </button>
           </div>
         </section>
@@ -140,9 +145,9 @@ export function SurveyView() {
 
       {step === 1 && (
         <section aria-labelledby="s1">
-          <h2 id="s1" className="text-xl font-semibold text-ink-900">
+          <h1 id="s1" className="page-title">
             {tr("Kiểm tra 12 trường hồ sơ", "Check the 12 profile fields")}
-          </h2>
+          </h1>
           <p className="mt-1 text-[15px] text-ink-500">{tr("Sửa trường nào chưa đúng. Hồ sơ chỉ được lưu khi bạn xác nhận ở bước cuối.", "Fix anything that is wrong. The profile is saved only when you confirm at the last step.")}</p>
           <div className="mt-4">
             <ProvenanceLegend />
@@ -158,10 +163,10 @@ export function SurveyView() {
 
       {step === 2 && (
         <section aria-labelledby="s2">
-          <h2 id="s2" className="text-xl font-semibold text-ink-900">
+          <h1 id="s2" className="page-title">
             {missing.length > 0 ? tr(`${missing.length} câu hỏi bổ sung`, `${missing.length} follow-up questions`) : tr("Không còn trường trống", "No empty fields")}
-          </h2>
-          <p className="mt-1 text-[15px] text-ink-500">{tr("Tối đa 3 câu, chỉ cho trường còn thiếu. Bạn có thể trả lời sau.", "At most 3 questions, only for missing fields. You can answer later.")}</p>
+          </h1>
+          <p className="mt-1 text-[15px] text-ink-500">{tr("Chỉ hỏi phần còn thiếu. Bạn có thể bỏ trống và trả lời sau.", "Only what is missing. You can leave these empty and answer later.")}</p>
           <dl className="card mt-4 divide-y divide-line">
             {fields
               .filter((f) => f.question)
@@ -174,9 +179,9 @@ export function SurveyView() {
 
       {step === 3 && (
         <section aria-labelledby="s3">
-          <h2 id="s3" className="text-xl font-semibold text-ink-900">
+          <h1 id="s3" className="page-title">
             {saved ? tr("Hồ sơ đã được lưu", "Profile saved") : tr("Xác nhận hồ sơ", "Confirm your profile")}
-          </h2>
+          </h1>
           <p className="mt-1 text-[15px] text-ink-500">
             {saved ? tr("Bước tiếp theo: thêm môn học, hạn chót và tài liệu (4 câu hỏi cho mỗi môn).", "Next: add courses, deadlines and materials (4 questions per course).") : tr("Kiểm tra lần cuối. Mỗi lần sửa sau này tạo một phiên bản hồ sơ mới.", "A last check. Each later edit creates a new profile version.")}
           </p>

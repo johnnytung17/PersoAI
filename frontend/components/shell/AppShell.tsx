@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { BookOpen, Camera, ChevronDown, LogOut, Menu, X } from "lucide-react";
+import { BookOpen, CalendarDays, Camera, ChevronDown, House, LogOut, Menu, PencilLine, Sparkles, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -9,6 +9,7 @@ import { ChatWidget } from "@/components/chat/ChatWidget";
 import { AvatarDialog } from "@/components/profile/AvatarDialog";
 import { Avatar } from "@/components/ui/Avatar";
 import { OfflineState } from "@/components/ui/OfflineState";
+import { openAssistant } from "@/lib/assistant";
 import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import { useLang, type Pair } from "@/lib/i18n";
@@ -121,7 +122,20 @@ function AccountMenu() {
   );
 }
 
-function CourseAndStatus() {
+/** The course select on its own row, for widths where the header has no room for it; no empty row when there is nothing to show. */
+function CourseRow() {
+  const { courses } = useCourseChoice();
+  if (!courses || courses.length === 1) return null;
+  return (
+    <div className="hidden border-t border-line bg-white lg:block 2xl:hidden">
+      <div className="mx-auto max-w-page px-4 py-2 sm:px-6 lg:px-8">
+        <CourseAndStatus id="course-select-row" />
+      </div>
+    </div>
+  );
+}
+
+function CourseAndStatus({ id = "course-select" }: { id?: string }) {
   // The student's own courses; picking one is remembered and the Roadmap / Plan / Courses pages follow it.
   // Nothing to choose between with 0 or 1 course: no select (0 courses shows a link to add one; loading shows nothing).
   const { courses, courseId, setCourseId } = useCourseChoice();
@@ -136,13 +150,13 @@ function CourseAndStatus() {
       )}
       {courses && courses.length >= 2 && (
       <>
-      <label htmlFor="course-select" className="sr-only">
+      <label htmlFor={id} className="sr-only">
         {tr("Chọn môn học", "Choose a course")}
       </label>
       <div className="relative">
         <BookOpen className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-600" aria-hidden />
         <select
-          id="course-select"
+          id={id}
           value={courseId}
           onChange={(e) => setCourseId(e.target.value)}
           className="focus-ring max-w-[260px] cursor-pointer appearance-none truncate rounded-lg border border-line-strong bg-white py-1.5 pl-8 pr-8 text-sm font-semibold text-ink-900 hover:border-ink-500"
@@ -174,6 +188,8 @@ function Header({ pathname }: { pathname: string }) {
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-white">
       <div className="mx-auto flex h-16 max-w-page items-center gap-3 px-4 sm:gap-6 sm:px-6 lg:px-8">
+        {/* Students have the bottom menu on narrow screens (BottomNav); a mentor has two pages and keeps this one. */}
+        {isMentor && (
         <button
           type="button"
           className="focus-ring -ml-1 rounded-lg p-2 text-ink-700 hover:bg-slate-50 lg:hidden"
@@ -183,6 +199,7 @@ function Header({ pathname }: { pathname: string }) {
         >
           {mobileOpen ? <X className="h-5 w-5" aria-hidden /> : <Menu className="h-5 w-5" aria-hidden />}
         </button>
+        )}
         <Logo />
         <nav aria-label={tr("Điều hướng chính", "Main navigation")} className="hidden h-full lg:block">
           <ul className="flex h-full items-stretch gap-1">
@@ -219,16 +236,14 @@ function Header({ pathname }: { pathname: string }) {
             </div>
           )}
           {!isMentor && <NotificationBell />}
-          <LangToggle />
+          <div className={isMentor ? "contents" : "hidden lg:block"}>
+            <LangToggle />
+          </div>
           <AccountMenu />
         </div>
       </div>
 
-      <div className={`hidden border-t border-line bg-white ${isMentor ? "" : "lg:block"} 2xl:hidden`}>
-        <div className="mx-auto max-w-page px-4 py-2 sm:px-6 lg:px-8">
-          <CourseAndStatus />
-        </div>
-      </div>
+      {!isMentor && <CourseRow />}
 
       <AnimatePresence>
         {mobileOpen && (
@@ -240,7 +255,6 @@ function Header({ pathname }: { pathname: string }) {
             className="overflow-hidden border-t border-line bg-white lg:hidden"
           >
             <div className="space-y-4 px-4 py-4 sm:px-6">
-              {!isMentor && <CourseAndStatus />}
               <ul className="space-y-1">
                 {[...nav, ...account].map((item) => {
                   const active = isActive(pathname, item.href);
@@ -270,6 +284,103 @@ function Header({ pathname }: { pathname: string }) {
         )}
       </AnimatePresence>
     </header>
+  );
+}
+
+const BOTTOM: { href: string; icon: LucideIcon }[] = [
+  { href: "/", icon: House },
+  { href: "/ke-hoach", icon: CalendarDays },
+  { href: "/luyen-tap", icon: PencilLine },
+];
+
+/** Narrow screens: the pages used every day plus the assistant, within reach of the thumb; "Thêm" opens the rest. */
+function BottomNav({ pathname }: { pathname: string }) {
+  const { tr } = useLang();
+  const { logout } = useDemo();
+  const [more, setMore] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => setMore(false), [pathname]);
+  useEffect(() => {
+    if (!more) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setMore(false);
+      moreRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [more]);
+
+  const main = BOTTOM.map((b) => ({ ...b, item: navItems.find((n) => n.href === b.href)! }));
+  const rest = [...navItems.filter((n) => !BOTTOM.some((b) => b.href === n.href)), ...accountItems];
+  const restActive = rest.some((i) => isActive(pathname, i.href));
+  const cell = (on: boolean) => `focus-ring flex h-16 w-full flex-col items-center justify-center gap-1 text-xs font-semibold ${on ? "text-indigo-600" : "text-ink-500 hover:text-ink-900"}`;
+  const page = ({ href, icon: Icon, item }: (typeof main)[number]) => (
+    <li key={href}>
+      <Link href={href} aria-current={isActive(pathname, href) ? "page" : undefined} className={cell(isActive(pathname, href) && !more)}>
+        <Icon className="h-[22px] w-[22px]" aria-hidden />
+        {tr(...item.short)}
+      </Link>
+    </li>
+  );
+
+  return (
+    <div className="lg:hidden">
+      {more && (
+        <>
+          <div className="fixed inset-0 z-30 bg-ink-900/30" aria-hidden onClick={() => setMore(false)} />
+          <div id="more-menu" className="fixed inset-x-0 bottom-0 z-30 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-white px-4 pb-20 pt-4 shadow-lift sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
+              <LangToggle full />
+              <CourseAndStatus id="course-select-more" />
+            </div>
+            <ul>
+              {rest.map((item) => {
+                const active = isActive(pathname, item.href);
+                return (
+                  <li key={item.href}>
+                    <Link href={item.href} aria-current={active ? "page" : undefined} className={`focus-ring block rounded-lg px-3 py-2.5 text-[15px] font-semibold ${active ? "bg-indigo-50 text-indigo-700" : "text-ink-700 hover:bg-slate-50"}`}>
+                      {tr(...item.label)}
+                    </Link>
+                  </li>
+                );
+              })}
+              <li className="mt-1 border-t border-line pt-1">
+                <Link href="/dang-nhap" onClick={logout} className="focus-ring flex items-center gap-2 rounded-lg px-3 py-2.5 text-[15px] font-semibold text-ink-700 hover:bg-rose-50 hover:text-rose-700">
+                  <LogOut className="h-4 w-4" aria-hidden />
+                  {tr("Đăng xuất", "Log out")}
+                </Link>
+              </li>
+            </ul>
+          </div>
+        </>
+      )}
+      <nav aria-label={tr("Điều hướng chính", "Main navigation")} className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
+        <ul className="mx-auto grid max-w-lg grid-cols-5">
+          {main.slice(0, 2).map(page)}
+          <li>
+            <button
+              type="button"
+              className={cell(false)}
+              onClick={() => {
+                setMore(false);
+                openAssistant();
+              }}
+            >
+              <Sparkles className="h-[22px] w-[22px]" aria-hidden />
+              {tr("Hỏi AI", "Ask AI")}
+            </button>
+          </li>
+          {main.slice(2).map(page)}
+          <li>
+            <button ref={moreRef} type="button" className={cell(more || restActive)} aria-expanded={more} aria-controls="more-menu" onClick={() => setMore((v) => !v)}>
+              {more ? <X className="h-[22px] w-[22px]" aria-hidden /> : <Menu className="h-[22px] w-[22px]" aria-hidden />}
+              {tr("Thêm", "More")}
+            </button>
+          </li>
+        </ul>
+      </nav>
+    </div>
   );
 }
 
@@ -347,6 +458,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {setupFailed && role !== "mentor" ? <OfflineState onRetry={reloadSetup} /> : children}
       </motion.main>
+      {role !== "mentor" && <BottomNav pathname={pathname} />}
       {role !== "mentor" && <ChatWidget pathname={pathname} />}
     </div>
   );

@@ -10,11 +10,11 @@ import { DEFAULT_COURSE } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import { OfflineState } from "@/components/ui/OfflineState";
 import { course, quizItems, sessionSteps, todayLabel, type QuizItem, type SessionStepKey } from "@/lib/mock";
-import { CoachPanel } from "./CoachPanel";
+import { CoachHints, useCoach } from "./CoachPanel";
 import { PracticePanel } from "./PracticePanel";
 import { goalState, QuizRunner, QuizSummary, type QuizGoal, type QuizResult } from "./QuizRunner";
 import { StudyCorner, TaskStudyCorner } from "./StudyCorner";
-import { LogStep, OtherTasks, TaskBanner, TodayCourses, useToday } from "./TaskCard";
+import { LogStep, TaskHeader, TodayCourses, useToday, WeekPanel } from "./TaskCard";
 
 import type { Tr } from "@/lib/i18n";
 import { useLang } from "@/lib/i18n";
@@ -44,6 +44,7 @@ export function TodayView() {
   const toast = useToast();
   const { firstWeek: newAccount, user } = useDemo();
   const today = useToday();
+  const coach = useCoach();
   const { task, setTask, live, reload } = today;
   // Real plan from the database (not sample data). SQL practice runs in the real sandbox; the end-of-session quiz uses the questions of the task's own course.
   const real = today.status === "live";
@@ -61,7 +62,6 @@ export function TodayView() {
   // The SQL exercises belong to the database course; other courses go straight from studying to the log.
   const hasPractice = !real || today.courseId === DEFAULT_COURSE;
   const steps = sessionSteps.filter((s) => (s.key !== "retest" || hasRetest) && (s.key !== "practice" || hasPractice));
-  const others = firstWeek && !real ? [] : today.others;
   const weekLabel = firstWeek && !real ? "Tuần 1 · 0/5 nhiệm vụ xong" : today.weekLabel;
   const [current, setCurrent] = useState<SessionStepKey>(steps[0].key);
   const [state, setState] = useState<Record<SessionStepKey, StepState>>({ retest: "todo", study: "todo", practice: "todo", log: "todo", quiz: "todo" });
@@ -202,6 +202,7 @@ export function TodayView() {
   const stepMeta = steps[stepIndex];
   // A redo opens by itself, so the page only narrows to the questions once the student has started answering.
   const [redoing, setRedoing] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   // The offer to write more questions is only for before the first answer.
   const [startedTask, setStartedTask] = useState<string | null>(null);
   const logged = state.log !== "todo" || task.status !== "Chưa làm";
@@ -229,17 +230,25 @@ export function TodayView() {
     </header>
   );
 
+  const aside = (
+    <aside className="mt-10 space-y-6 lg:mt-0">
+      <WeekPanel week={today.week} hasFree={coach?.hasFreeSlots ?? true} reload={reload} />
+      <CoachHints data={coach} courseId={today.courseId} redoShown={hasRetest} />
+    </aside>
+  );
+  const columns = "lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-10";
+
   if (today.status === "loading" || (real && today.hasTask && retestLive === null)) return <p className="text-sm text-ink-500">{tr("Đang tải buổi học…", "Loading your session…")}</p>;
   if (today.status === "offline") return <OfflineState onRetry={reload} />;
   // Real data but nothing to do today: say why instead of showing a sample task.
   if (real && !today.hasTask)
     return (
-      <div>
-        <CoachPanel header={greeting}>
-          <div className="mb-3 empty:hidden">
-            <TodayCourses courses={today.courses} courseId={today.courseId} />
-          </div>
-        </CoachPanel>
+      <div className={columns}>
+        <div className="min-w-0">
+        <div className="mb-4">{greeting}</div>
+        <div className="mb-4 empty:hidden">
+          <TodayCourses courses={today.courses} courseId={today.courseId} />
+        </div>
         <div className="card flex flex-col items-center gap-3 px-6 py-12 text-center">
           <h2 className="text-xl font-semibold text-ink-900">{today.hasPlan ? tr("Hôm nay bạn không có nhiệm vụ", "You have no task today") : tr("Chưa có kế hoạch đang áp dụng", "No active plan yet")}</h2>
           <p className="max-w-xl text-sm text-ink-500">
@@ -251,16 +260,14 @@ export function TodayView() {
             {tr("Mở kế hoạch tuần", "Open the weekly plan")}
           </Link>
         </div>
-        {others.length > 0 && (
-          <div data-other-tasks className="mt-6">
-            <OtherTasks others={others} live={live} reload={reload} />
-          </div>
-        )}
+        </div>
+        {today.hasPlan && aside}
       </div>
     );
 
   return (
-    <div>
+    <div className={focus ? "" : columns}>
+      <div className={`min-w-0 max-w-[800px] ${focus ? "mx-auto" : ""}`}>
       {focus ? (
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-3">
           <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => (current === "retest" ? setRedoing(false) : goTo(retestPending ? "retest" : "study"))}>
@@ -272,53 +279,31 @@ export function TodayView() {
           </p>
         </div>
       ) : (
-        (() => {
-          const card = (
-            <>
-              {real && today.courses.length > 1 && (
-                <div className="mb-3">
-                  <TodayCourses courses={today.courses} courseId={today.courseId} />
-                </div>
-              )}
-              <div className="mb-3">
-                <TaskBanner
-                  task={task}
-                  courseName={courseName}
-                  quizPending={quizPending}
-                  review={reviewTask === task.id}
-                  onReview={(open) => setReviewTask(open ? task.id : null)}
-                  goal={quizLive?.goal}
-                  goalMet={quizLive?.goal && quizResults && goalState(quizResults, quizLive.goal) !== "short" ? goalState(quizResults, quizLive.goal) === "met" : null}
-                  score={scored ? `${scored.filter((r) => r.correct).length}/${scored.length}` : null}
-                  onPick={(key) => goTo(key as SessionStepKey)}
-                  onStart={(key) => {
-                    goTo(key as SessionStepKey);
-                    // After the step has rendered; the quiz narrows the page to the questions by itself.
-                    requestAnimationFrame(() => contentRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
-                  }}
-                  steps={steps.map((s) => ({
-                    key: s.key,
-                    label:
-                      s.key === "retest" ? tr(`Làm lại ${retestLive?.length ?? 0} câu`, `Redo ${retestLive?.length ?? 0}`) : s.key === "study" ? tr("Đọc tài liệu", "Read") : s.key === "practice" ? tr(`Thực hành ${practice.passed}/${practice.total}`, `Practice ${practice.passed}/${practice.total}`) : s.key === "log" ? tr("Ghi nhật ký", "Log") : quizSize ? tr(`Luyện ${quizSize} câu`, `Quiz: ${quizSize}`) : tr("Bài luyện", "Quiz"),
-                    done: state[s.key] !== "todo",
-                    active: s.key === current,
-                    locked: retestPending && s.key !== "retest",
-                  }))}
-                />
-              </div>
-            </>
-          );
-          return real ? (
-            <CoachPanel shownTask={{ title: task.title, courseId: today.courseId }} header={greeting}>
-              {card}
-            </CoachPanel>
-          ) : (
-            <>
-              <div className="mb-3">{greeting}</div>
-              {card}
-            </>
-          );
-        })()
+        <>
+          <div className="mb-4 empty:hidden">
+            <TodayCourses courses={today.courses} courseId={today.courseId} />
+          </div>
+          <TaskHeader
+            task={task}
+            dateLabel={today.dateLabel ?? todayLabel}
+            courseName={courseName}
+            quizPending={quizPending}
+            review={reviewTask === task.id}
+            onReview={(open) => setReviewTask(open ? task.id : null)}
+            goal={quizLive?.goal}
+            goalMet={quizLive?.goal && quizResults && goalState(quizResults, quizLive.goal) !== "short" ? goalState(quizResults, quizLive.goal) === "met" : null}
+            score={scored ? `${scored.filter((r) => r.correct).length}/${scored.length}` : null}
+            onPick={(key) => goTo(key as SessionStepKey)}
+            steps={steps.map((s) => ({
+              key: s.key,
+              label:
+                s.key === "retest" ? tr(`Làm lại ${retestLive?.length ?? 0} câu`, `Redo ${retestLive?.length ?? 0}`) : s.key === "study" ? tr("Đọc tài liệu", "Read") : s.key === "practice" ? (practice.passed ? tr(`Thực hành ${practice.passed}/${practice.total}`, `Practice ${practice.passed}/${practice.total}`) : tr("Thực hành", "Practice")) : s.key === "log" ? tr("Nhật ký", "Log") : quizSize ? tr(`Luyện ${quizSize} câu`, `Quiz: ${quizSize}`) : tr("Bài luyện", "Quiz"),
+              done: state[s.key] !== "todo",
+              active: s.key === current,
+              locked: retestPending && s.key !== "retest",
+            }))}
+          />
+        </>
       )}
 
       <div className="mt-5">
@@ -347,20 +332,25 @@ export function TodayView() {
                 </button>
               </div>
             ) : (
-              <div className="max-w-2xl">
-                <p className="mb-4 text-sm text-ink-500">{tr("Làm lại các câu sai của buổi trước rồi mới học nội dung mới.", "Redo last session's wrong answers before new content.")}</p>
+              <div>
                 <QuizRunner
                   saveKey={quizKey("retest")}
                   onStart={() => setRedoing(true)}
                   items={retestLive ?? []}
                   finishLabel={tr("Hoàn tất làm lại", "Finish redo")}
+                  extra={
+                    <button type="button" className="focus-ring rounded px-1 py-2 text-sm text-ink-500 hover:text-ink-900 hover:underline" aria-expanded={skipping} onClick={() => setSkipping((v) => !v)}>
+                      {tr("Bỏ qua phần làm lại", "Skip the redo")}
+                    </button>
+                  }
                   onFinish={async (r) => {
                     setRetestResults(r);
                     await saveQuiz("retest", r);
                     complete("retest");
                   }}
                 />
-                <SkipRetest
+                {skipping && <SkipRetest
+                  onCancel={() => setSkipping(false)}
                   onSkip={async (reason) => {
                     const res = await apiOrError<{ skipped: number }>("/quiz/retest/skip", { method: "POST", body: { taskId: Number(task.id), reason } });
                     if (res.error) {
@@ -369,9 +359,10 @@ export function TodayView() {
                     }
                     toast.show(tr("Đã bỏ qua phần làm lại hôm nay; các câu này sẽ hỏi lại ở buổi sau.", "Redo skipped for today; these questions come back next session."));
                     complete("retest");
+                    setSkipping(false);
                     return true;
                   }}
-                />
+                />}
               </div>
             ))}
 
@@ -445,7 +436,7 @@ export function TodayView() {
                 )}
               </div>
             ) : (
-              <div className="max-w-2xl">
+              <div>
                 {(real ? quizLive?.items ?? [] : quizItems).length === 0 ? (
                   <div>
                     <p className="text-sm text-ink-700">
@@ -498,38 +489,26 @@ export function TodayView() {
             ))}
         </section>
 
-        {!focus && (
-          <div data-other-tasks className="mt-6 border-t border-line pt-4">
-            <OtherTasks others={others} live={live} reload={reload} />
-          </div>
-        )}
       </div>
+      </div>
+      {!focus && aside}
     </div>
   );
 }
 
 /** SES-07 soft block: the redo can be skipped for today, but only with a reason. */
-function SkipRetest({ onSkip }: { onSkip: (reason: string) => Promise<boolean> }) {
+function SkipRetest({ onSkip, onCancel }: { onSkip: (reason: string) => Promise<boolean>; onCancel: () => void }) {
   const { tr } = useLang();
-  const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  if (!open)
-    return (
-      <button type="button" className="mt-4 text-sm font-semibold text-ink-500 underline-offset-2 hover:underline" onClick={() => setOpen(true)}>
-        {tr("Bỏ qua phần làm lại hôm nay", "Skip today's redo")}
-      </button>
-    );
   return (
     <form
       className="mt-5 rounded-lg border border-line p-4"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
-        const ok = await onSkip(reason.trim());
+        await onSkip(reason.trim());
         setBusy(false);
-        if (!ok) return;
-        setOpen(false);
       }}
     >
       <label className="block text-sm font-semibold text-ink-700" htmlFor="skip-reason">
@@ -549,7 +528,7 @@ function SkipRetest({ onSkip }: { onSkip: (reason: string) => Promise<boolean> }
         <button type="submit" className="btn-primary" disabled={busy || reason.trim().length < 5}>
           {tr("Bỏ qua hôm nay", "Skip for today")}
         </button>
-        <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>
+        <button type="button" className="btn-ghost" onClick={onCancel}>
           {tr("Huỷ", "Cancel")}
         </button>
       </div>

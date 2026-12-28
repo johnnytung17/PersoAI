@@ -196,7 +196,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
         </p>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="space-y-5">
         <div className="min-w-0 space-y-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">

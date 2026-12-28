@@ -1,8 +1,8 @@
 "use client";
 
-import { CalendarClock, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { LEVEL, type SkillStat } from "@/components/insights/InsightsPanel";
 import { api } from "@/lib/api";
 import { storeCourse } from "@/lib/courses";
@@ -41,7 +41,7 @@ export type Coach = {
 
 const ACTION: Record<CoachItem["kind"], Pair> = { setup: ["Chọn giờ", "Set hours"], review: ["Làm lại", "Redo"], sql: ["Làm lại", "Redo"], task: ["Mở", "Open"], overdue: ["Xếp lại", "Reschedule"], topic: ["Luyện", "Practice"] };
 
-function useCoach() {
+export function useCoach() {
   const [data, setData] = useState<Coach | null>(null);
   useEffect(() => {
     let alive = true;
@@ -53,86 +53,52 @@ function useCoach() {
   return data;
 }
 
+const SHOWN = 2;
+
 /**
- * "What to do now" across every course, on the Today page: one main thing, the rest behind a toggle. While no free hours
- * are chosen, a small button asks for them beside `header`; `shownTask` is the task in `children` and is not repeated.
- * Fixed rules on the server; nothing here is written by AI.
+ * Other things worth doing, across every course: redo rounds, weak topics, tasks of other courses. What the page already
+ * shows (this course's tasks, the redo step of this session) is not repeated. Fixed rules on the server; nothing here is written by AI.
  */
-export function CoachPanel({ shownTask, header, children }: { shownTask?: { title: string; courseId: string | null }; header?: ReactNode; children?: ReactNode }) {
+export function CoachHints({ data, courseId, redoShown }: { data: Coach | null; courseId: string | null; redoShown: boolean }) {
   const { tr } = useLang();
   const router = useRouter();
-  const data = useCoach();
   const [open, setOpen] = useState(false);
-  const setup = data?.items.find((i) => i.kind === "setup");
-  const items = (data?.items ?? []).filter((i) => i.kind !== "setup" && !(shownTask && i.kind === "task" && i.title === shownTask.title && i.courseId === shownTask.courseId));
-  // Without a highlighted task above, only today's task of the open course would repeat what the page already shows.
-  const list = shownTask || items.some((i) => i.kind !== "task") ? items : [];
-  const [main, ...rest] = list;
+  const items = (data?.items ?? []).filter((i) => i.kind !== "setup" && !((i.kind === "task" || i.kind === "overdue" || (i.kind === "review" && redoShown)) && i.courseId === courseId));
+  if (!items.length || !data) return null;
 
   function go(i: CoachItem) {
     if (i.courseId) storeCourse(i.courseId);
-    if (i.kind === "setup") router.push("/gio-ranh");
-    else if (i.kind === "review") router.push("/luyen-tap?on=1");
+    if (i.kind === "review") router.push("/luyen-tap?on=1");
     else if (i.kind === "sql") router.push("/luyen-tap?sql=1");
     else if (i.kind === "topic") router.push(`/luyen-tap?chu-de=${i.topicId}`);
-    else {
-      // The missed tasks are rendered twice (side column, or below the lesson on narrow screens): take the visible one.
-      const found = [...document.querySelectorAll<HTMLElement>(i.kind === "task" ? "#step-heading" : "[data-other-tasks]")].find((e) => e.offsetParent !== null);
-      found?.scrollIntoView({ block: "center" });
-    }
+    else document.querySelector(i.kind === "overdue" ? "[data-week]" : "#main")?.scrollIntoView({ block: "start" }); // storeCourse opened that course's session
   }
 
-  const meta = (i: CoachItem) => [i.time, `${i.minutes} ${tr("phút", "min")}${!i.fits && data && data.freeToday > 0 ? tr(" (có thể không đủ giờ)", " (may not fit)") : ""}`, i.reason].filter(Boolean).join(" · ");
-  const action = (i: CoachItem, cls: string) => (
-    <button type="button" className={`${cls} shrink-0 px-3 py-1.5 text-xs`} onClick={() => go(i)} aria-label={`${tr(...ACTION[i.kind])}: ${i.title}`}>
-      {tr(...ACTION[i.kind])}
-    </button>
-  );
-
-  // The same shape before and after the data arrives, so the task block inside is not mounted again.
   return (
-    <>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        {header}
-        {setup && (
-          <button type="button" className="btn-ghost px-2 py-1.5 text-sm" title={setup.reason} onClick={() => go(setup)}>
-            <CalendarClock className="h-4 w-4" aria-hidden />
-            {tr("Chọn giờ rảnh", "Set free hours")}
-          </button>
-        )}
-      </div>
-      {children}
-      {main && data && (
-        <section aria-label={tr("Nên làm thêm hôm nay", "Also worth doing today")} className="mb-3 px-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="min-w-0 flex-1 basis-48 text-sm text-ink-500 [overflow-wrap:anywhere]">
-              {tr("Gợi ý thêm:", "Suggestion:")} <span className="text-ink-900">{main.title}</span> · {main.minutes} {tr("phút", "min")}
-            </p>
-            {action(main, "btn-ghost")}
-            {rest.length > 0 && (
-              <button type="button" className="btn-ghost shrink-0 px-3 py-1.5 text-xs text-ink-500" aria-expanded={open} aria-controls="coach-rest" onClick={() => setOpen((o) => !o)}>
-                {open ? tr("Thu gọn", "Collapse") : tr(`+${rest.length} việc`, `+${rest.length} more`)}
-                <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
-              </button>
-            )}
-          </div>
-          <div id="coach-rest" hidden={!open || rest.length === 0}>
-            <ol className="mt-2 divide-y divide-line border-t border-line">
-              {rest.map((i) => (
-                <li key={`${i.kind}-${i.title}-${i.courseId}`} className="flex items-center gap-3 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm text-ink-900 [overflow-wrap:anywhere]">{i.title}</p>
-                    <p className="text-sm text-ink-500">{meta(i)}</p>
-                  </div>
-                  {action(i, "btn-ghost")}
-                </li>
-              ))}
-            </ol>
-            {data.hasFreeSlots && <p className="text-xs text-ink-500">{data.freeToday > 0 ? tr(`Còn ${data.freeToday} phút rảnh hôm nay`, `${data.freeToday} free minutes left today`) : tr("Hôm nay không còn giờ rảnh", "No free time left today")}</p>}
-          </div>
-        </section>
+    <section aria-labelledby="hints-heading" className="px-1">
+      <h2 id="hints-heading" className="text-sm font-semibold text-ink-900">
+        {tr("Gợi ý thêm", "Suggestions")}
+      </h2>
+      <ul id="coach-hints" className="mt-1">
+        {(open ? items : items.slice(0, SHOWN)).map((i) => (
+          <li key={`${i.kind}-${i.title}-${i.courseId}`} className="flex items-center gap-3 py-2" title={i.reason}>
+            <span className="min-w-0 flex-1 text-sm text-ink-700 [overflow-wrap:anywhere]">
+              {i.title} · {i.minutes} {tr("phút", "min")}
+              {!i.fits && data.freeToday > 0 && tr(" (có thể không đủ giờ)", " (may not fit)")}
+            </span>
+            <button type="button" className="focus-ring shrink-0 rounded text-sm font-semibold text-indigo-600 hover:underline" onClick={() => go(i)} aria-label={`${tr(...ACTION[i.kind])}: ${i.title}`}>
+              {tr(...ACTION[i.kind])}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {items.length > SHOWN && (
+        <button type="button" className="focus-ring mt-1 inline-flex items-center gap-1 rounded text-sm text-ink-500 hover:text-ink-900" aria-expanded={open} aria-controls="coach-hints" onClick={() => setOpen((o) => !o)}>
+          {open ? tr("Thu gọn", "Collapse") : tr(`+${items.length - SHOWN} việc`, `+${items.length - SHOWN} more`)}
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        </button>
       )}
-    </>
+    </section>
   );
 }
 

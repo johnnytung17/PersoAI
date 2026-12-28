@@ -15,6 +15,10 @@ type ModalProps = {
   children: React.ReactNode;
   footer?: React.ReactNode;
   size?: "sm" | "md" | "lg";
+  /** Shown above the title. */
+  top?: React.ReactNode;
+  /** Takes the whole screen on phones. */
+  fill?: boolean;
 };
 
 const sizes = { sm: "sm:max-w-md", md: "sm:max-w-lg", lg: "sm:max-w-2xl" };
@@ -32,6 +36,8 @@ export function Modal({
   children,
   footer,
   size = "md",
+  top,
+  fill,
 }: ModalProps) {
   const { tr } = useLang();
   const titleId = useId();
@@ -108,7 +114,7 @@ export function Modal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={{ type: "spring", stiffness: 380, damping: 30 }}
-            className={`relative max-h-[90vh] w-full ${sizes[size]} overflow-y-auto rounded-t-xl bg-white shadow-2xl outline-none sm:rounded-lg`}
+            className={`relative w-full ${fill ? "flex h-[100dvh] flex-col sm:block sm:h-auto sm:max-h-[90vh]" : "max-h-[90vh] rounded-t-xl"} ${sizes[size]} overflow-y-auto bg-white shadow-2xl outline-none sm:rounded-lg`}
           >
             <div className="flex items-start gap-3 px-5 pb-2 pt-5 sm:px-6">
               {icon && (
@@ -122,6 +128,7 @@ export function Modal({
                 </span>
               )}
               <div className="min-w-0 flex-1">
+                {top && <div className="mb-6 flex min-h-[36px] flex-col justify-center">{top}</div>}
                 <h2 id={titleId} className="text-xl font-semibold text-ink-900">
                   {title}
                 </h2>
@@ -140,7 +147,7 @@ export function Modal({
                 <X className="h-5 w-5" aria-hidden />
               </button>
             </div>
-            <div className="px-5 py-3 sm:px-6">{children}</div>
+            <div className={`px-5 py-3 sm:px-6 ${fill ? "flex-1 sm:flex-none" : ""}`}>{children}</div>
             {footer && (
               <div className="flex flex-col-reverse gap-2 border-t border-line px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
                 {footer}

@@ -3,6 +3,12 @@ export type Viewing = { file: string; page: number };
 
 const VIEWING = "persoai:viewing";
 const GOTO = "persoai:goto-page";
+const OPEN = "persoai:open-assistant";
+
+/** The phone menu opens the assistant (on wider screens it has its own floating button). */
+export function openAssistant() {
+  window.dispatchEvent(new CustomEvent(OPEN));
+}
 
 /** The slide viewer reports the page being viewed. */
 export function reportViewing(viewing: Viewing | null) {
@@ -27,5 +33,6 @@ export const setCurrentTask = (t: { id: string; title: string } | null) => {
 };
 export const getCurrentTask = () => currentTask;
 
+export const onOpenAssistant = (fn: () => void) => listen<void>(OPEN, fn);
 export const onViewing = (fn: (v: Viewing | null) => void) => listen(VIEWING, fn);
 export const onGotoPage = (fn: (page: number) => void) => listen(GOTO, fn);

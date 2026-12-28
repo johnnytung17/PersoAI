@@ -97,14 +97,26 @@ function DailyBars({ d }: { d: NonNullable<ChartData["daily"]> }) {
   const max = Math.max(...d.flatMap((x) => [x.planned, x.logged]), 30);
   const H = 130;
   return (
-    <Card title={tr("Thời gian học theo ngày", "Study time by day")} note={tr("Phút dự kiến (nhạt) so với phút đã ghi trong nhật ký (đậm)", "Planned minutes (light) vs minutes logged (dark)")}>
+    <section>
+      <h2 className="text-base font-semibold text-ink-900 sm:text-lg">{tr("Phút học mỗi ngày", "Study minutes per day")}</h2>
+      <p className="mt-1 flex flex-wrap gap-x-4 text-sm text-ink-500">
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-blue-200" aria-hidden />
+          {tr("Dự kiến", "Planned")}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-sm bg-indigo-600" aria-hidden />
+          {tr("Đã học", "Studied")}
+        </span>
+      </p>
+      <div className="mt-6">
       <div className="flex items-end justify-between gap-1.5 sm:gap-3" role="img" aria-label={d.map((x) => tr(`${dayName(x.date)} ${ddmm(x.date)}: ghi ${x.logged} phút trên ${x.planned} dự kiến`, `${dayText(dayName(x.date), "en")} ${ddmm(x.date)}: ${x.logged} of ${x.planned} planned minutes logged`)).join("; ")}>
         {d.map((x, i) => (
           <div key={x.date} className="flex min-w-0 flex-1 flex-col items-center">
             <p className="mb-1 h-4 text-[11px] font-semibold text-ink-700">{x.logged > 0 ? x.logged : ""}</p>
             <div className="flex items-end gap-1" style={{ height: H }}>
               <motion.div
-                className="w-3 rounded-t bg-blue-100 sm:w-5"
+                className="w-3 rounded-t bg-blue-200 sm:w-5"
                 initial={{ height: 0 }}
                 animate={{ height: (x.planned / max) * H }}
                 transition={{ duration: 0.7, delay: 0.04 * i, ease: [0.22, 1, 0.36, 1] }}
@@ -118,11 +130,11 @@ function DailyBars({ d }: { d: NonNullable<ChartData["daily"]> }) {
             </div>
             <div className="mt-1.5 h-px w-full bg-line" />
             <p className="mt-1.5 text-xs font-semibold text-ink-700">{dayText(dayName(x.date), lang)}</p>
-            <p className="text-[11px] text-ink-400">{ddmm(x.date)}</p>
           </div>
         ))}
       </div>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -163,15 +175,16 @@ function TopicBars({ d }: { d: ChartData }) {
   );
 }
 
-/** part: "overview" = task donut + daily minutes; "detail" = per-topic results. */
+/** part: "overview" = minutes per day; "detail" = task donut + per-topic results. */
 export function WeekCharts({ data, part }: { data: ChartData; part: "overview" | "detail" }) {
   const hasDaily = data.daily?.some((x) => x.planned > 0 || x.logged > 0);
-  if (part === "detail") return <TopicBars d={data} />;
-  if (data.total === 0 && !hasDaily) return null;
+  if (part === "overview") return hasDaily && data.daily ? <DailyBars d={data.daily} /> : null;
+  const hasTopics = !!(data.quiz?.length || data.exercises?.length);
+  if (data.total === 0) return <TopicBars d={data} />;
   return (
-    <div className={`grid gap-4 ${data.total > 0 && hasDaily ? "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" : ""}`}>
-      {data.total > 0 && <TaskDonut d={data} />}
-      {hasDaily && data.daily && <DailyBars d={data.daily} />}
+    <div className={`grid gap-4 ${hasTopics ? "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" : ""}`}>
+      <TaskDonut d={data} />
+      <TopicBars d={data} />
     </div>
   );
 }
