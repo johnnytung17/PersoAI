@@ -23,9 +23,11 @@ const ENGLISH = /\b(the|an|of|and|is|are|which|what|how|with|for|your|you|this|t
 const NOT_TEXT = /^\s*(https?:\/\/|select\s|insert\s|update\s|delete\s|create\s)|\S+@\S+\.\S+|\.(pdf|docx?|txt|csv|json|png|jpe?g|webp)\s*$/i;
 
 /** Whether a string is written in the other language than the one being shown. */
-export function needsTranslation(s: string, lang: Lang): boolean {
+export function needsTranslation(s: string, lang: Lang, free = false): boolean {
   if (s.length < 2 || s.length > 2000 || NOT_TEXT.test(s) || DATE_LABEL.test(s)) return false;
   if (lang === 'en') return VIETNAMESE.test(s);
+  // A free answer of the profile (a goal, a weak point) is often a few words with none of the common English ones.
+  if (free) return !VIETNAMESE.test(s) && /[a-z]{3}/i.test(s);
   return !VIETNAMESE.test(s) && ENGLISH.test(s) && s.trim().split(/\s+/).length >= 3;
 }
 
@@ -63,7 +65,7 @@ export const unmask = (s: string, values: Record<string, string>): string => s.r
 /** A translation is only used when it kept exactly the placeholders of its source. */
 export const sameSlots = (a: string, b: string): boolean => (a.match(/\{[np]\d+\}/g) ?? []).sort().join() === (b.match(/\{[np]\d+\}/g) ?? []).sort().join();
 
-type Slot = { get: () => string; set: (v: string) => void };
+type Slot = { get: () => string; set: (v: string) => void; free?: boolean };
 
 /** Every string of a JSON value that sits under one of `keys` (arrays and nested objects inherit nothing: each key decides). */
 export function textSlots(value: unknown, keys: Set<string>, skip: Set<string>): Slot[] {
@@ -81,7 +83,7 @@ export function textSlots(value: unknown, keys: Set<string>, skip: Set<string>):
         if (skip.has(k)) continue;
         if (k === 'value' && typeof o.key === 'string' && PROFILE_KEYS.has(o.key) && !FREE_PROFILE.has(o.key)) continue;
         if (typeof v === 'string') {
-          if (keys.has(k)) out.push({ get: () => o[k] as string, set: (s) => (o[k] = s) });
+          if (keys.has(k)) out.push({ get: () => o[k] as string, set: (s) => (o[k] = s), free: k === 'value' && FREE_PROFILE.has(String(o.key)) });
         } else walk(v, keys.has(k));
       }
     }

@@ -15,6 +15,14 @@ let current: Lang = "vi";
 /** For code that runs outside React (API helpers, formatters) and at event time; components use useLang so they re-render. */
 export const translate: Tr = (vi, en) => (current === "en" ? en : vi);
 export const currentLang = () => current;
+/** Whether this browser already holds a language choice (what the login page is showing was then chosen, not a default). */
+export function hasStoredLang() {
+  try {
+    return window.localStorage.getItem(KEY) !== null;
+  } catch {
+    return false;
+  }
+}
 export const localeOf = (lang: Lang) => (lang === "en" ? "en-GB" : "vi-VN");
 
 type Ctx = { lang: Lang; tr: Tr; setLang: (lang: Lang) => void };

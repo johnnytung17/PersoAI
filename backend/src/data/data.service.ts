@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import { appNow, addDays, daysBetween, ddmm, ddmmyyyy, isoWeekday, parseDeadline, today, weekStartOf, WEEKDAY, WEEKDAY_SHORT } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { parseBusySlots } from '../profile/busy-slots';
+import { canonicalValue } from '../profile/time-words';
 import { fieldNumber, NUMERIC_FIELDS, profileIssues } from '../profile/profile-checks';
 import { fitChange, PlanChange, PlanState } from '../plan/plan-change';
 import { PlanValidatorService, ValidateOptions } from '../plan/plan-validator.service';
@@ -913,7 +914,7 @@ export class DataService {
     const origins: Record<string, string> = {};
     for (const f of body.fields as { key: string; value: string | null; source?: string }[]) {
       if (!PROFILE_FIELDS.some((x) => x.key === f.key)) continue;
-      data[f.key] = f.value && String(f.value).trim() ? String(f.value).trim().slice(0, 300) : null;
+      data[f.key] = f.value && String(f.value).trim() ? canonicalValue(f.key, String(f.value)).slice(0, 300) : null;
       if (data[f.key]) origins[f.key] = ORIGIN_IN[f.source ?? ''] === 'typed' ? 'typed' : 'confirmed';
     }
     // ONB-02: a value of the wrong type or out of range is refused, not guessed ("4 tiếng" used to be read as 4 minutes). Warnings do not block.

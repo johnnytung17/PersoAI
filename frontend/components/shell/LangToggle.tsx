@@ -40,3 +40,25 @@ export function LangToggle({ full }: { full?: boolean }) {
     </>
   );
 }
+
+/** The choice on the login, registration and password pages: both languages written out, at every width. */
+export function LangPicker() {
+  const { lang, tr } = useLang();
+  const { changeLang } = useDemo();
+  return (
+    <div role="group" aria-label={tr("Ngôn ngữ", "Language")} className="mb-6 grid grid-cols-2 gap-1 rounded-lg border border-line-strong p-1">
+      {(["vi", "en"] as const).map((code) => (
+        <button
+          key={code}
+          type="button"
+          lang={code}
+          aria-pressed={lang === code}
+          onClick={() => changeLang(code)}
+          className={`focus-ring min-h-[40px] rounded-md text-sm font-semibold ${lang === code ? "bg-indigo-600 text-white" : "text-ink-700 hover:bg-indigo-50"}`}
+        >
+          {code === "vi" ? "Tiếng Việt" : "English"}
+        </button>
+      ))}
+    </div>
+  );
+}

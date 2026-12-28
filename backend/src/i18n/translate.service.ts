@@ -31,8 +31,8 @@ export class TranslateService {
   ) {}
 
   /** The strings in the language asked for; a string that cannot be translated right now is returned unchanged. */
-  async translate(userId: string, lang: Lang, texts: string[]): Promise<string[]> {
-    const wanted = texts.map((t) => (needsTranslation(t, lang) ? t : null));
+  async translate(userId: string, lang: Lang, texts: string[], free: boolean[] = []): Promise<string[]> {
+    const wanted = texts.map((t, i) => (needsTranslation(t, lang, free[i]) ? t : null));
     if (!wanted.some((t) => t !== null)) return texts;
     const names = await this.names(userId);
     const masked = wanted.map((t) => (t === null ? null : mask(t, names)));

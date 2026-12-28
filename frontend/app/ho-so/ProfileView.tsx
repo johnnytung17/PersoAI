@@ -220,9 +220,11 @@ function Row({ field, onChange }: { field: ProfileField; onChange: (value: strin
   const text = PROFILE_TEXT[field.key];
   const label = tr(...text.label);
   const id = `pf-${field.key}`;
+  // Read and edited in the language on screen; the server turns English time words back into the saved form.
+  const shown = field.value ? tr(...profileValue(field.key, field.value)) : "";
 
   function open() {
-    setDraft(field.value ?? "");
+    setDraft(shown);
     setEditing(true);
   }
 
@@ -235,7 +237,7 @@ function Row({ field, onChange }: { field: ProfileField; onChange: (value: strin
             onSubmit={(e) => {
               e.preventDefault();
               if (!draft.trim()) return;
-              onChange(draft.trim());
+              if (draft.trim() !== shown) onChange(draft.trim());
               setEditing(false);
             }}
           >
@@ -247,7 +249,7 @@ function Row({ field, onChange }: { field: ProfileField; onChange: (value: strin
               {text.choices && (
                 <datalist id={`${id}-list`}>
                   {text.choices.map((c) => (
-                    <option key={c.value} value={c.value}>
+                    <option key={c.value} value={tr(c.value, c.text[1])}>
                       {tr(...c.text)}
                     </option>
                   ))}
@@ -262,7 +264,7 @@ function Row({ field, onChange }: { field: ProfileField; onChange: (value: strin
             </div>
           </form>
         ) : (
-          <span className={`text-[15px] [overflow-wrap:anywhere] ${field.value ? "font-medium text-ink-900" : "text-ink-500"}`}>{field.value ? tr(...profileValue(field.key, field.value)) : tr("Chưa có", "Not set")}</span>
+          <span className={`text-[15px] [overflow-wrap:anywhere] ${field.value ? "font-medium text-ink-900" : "text-ink-500"}`}>{field.value ? shown : tr("Chưa có", "Not set")}</span>
         )}
       </dd>
       {!editing && (

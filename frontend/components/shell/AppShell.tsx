@@ -417,15 +417,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     else if (!isAuthRoute && session === "in" && mentorAway) router.replace("/mentor");
   }, [isAuthRoute, session, mentorAway, router]);
 
-  if (isAuthRoute)
-    return (
-      <>
-        <div className="absolute right-4 top-4 z-40">
-          <LangToggle />
-        </div>
-        {children}
-      </>
-    );
+  // These pages carry their own language picker above the form.
+  if (isAuthRoute) return <>{children}</>;
   if (session === "offline")
     return (
       <main className="mx-auto max-w-page px-4 py-16 sm:px-6 lg:px-8">

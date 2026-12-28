@@ -50,7 +50,7 @@ export class TranslateInterceptor implements NestInterceptor {
       const copy = JSON.parse(JSON.stringify(body)) as unknown;
       const skip = PEOPLE.test(path) ? new Set([...SKIP_KEYS, 'name']) : SKIP_KEYS;
       const slots = textSlots(copy, TEXT_KEYS, skip);
-      const shown = await this.translator.translate(uid, lang, slots.map((s) => s.get()));
+      const shown = await this.translator.translate(uid, lang, slots.map((s) => s.get()), slots.map((s) => s.free === true));
       slots.forEach((s, i) => s.set(shown[i]));
       return copy;
     } catch (e) {

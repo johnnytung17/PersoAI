@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/Toast";
 import { apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
 import { ProfileIssues, useProfileIssues } from "@/components/profile/ProfileIssues";
+import { PROFILE_TEXT, profileValue } from "@/lib/profileText";
 import { profileMaxChars, profileSampleText, profileSampleTextEn, type ProfileField } from "@/lib/mock";
 
 const STEPS: Pair[] = [["Kể về việc học", "Your studies"], ["Kiểm tra hồ sơ", "Check profile"], ["Câu hỏi bổ sung", "Follow-up questions"], ["Xác nhận", "Confirm"]];
@@ -48,7 +49,8 @@ export function SurveyView() {
   const missing = fields.filter((f) => !f.value);
   const issues = useProfileIssues(fields);
   const hasError = issues.some((i) => i.level === "error");
-  const issueBox = <ProfileIssues issues={issues} fields={fields} />;
+  const fieldLabel = (f: ProfileField) => (PROFILE_TEXT[f.key] ? tr(...PROFILE_TEXT[f.key].label) : f.label);
+  const issueBox = <ProfileIssues issues={issues} fields={fields.map((f) => ({ ...f, label: fieldLabel(f) }))} />;
 
   // Sends the narrative to NestJS → ai-service → Claude. No sample-data fallback: if it fails the student sees why and can retry.
   async function extract() {
@@ -189,8 +191,8 @@ export function SurveyView() {
           <dl className="card mt-4 grid gap-x-6 sm:grid-cols-2">
             {fields.map((f) => (
               <div key={f.key} className="border-b border-line px-5 py-3">
-                <dt className="text-xs text-ink-500">{f.label}</dt>
-                <dd className={`text-sm font-semibold ${f.value ? "text-ink-900" : "italic text-ink-400"}`}>{f.value ?? tr("Để trống", "Empty")}</dd>
+                <dt className="text-xs text-ink-500">{fieldLabel(f)}</dt>
+                <dd className={`text-sm font-semibold ${f.value ? "text-ink-900" : "italic text-ink-400"}`}>{f.value ? tr(...profileValue(f.key, f.value)) : tr("Để trống", "Empty")}</dd>
               </div>
             ))}
           </dl>
