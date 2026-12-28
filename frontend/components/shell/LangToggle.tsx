@@ -8,13 +8,13 @@ const OPTIONS: { lang: Lang; title: string }[] = [
   { lang: "en", title: "English" },
 ];
 
-/** VI | EN switch. From 640 px both options show; on a phone one button shows the current language and flips it. */
-export function LangToggle() {
+/** VI | EN switch. From 640 px both options show; on a phone one button shows the current language and flips it, unless `full` asks for both. */
+export function LangToggle({ full }: { full?: boolean }) {
   const { lang, tr } = useLang();
   const { changeLang } = useDemo();
   return (
     <>
-      <div role="group" aria-label={tr("Ngôn ngữ", "Language")} className="hidden shrink-0 gap-0.5 rounded-lg border border-line-strong p-0.5 sm:flex">
+      <div role="group" aria-label={tr("Ngôn ngữ", "Language")} className={`${full ? "flex" : "hidden sm:flex"} shrink-0 gap-0.5 rounded-lg border border-line-strong p-0.5`}>
         {OPTIONS.map((o) => (
           <button
             key={o.lang}
@@ -23,20 +23,20 @@ export function LangToggle() {
             title={o.title}
             aria-pressed={lang === o.lang}
             onClick={() => changeLang(o.lang)}
-            className={`focus-ring rounded-md px-2 py-0.5 text-xs font-semibold uppercase ${lang === o.lang ? "bg-indigo-50 text-indigo-700" : "text-ink-500 hover:text-ink-900"}`}
+            className={`focus-ring rounded-md ${full ? "px-4 py-2.5 text-sm" : "px-2 py-0.5 text-xs"} font-semibold uppercase ${lang === o.lang ? "bg-indigo-50 text-indigo-700" : "text-ink-500 hover:text-ink-900"}`}
           >
             {o.lang}
           </button>
         ))}
       </div>
-      <button
+      {!full && <button
         type="button"
         onClick={() => changeLang(lang === "vi" ? "en" : "vi")}
         aria-label={tr("Đang dùng tiếng Việt. Chuyển sang English", "Language: English. Switch to Tiếng Việt")}
         className="focus-ring shrink-0 rounded-lg border border-line-strong px-2 py-1 text-xs font-semibold uppercase text-ink-900 sm:hidden"
       >
         {lang}
-      </button>
+      </button>}
     </>
   );
 }

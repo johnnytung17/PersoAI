@@ -1,20 +1,22 @@
 "use client";
 
-import { AlarmClock, CheckCircle2, Circle, FileText, Flag, Lock, NotebookPen, Target } from "lucide-react";
+import { Check, CheckCircle2, FileText, Flag, NotebookPen, Target } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { MakeupDialog } from "./MakeupDialog";
 import { useToast } from "@/components/ui/Toast";
 import { api, apiOrError } from "@/lib/api";
 import { onCourseChange, readStoredCourse, storeCourse } from "@/lib/courses";
-import type { Pair } from "@/lib/i18n";
-import { logStatuses, otherTasksToday, todayTask as mockTask, todayTaskId, weekProgress, type LogStatus, type OtherTask } from "@/lib/mock";
+import { dayText, type Pair } from "@/lib/i18n";
+import { logStatuses, todayTask as mockTask, todayTaskId, weekProgress, type LogStatus } from "@/lib/mock";
 import { useLang } from "@/lib/i18n";
 
 const STATUS_TEXT: Record<LogStatus, Pair> = { Xong: ["Xong", "Done"], "Đang làm": ["Đang làm", "In progress"], "Bỏ qua": ["Bỏ qua", "Skipped"] };
 
 export type Task = typeof mockTask & { id: string };
-type Other = OtherTask & { id: string };
+/** A task of the open week, in date order. */
+export type WeekTask = { id: string; title: string; minutes: number; day: string; date: string; current: boolean; state: "done" | "skipped" | "overdue" | "today" | "next" };
 export type TodayCourse = { courseId: string; courseName: string; tasksToday: number; openToday: number };
 type TodayResponse = {
   hasPlan: boolean;
@@ -24,7 +26,7 @@ type TodayResponse = {
   courseName?: string;
   weekLabel: string;
   task: Task | null;
-  others: (Omit<Other, "status"> & { status: string })[];
+  week?: WeekTask[];
 };
 
 /**
@@ -32,9 +34,8 @@ type TodayResponse = {
  * offline (today could not be loaded; the page shows a retry screen, never the sample task).
  */
 export function useToday() {
-  const { tr } = useLang();
   const [task, setTask] = useState<Task>({ ...mockTask, id: todayTaskId });
-  const [others, setOthers] = useState<Other[]>(otherTasksToday.map((t, i) => ({ ...t, id: `mock-${i}` })));
+  const [week, setWeek] = useState<WeekTask[]>([]);
   const [weekLabel, setWeekLabel] = useState(weekProgress);
   const [status, setStatus] = useState<"loading" | "live" | "offline">("loading");
   const [info, setInfo] = useState<{ hasPlan: boolean; hasTask: boolean; dateLabel: string | null; courseId: string | null; courseName: string | null }>({
@@ -54,7 +55,7 @@ export function useToday() {
     // A failed refresh of the open course keeps the session on screen (answers may not be saved yet).
     if (!d) return setStatus((s) => (s === "live" && !switching ? s : "offline"));
     if (d.task) setTask(d.task);
-    setOthers(d.others.filter((o) => o.status === tr("Đã xong", "Done") || o.status === "Quá hạn") as Other[]);
+    setWeek(d.week ?? []);
     setWeekLabel(d.weekLabel);
     setCourses(d.courses ?? []);
     setInfo({ hasPlan: d.hasPlan, hasTask: d.task !== null, dateLabel: d.dateLabel, courseId: d.courseId ?? null, courseName: d.courseName ?? null });
@@ -67,7 +68,7 @@ export function useToday() {
   }, [load]);
 
   const reload = useCallback(() => load(), [load]);
-  return { task, setTask, others, weekLabel, live: status === "live" && info.hasTask, status, courses, ...info, reload };
+  return { task, setTask, week, weekLabel, live: status === "live" && info.hasTask, status, courses, ...info, reload };
 }
 
 /** Every course that has a plan this week, with how many tasks are still open today. Shown only when there are two or more. */
@@ -134,7 +135,7 @@ export function TaskBrief({ task }: { task: Task }) {
         </div>
       </dl>
       <p className="border-t border-line pt-3 text-sm text-ink-700">
-        {tr("Đọc phần liên quan trong tài liệu, rồi bấm “Hỏi AI” ở góc dưới bên phải để hỏi. Trợ lý chỉ trả lời từ tài liệu của môn này và trích dẫn nguồn.", "Read the relevant part of the material, then use “Ask AI” at the bottom right for questions. The assistant answers only from this course's materials and cites them.")}
+        {tr("Đọc phần liên quan trong tài liệu, rồi bấm “Hỏi AI” để hỏi. Trợ lý chỉ trả lời từ tài liệu của môn này và trích dẫn nguồn.", "Read the relevant part of the material, then use “Ask AI” for questions. The assistant answers only from this course's materials and cites them.")}
       </p>
     </section>
   );
@@ -142,27 +143,16 @@ export function TaskBrief({ task }: { task: Task }) {
 
 export type StepTile = { key: string; label: string; done: boolean; active: boolean; locked: boolean };
 
-/** One segment per item, filled from the left. */
-export function ProgressBar({ done, total, label, color = "bg-indigo-600", className = "" }: { done: number; total: number; label: string; color?: string; className?: string }) {
-  return (
-    <div className={`flex gap-1 ${className}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-      {Array.from({ length: total }, (_, i) => (
-        <span key={i} className={`h-1.5 min-w-0 flex-1 rounded-full ${i < done ? color : "bg-line"}`} />
-      ))}
-    </div>
-  );
-}
-
 /**
- * Today's task as the one highlighted block of the page; the steps of the session are its buttons.
- * Once the task is logged as done the block turns green, and it folds its steps away when nothing is left to answer.
+ * Top of the session: which task, and the steps as one progress line whose parts are buttons.
+ * Once the task is logged as done the steps fold away when nothing is left to answer.
  */
-export function TaskBanner({
+export function TaskHeader({
   task,
+  dateLabel,
   courseName,
   steps,
   onPick,
-  onStart,
   quizPending,
   score,
   goal,
@@ -171,11 +161,10 @@ export function TaskBanner({
   onReview,
 }: {
   task: Task;
+  dateLabel: string;
   courseName?: string | null;
   steps: StepTile[];
   onPick: (key: string) => void;
-  /** The main button: open this step and bring it into view. */
-  onStart: (key: string) => void;
   /** The end-of-session questions are still unanswered. */
   quizPending: boolean;
   /** "7/10" once the questions are answered. */
@@ -187,84 +176,55 @@ export function TaskBanner({
   review: boolean;
   onReview: (open: boolean) => void;
 }) {
-  const { tr } = useLang();
+  const { tr, lang } = useLang();
   const finished = task.status === "Xong";
   const folded = finished && !quizPending && !review;
-  const next = steps.find((s) => !s.done && !s.locked);
+  const at = Math.max(0, steps.findIndex((s) => s.active));
   return (
-    <section aria-labelledby="task-heading" className={`rounded-lg border p-4 ${finished ? "border-emerald-200 bg-emerald-50" : "border-indigo-200 bg-indigo-50"}`}>
-      {finished ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <CheckCircle2 className="h-7 w-7 shrink-0 text-emerald-600" aria-hidden />
-          <div className="min-w-0 flex-1 basis-52">
-            <h2 id="task-heading" className="text-lg font-semibold leading-snug text-emerald-800">
-              {tr("Đã hoàn thành nhiệm vụ hôm nay", "Today's task is done")}
-            </h2>
-            <p className="text-sm text-ink-500 [overflow-wrap:anywhere]">
-              {task.title} · {task.minutes} {tr("phút", "min")}{score ? tr(` · bài luyện ${score}`, ` · quiz ${score}`) : ""}
-              {goalMet === null ? "" : goalMet ? tr(" · đạt mục tiêu", " · goal met") : tr(" · chưa đạt mục tiêu", " · goal not met")}
-              {quizPending ? tr(" · còn bài luyện", " · quiz left") : ""}
-            </p>
-          </div>
+    <header>
+      <p className="text-sm text-ink-500 sm:text-[15px]">
+        {[dayText(dateLabel, lang).replace(/\/\d{4}$/, ""), courseName, `${task.minutes} ${tr("phút", "min")}`, goal && !finished ? tr(`mục tiêu đúng ${goal.need}/${goal.total} câu`, `goal ${goal.need}/${goal.total} correct`) : null, task.status === "Bỏ qua" ? tr("Bỏ qua", "Skipped") : null].filter(Boolean).join(" · ")}
+      </p>
+      <h1 className="page-title mt-0.5 [overflow-wrap:anywhere]">{task.title}</h1>
+      {finished && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-emerald-50 px-4 py-3 text-sm">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden />
+          <p className="min-w-0 flex-1 basis-48 text-ink-700">
+            <span className="font-semibold text-emerald-800">{tr("Đã hoàn thành nhiệm vụ hôm nay", "Today's task is done")}</span>
+            {score ? tr(` · bài luyện ${score}`, ` · quiz ${score}`) : ""}
+            {goalMet === null ? "" : goalMet ? tr(" · đạt mục tiêu", " · goal met") : tr(" · chưa đạt mục tiêu", " · goal not met")}
+            {quizPending ? tr(" · còn bài luyện", " · quiz left") : ""}
+          </p>
           {!quizPending && (
-            <button type="button" className="btn-ghost px-3 py-1.5 text-sm" aria-expanded={review} onClick={() => onReview(!review)}>
+            <button type="button" className="btn-ghost px-3 py-1.5" aria-expanded={review} onClick={() => onReview(!review)}>
               {review ? tr("Thu gọn", "Collapse") : tr("Xem lại", "Review")}
             </button>
           )}
         </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-          <div className="min-w-0 flex-1 basis-60">
-            <h2 id="task-heading" className="text-lg font-semibold leading-snug text-ink-900 [overflow-wrap:anywhere]">
-              {task.title}
-            </h2>
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-ink-500">
-              <span>
-                {courseName ? `${courseName} · ` : ""}
-                {task.minutes} {tr("phút", "min")}{task.status === "Bỏ qua" ? tr(" · Bỏ qua", " · Skipped") : ""}
-                {goal ? tr(` · Mục tiêu: đúng từ ${goal.need}/${goal.total}`, ` · Goal: at least ${goal.need}/${goal.total} correct`) : ""}
-              </span>
-              {task.material && (
-                <span className="flex min-w-0 max-w-full items-center gap-1 text-indigo-600">
-                  <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  <span className="truncate">{task.material}</span>
-                </span>
-              )}
-            </p>
-          </div>
-          {next && (
-            <button type="button" className="btn-primary shrink-0" onClick={() => onStart(next.key)}>
-              {steps.some((s) => s.done) ? tr("Làm tiếp", "Continue") : tr("Bắt đầu", "Start")}
-            </button>
-          )}
-        </div>
       )}
-      <nav aria-label={tr("Các bước của buổi học", "Session steps")} hidden={folded}>
-        <ol className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-          {steps.map((s, i) => {
-            const Icon = s.done ? CheckCircle2 : s.locked ? Lock : Circle;
-            return (
-              <li key={s.key} className="flex items-center gap-2">
-                {i > 0 && <span className="hidden h-px w-5 bg-line-strong sm:block" aria-hidden />}
-                <button
-                  type="button"
-                  onClick={() => onPick(s.key)}
-                  aria-current={s.active ? "step" : undefined}
-                  className={`focus-ring flex min-h-[36px] items-center gap-1.5 rounded px-1 text-sm hover:underline ${s.active ? "font-semibold text-indigo-700" : "text-ink-500"}`}
-                >
-                  <Icon
-                    className={`h-4 w-4 shrink-0 ${s.done ? "text-emerald-600" : s.active && !s.locked ? "fill-indigo-600 text-indigo-600" : ""}`}
-                    aria-label={s.done ? tr("Đã xong", "Done") : s.locked ? tr("Chờ làm lại", "Waiting for redo") : undefined}
-                    aria-hidden={s.done || s.locked ? undefined : true}
-                  />
-                  {s.label}
-                </button>
-              </li>
-            );
-          })}
+      <nav aria-label={tr("Các bước của buổi học", "Session steps")} hidden={folded} className="mt-5">
+        <ol className="flex gap-1.5 sm:gap-2">
+          {steps.map((s) => (
+            <li key={s.key} className="min-w-0 flex-1">
+              <button type="button" onClick={() => onPick(s.key)} aria-current={s.active ? "step" : undefined} className="focus-ring group block w-full rounded py-2 text-left">
+                <span className={`block h-1 rounded-full ${s.done || s.active ? "bg-indigo-600" : "bg-line group-hover:bg-line-strong"}`} aria-hidden />
+                <span className={`mt-2 hidden items-start gap-1 text-[13px] leading-snug sm:flex ${s.active ? "font-semibold text-indigo-600" : "text-ink-500 group-hover:text-ink-900"}`}>
+                  {s.done && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />}
+                  <span className="min-w-0">{s.label}</span>
+                </span>
+                <span className="sr-only">
+                  <span className="sm:hidden">{s.label}</span>
+                  {s.done ? tr(" (đã xong)", " (done)") : s.locked ? tr(" (chờ làm lại)", " (waiting for redo)") : ""}
+                </span>
+              </button>
+            </li>
+          ))}
         </ol>
+        <p className="text-sm font-semibold text-indigo-600 sm:hidden" aria-hidden>
+          {tr("Bước", "Step")} {at + 1}/{steps.length} · {steps[at]?.label}
+        </p>
       </nav>
-    </section>
+    </header>
   );
 }
 
@@ -379,51 +339,55 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
   );
 }
 
-/** Other tasks of the week, with late logging for overdue tasks. */
-export function OtherTasks({ others, live, reload }: { others: Other[]; live: boolean; reload: () => Promise<void> }) {
-  const { tr } = useLang();
+/** The week at a glance beside the session, with late logging and make-up days for overdue tasks. */
+export function WeekPanel({ week, hasFree, reload }: { week: WeekTask[]; hasFree: boolean; reload: () => Promise<void> }) {
+  const { tr, lang } = useLang();
   const toast = useToast();
-  const [target, setTarget] = useState<Other | null>(null);
+  const [target, setTarget] = useState<WeekTask | null>(null);
   const [status, setStatus] = useState<LogStatus>("Xong");
   const [minutes, setMinutes] = useState("30");
   const [note, setNote] = useState("");
-  const [lateLogged, setLateLogged] = useState<string[]>([]);
-  const [missing, setMissing] = useState<Other | null>(null);
+  const [missing, setMissing] = useState<WeekTask | null>(null);
+  const link = "focus-ring rounded text-sm font-semibold text-indigo-600 hover:underline";
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!target) return;
-    if (live) {
-      const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: target.id, status, minutes: Number(minutes), note } });
-      if (error) return toast.show(error);
-      await reload();
-    } else if (status === "Xong") setLateLogged((l) => [...l, target.title]);
+    const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: target.id, status, minutes: Number(minutes), note } });
+    if (error) return toast.show(error);
+    await reload();
     toast.show(tr(`Đã ghi nhật ký muộn cho "${target.title}"`, `Late log saved for "${target.title}"`));
     setTarget(null);
   }
 
   return (
-    <section aria-labelledby="others-heading">
-      <h2 id="others-heading" className="text-sm font-semibold text-ink-900">
-        {tr("Nhiệm vụ khác trong tuần", "Other tasks this week")}
-      </h2>
-      {others.length === 0 && <p className="mt-2 px-2 text-sm text-ink-500">{tr("Chưa có nhiệm vụ nào khác đã xong hoặc quá hạn.", "No other done or overdue tasks.")}</p>}
-      <ul className="mt-2 space-y-1">
-        {others.map((t) => {
-          const overdue = t.status === "Quá hạn" && !lateLogged.includes(t.title);
-          return (
-            <li key={t.id} className="flex items-start gap-2.5 rounded-lg px-2 py-2 text-sm">
-              {overdue ? <AlarmClock className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />}
-              <span className="min-w-0 flex-1">
-                <span className={`block font-semibold ${overdue ? "text-ink-900" : "text-ink-500 line-through"}`}>{t.title}</span>
-                <span className="text-xs text-ink-500">
-                  {t.minutes} {tr("phút", "min")}{t.due ? ` · ${t.due}` : ""}
-                  {overdue && <span className="ml-1 font-semibold text-rose-700">{tr("· Quá hạn", "· Overdue")}</span>}
-                </span>
-                {overdue && (
+    <section data-week aria-labelledby="week-heading" className="card p-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="week-heading" className="text-base font-semibold text-ink-900">
+          {tr("Tuần này", "This week")}
+        </h2>
+        {week.length > 0 && (
+          <p className="text-sm text-ink-500">
+            {week.filter((t) => t.state === "done").length}/{week.length} {tr("xong", "done")}
+          </p>
+        )}
+      </div>
+      {week.length === 0 && <p className="mt-2 text-sm text-ink-500">{tr("Chưa có nhiệm vụ nào.", "No tasks yet.")}</p>}
+      <ul className="-mx-3 mt-2">
+        {week.map((t) => (
+          <li key={t.id} aria-current={t.current ? "true" : undefined} className={`flex items-start gap-3 rounded-lg px-3 py-2.5 ${t.current ? "bg-indigo-50" : ""}`}>
+            <span className={`w-7 shrink-0 pt-0.5 text-[13px] font-semibold ${t.current ? "text-indigo-600" : "text-ink-500"}`} title={t.date}>
+              {dayText(t.day, lang)}
+            </span>
+            <span className="min-w-0 flex-1 text-sm">
+              <span className={`block font-semibold [overflow-wrap:anywhere] ${t.state === "done" || t.state === "skipped" ? "text-ink-500" : "text-ink-900"}`}>{t.title}</span>
+              {t.state === "overdue" ? (
+                <span className="mt-0.5 flex flex-wrap items-center gap-x-3">
+                  <span className="text-[13px] font-semibold text-rose-700">{tr("Quá hạn", "Overdue")}</span>
                   <button
                     type="button"
-                    className="focus-ring mt-1 block rounded text-xs font-semibold text-indigo-600 hover:underline"
+                    className="focus-ring rounded text-[13px] text-ink-500 hover:text-indigo-600 hover:underline"
+                    aria-label={tr(`Ghi nhật ký muộn: ${t.title}`, `Log late: ${t.title}`)}
                     onClick={() => {
                       setTarget(t);
                       setMinutes(String(t.minutes));
@@ -433,18 +397,31 @@ export function OtherTasks({ others, live, reload }: { others: Other[]; live: bo
                   >
                     {tr("Ghi nhật ký muộn", "Log late")}
                   </button>
-                )}
-                {overdue && live && (
-                  <button type="button" className="focus-ring mt-1 block rounded text-xs font-semibold text-ink-500 hover:text-indigo-600 hover:underline" onClick={() => setMissing(t)}>
-                    {tr("Bỏ lỡ · xếp làm bù", "Missed · schedule make-up")}
-                  </button>
-                )}
-              </span>
-            </li>
-          );
-        })}
+                </span>
+              ) : (
+                <span className="mt-0.5 block text-[13px] text-ink-500">
+                  {t.state === "skipped" ? tr("Bỏ qua · ", "Skipped · ") : t.state === "today" ? tr("Hôm nay · ", "Today · ") : ""}
+                  {t.minutes} {tr("phút", "min")}
+                </span>
+              )}
+            </span>
+            {t.state === "done" && <Check className="mt-1 h-[18px] w-[18px] shrink-0 text-emerald-600" aria-label={tr("Đã xong", "Done")} />}
+            {t.state === "overdue" && (
+              <button type="button" className={`${link} shrink-0`} aria-label={tr(`Xếp lại: ${t.title}`, `Reschedule: ${t.title}`)} onClick={() => setMissing(t)}>
+                {tr("Xếp lại", "Reschedule")}
+              </button>
+            )}
+          </li>
+        ))}
       </ul>
-      <p className="mt-1 px-2 text-[11px] text-ink-400">{tr("Quá hạn tính tự động theo giờ Việt Nam.", "Overdue is computed automatically in Vietnam time.")}</p>
+      <div className="mt-3 flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-line pt-3">
+        <Link href="/ke-hoach" className={link}>
+          {tr("Xem kế hoạch", "View plan")}
+        </Link>
+        <Link href="/gio-ranh" className={link}>
+          {hasFree ? tr("Đổi giờ rảnh", "Edit free hours") : tr("Chọn giờ rảnh", "Set free hours")}
+        </Link>
+      </div>
 
       <MakeupDialog task={missing} onClose={() => setMissing(null)} onDone={() => void reload()} />
 

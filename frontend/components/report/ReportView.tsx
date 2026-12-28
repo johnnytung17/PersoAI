@@ -1,27 +1,9 @@
 "use client";
 
-import { motion } from "framer-motion";
-import {
-  AlarmClockOff,
-  BarChart3,
-  Loader2,
-  RefreshCw,
-  ArrowRight,
-  Check,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  Info,
-  Lightbulb,
-  ListChecks,
-  NotebookTabs,
-  Sparkles,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowRight, BarChart3, CheckCircle2, ChevronLeft, ChevronRight, Info, Loader2, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { FadeUp } from "@/components/ui/FadeUp";
+import { Segmented } from "@/components/ui/Segmented";
 import { reportNote, type Metric, type Suggestion, type WeeklyReport } from "@/lib/mock";
 import { api, apiOrError } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
@@ -32,19 +14,15 @@ import { useCourseChoice } from "@/lib/courses";
 import { WeekCharts } from "@/components/report/WeekCharts";
 import { InsightsPanel, type Insights } from "@/components/insights/InsightsPanel";
 
-const toneMap: Record<Metric["tone"], { icon: LucideIcon; chip: string; bar: string }> = {
-  indigo: { icon: ListChecks, chip: "bg-indigo-50 text-indigo-600", bar: "bg-indigo-600" },
-  cyan: { icon: Clock3, chip: "bg-indigo-50 text-indigo-600", bar: "bg-indigo-400" },
-  rose: { icon: AlarmClockOff, chip: "bg-rose-50 text-rose-600", bar: "bg-rose-600" },
-  amber: { icon: NotebookTabs, chip: "bg-amber-50 text-amber-700", bar: "bg-amber-500" },
-};
+/** A figure that needs attention keeps its colour; zero is good news and stays plain. */
+const TONE: Record<Metric["tone"], string> = { indigo: "text-ink-900", cyan: "text-ink-900", rose: "text-rose-700", amber: "text-amber-800" };
 
 /** Metric labels stay Vietnamese in the data; only what is shown is translated. */
 const METRIC_TEXT: Record<string, Pair> = {
-  "Nhiệm vụ hoàn thành": ["Nhiệm vụ hoàn thành", "Tasks completed"],
-  "Phút đã ghi / dự kiến": ["Phút đã ghi / dự kiến", "Minutes logged / planned"],
-  "Nhiệm vụ quá hạn": ["Nhiệm vụ quá hạn", "Overdue tasks"],
-  "Không có nhật ký": ["Không có nhật ký", "Days without a log"],
+  "Nhiệm vụ hoàn thành": ["Nhiệm vụ xong", "Tasks done"],
+  "Phút đã ghi / dự kiến": ["Phút đã học", "Minutes studied"],
+  "Nhiệm vụ quá hạn": ["Quá hạn", "Overdue"],
+  "Không có nhật ký": ["Thiếu nhật ký", "Missing logs"],
 };
 
 function TopicTable({ rows, retest }: { rows: TopicRow[]; retest?: { pending: number; cleared: number; escalated: number } }) {
@@ -87,45 +65,26 @@ function TopicTable({ rows, retest }: { rows: TopicRow[]; retest?: { pending: nu
   );
 }
 
-function MetricCard({ m, i }: { m: Metric; i: number }) {
+/** The four figures of the week on one strip. */
+function Figures({ metrics }: { metrics: Metric[] }) {
   const { tr } = useLang();
-  const t = toneMap[m.tone];
-  const Icon = t.icon;
-  const label = METRIC_TEXT[m.label] ? tr(...METRIC_TEXT[m.label]) : m.label;
   return (
-    <FadeUp delay={0.04 * i}>
-      <motion.article className="card h-full p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-ink-500">{label}</h3>
-          <span className={`hidden h-9 w-9 shrink-0 place-items-center rounded-xl sm:grid ${t.chip}`} aria-hidden>
-            <Icon className="h-[18px] w-[18px]" />
-          </span>
-        </div>
-        <p className="mt-3 text-[26px] font-semibold leading-none tracking-tight text-ink-900 sm:text-[32px]">
-          {tr(m.value, m.value.replace("ngày", "days"))}
-          {m.total && <span className="text-lg font-semibold text-ink-400">{m.total}</span>}
-        </p>
-        {m.ratio !== undefined ? (
-          <div
-            className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(m.ratio * 100)}
-            aria-label={`${label}: ${Math.round(m.ratio * 100)}%`}
-          >
-            <motion.div
-              className={`h-full rounded-full ${t.bar}`}
-              initial={{ width: 0 }}
-              animate={{ width: `${m.ratio * 100}%` }}
-              transition={{ duration: 0.9, delay: 0.2 + 0.05 * i, ease: [0.22, 1, 0.36, 1] }}
-            />
+    <dl aria-label={tr("Số liệu tuần", "Week figures")} className="card grid grid-cols-2 gap-px overflow-hidden bg-line lg:grid-cols-4">
+      {metrics.map((m) => {
+        const [value, unit] = m.value.split(" ");
+        const zero = value === "0" || value === "—";
+        const tail = m.total ?? (value === "—" ? "" : m.tone === "rose" ? tr("nhiệm vụ", "tasks") : unit ? tr(unit, "days") : "");
+        return (
+          <div key={m.label} className="bg-white px-4 py-4 sm:px-6">
+            <dt className="text-sm text-ink-500">{METRIC_TEXT[m.label] ? tr(...METRIC_TEXT[m.label]) : m.label}</dt>
+            <dd className={`mt-1 text-2xl font-semibold leading-tight sm:text-[28px] ${zero ? "text-ink-900" : TONE[m.tone]}`}>
+              {value}
+              {tail && <span className={`text-[15px] font-medium text-ink-500 ${m.total ? "" : "ml-1.5"}`}>{tail}</span>}
+            </dd>
           </div>
-        ) : (
-          <p className={`mt-4 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${m.value === "—" ? "bg-slate-100 text-ink-400" : t.chip}`}>{m.value === "—" ? tr("Chưa có dữ liệu", "No data") : tr("Cần chú ý", "Needs attention")}</p>
-        )}
-      </motion.article>
-    </FadeUp>
+        );
+      })}
+    </dl>
   );
 }
 
@@ -136,13 +95,9 @@ type Decision = "pending" | "accepted" | "dismissed";
 
 function SuggestionCard({
   s,
-  index,
-  total,
   onDecide,
 }: {
   s: Suggestion;
-  index: number;
-  total: number;
   onDecide?: (decision: "accepted" | "rejected") => Promise<{ ok: boolean; version?: number | null }>;
 }) {
   const { tr } = useLang();
@@ -159,103 +114,47 @@ function SuggestionCard({
     setState(next);
   }
   return (
-    <motion.article
-      layout
-      animate={{ opacity: state === "dismissed" ? 0.55 : 1 }}
-      transition={{ duration: 0.25 }}
-      aria-labelledby={`sg-${s.id}`}
-      className={`overflow-hidden rounded-lg border ${state === "accepted" ? "border-emerald-600 ring-1 ring-emerald-600" : "border-line"}`}
-    >
-      <div className={`h-full p-5 ${state === "dismissed" ? "bg-muted" : "bg-white"}`}>
-        <div className="flex items-start gap-3">
-          <span
-            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-sm font-bold ${
-              state === "accepted" ? "bg-emerald-50 text-emerald-600" : "bg-brand-soft text-indigo-600"
-            }`}
-            aria-hidden
-          >
-            {index + 1}
-          </span>
-          <h3
-            id={`sg-${s.id}`}
-            className={`pt-1 text-base font-bold leading-snug ${state === "dismissed" ? "text-ink-500 line-through decoration-ink-400/50" : "text-ink-900"}`}
-          >
-            <span className="text-indigo-600">{tr("Gợi ý", "Suggestion")} {index + 1}/{total} ·</span> {s.title}
-          </h3>
-        </div>
-
-        <dl className="mt-4 space-y-3 text-sm">
-          <div>
-            <dt className="label-eyebrow">{tr("Lý do", "Reason")}</dt>
-            <dd className="mt-1 text-ink-700">{s.reason}</dd>
-          </div>
-          <div>
-            <dt className="label-eyebrow">{tr("Bằng chứng", "Evidence")}</dt>
-            <dd className="mt-1.5 flex flex-wrap gap-1.5">
-              {s.evidence.map((e) => (
-                <code key={e} className="pill bg-slate-100 font-mono text-[11px] text-ink-700 ring-1 ring-slate-200">
-                  {e}
-                </code>
-              ))}
-            </dd>
-          </div>
-          {s.diff && (
-            <div>
-              <dt className="label-eyebrow">{tr("Xem trước thay đổi", "Change preview")}</dt>
-              <dd className="mt-1.5 flex flex-col gap-1.5 rounded-2xl border border-slate-100 bg-slate-50 p-2.5 font-mono text-[12px] sm:flex-row sm:items-center">
-                <span className="rounded-lg bg-rose-50 px-2 py-1 text-rose-700 line-through decoration-rose-400/70">
-                  <span className="sr-only">{tr("Cũ: ", "Old: ")}</span>− {s.diff.from}
-                </span>
-                <ArrowRight className="hidden h-4 w-4 shrink-0 text-ink-400 sm:block" aria-hidden />
-                <span className="rounded-lg bg-emerald-50 px-2 py-1 text-emerald-700">
-                  <span className="sr-only">{tr("Mới: ", "New: ")}</span>+ {s.diff.to}
-                </span>
-              </dd>
-            </div>
+    <li className="py-5">
+      <h3 className={`text-[15px] font-semibold ${state === "dismissed" ? "text-ink-500" : "text-ink-900"}`}>{s.title}</h3>
+      <p className="mt-1 text-sm text-ink-500">{s.reason}</p>
+      {s.diff && (
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm [overflow-wrap:anywhere]">
+          {s.diff.from !== "—" && (
+            <>
+              <span className="text-ink-500 line-through">
+                <span className="sr-only">{tr("Cũ: ", "Old: ")}</span>
+                {s.diff.from}
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-ink-500" aria-hidden />
+            </>
           )}
-        </dl>
-
-        <div className="mt-5" aria-live="polite">
-            {state === "pending" ? (
-              <motion.div
-                key="actions"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="flex flex-col gap-2 sm:flex-row sm:justify-end"
-              >
-                <button type="button" className="btn-secondary" onClick={() => void decide("dismissed")}>
-                  <X className="h-4 w-4" aria-hidden />
-                  {tr("Bỏ qua", "Dismiss")}
-                </button>
-                <button type="button" className="btn-primary" onClick={() => void decide("accepted")}>
-                  <Check className="h-4 w-4" aria-hidden />
-                  {tr("Chấp nhận", "Accept")}
-                </button>
-              </motion.div>
-            ) : state === "accepted" ? (
-              <motion.p
-                key="accepted"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="flex items-center gap-2 rounded-2xl bg-emerald-50 px-3 py-2.5 text-sm font-semibold text-emerald-700"
-              >
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
-                {tr("Đã chấp nhận", "Accepted")}{onDecide ? (newVersion ? tr(` · tạo kế hoạch phiên bản ${newVersion}`, ` · plan version ${newVersion} created`) : tr(" · đã tạo bản nháp kế hoạch mới", " · new plan draft created")) : tr(" · tạo kế hoạch phiên bản 4", " · plan version 4 created")}
-              </motion.p>
-            ) : (
-              <motion.p
-                key="dismissed"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="flex items-center gap-2 rounded-2xl bg-slate-100 px-3 py-2.5 text-sm font-semibold text-ink-500"
-              >
-                <X className="h-4 w-4 shrink-0" aria-hidden />
-                {tr("Đã bỏ qua", "Dismissed")}
-              </motion.p>
-            )}
-        </div>
+          <span className="font-semibold text-ink-900">
+            <span className={s.diff.from === "—" ? "" : "sr-only"}>{tr("Mới: ", "New: ")}</span>
+            {s.diff.to}
+          </span>
+        </p>
+      )}
+      <div className="mt-3" aria-live="polite">
+        {state === "pending" ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-secondary min-h-[44px]" aria-label={tr(`Chấp nhận: ${s.title}`, `Accept: ${s.title}`)} onClick={() => void decide("accepted")}>
+              {tr("Chấp nhận", "Accept")}
+            </button>
+            <button type="button" className="btn min-h-[44px] text-ink-500 hover:bg-slate-50" aria-label={tr(`Bỏ qua: ${s.title}`, `Dismiss: ${s.title}`)} onClick={() => void decide("dismissed")}>
+              {tr("Bỏ qua", "Dismiss")}
+            </button>
+          </div>
+        ) : state === "accepted" ? (
+          <p className="flex items-center gap-2 text-sm font-semibold text-emerald-700">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+            {tr("Đã chấp nhận", "Accepted")}
+            {newVersion ? tr(`, đã đưa vào bản nháp phiên bản ${newVersion}`, `, added to draft version ${newVersion}`) : tr(", đã đưa vào bản nháp kế hoạch", ", added to the plan draft")}
+          </p>
+        ) : (
+          <p className="text-sm text-ink-500">{tr("Đã bỏ qua", "Dismissed")}</p>
+        )}
       </div>
-    </motion.article>
+    </li>
   );
 }
 
@@ -319,28 +218,32 @@ function toWeekly(r: ApiReport, courseName: string): WeeklyReport {
   };
 }
 
-// Page title with the course name; the explanation of where the figures come from opens from the info button.
-function ReportHeading({ courseName }: { courseName?: string }) {
+// Page title; the explanation of where the figures come from opens from the info button.
+function ReportHeading({ courseName, children }: { courseName?: string; children?: React.ReactNode }) {
   const { tr } = useLang();
   const [open, setOpen] = useState(false);
   return (
     <div>
-      <div className="flex items-center gap-2">
-        <h1 className="page-title min-w-0">
-          {tr("Báo cáo tuần", "Weekly report")}{courseName ? ` · ${courseName}` : ""}
-        </h1>
-        <button
-          type="button"
-          className="focus-ring grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-400 hover:bg-indigo-50 hover:text-indigo-600"
-          aria-label={tr("Số liệu này từ đâu", "Where these figures come from")}
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-        >
-          <Info className="h-[18px] w-[18px]" aria-hidden />
-        </button>
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="page-title min-w-0">{tr("Báo cáo tuần", "Weekly report")}</h1>
+            <button
+              type="button"
+              className="focus-ring grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-500 hover:bg-indigo-50 hover:text-indigo-600"
+              aria-label={tr("Số liệu này từ đâu", "Where these figures come from")}
+              aria-expanded={open}
+              onClick={() => setOpen((o) => !o)}
+            >
+              <Info className="h-[18px] w-[18px]" aria-hidden />
+            </button>
+          </div>
+          {courseName && <p className="mt-0.5 text-sm text-ink-500 sm:text-[15px]">{courseName}</p>}
+        </div>
+        {children}
       </div>
       {open && (
-        <p className="mt-1 max-w-3xl text-sm text-ink-500">
+        <p className="mt-2 max-w-3xl text-sm text-ink-500">
           {tr("Số liệu 7 ngày tính từ nhật ký và lượt làm bài; AI chỉ diễn giải và đề xuất tối đa 3 thay đổi.", "The 7-day figures come from your study log and attempts; AI only explains them and suggests at most 3 changes.")} {tr(...reportNote)}.
         </p>
       )}
@@ -483,28 +386,9 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
 
   return (
     <div className="space-y-5">
-      <ReportHeading courseName={courseName} />
-
-      <div className="z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-3 shadow-lg ring-1 ring-line sm:sticky sm:top-20">
-        {shown ? (
-          <div role="tablist" aria-label={tr("Phần báo cáo", "Report section")} className="flex rounded-lg bg-slate-100 p-1">
-            {([["summary", tr("Tổng quan", "Summary")], ["detail", tr("Chi tiết", "Details")]] as const).map(([k, label]) => (
-              <button
-                key={k}
-                role="tab"
-                type="button"
-                aria-selected={view === k}
-                onClick={() => setView(k)}
-                className={`focus-ring whitespace-nowrap rounded px-4 py-1.5 text-sm font-semibold transition-colors ${view === k ? "bg-white text-indigo-700 shadow-sm ring-1 ring-line" : "text-ink-500 hover:text-ink-900"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <span />
-        )}
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+      <ReportHeading courseName={courseName}>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
+        {shown && <Segmented label={tr("Phần báo cáo", "Report section")} value={view} onChange={setView} options={[["summary", tr("Tổng quan", "Summary")], ["detail", tr("Chi tiết", "Details")]]} />}
             <div role="group" aria-label={tr("Chọn tuần", "Choose week")} className="flex min-w-0 flex-1 basis-56 items-center gap-1 rounded-lg border border-line-strong p-1 sm:flex-none sm:basis-auto">
               <button
                 type="button"
@@ -556,7 +440,7 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
             </button>
           )}
         </div>
-      </div>
+      </ReportHeading>
 
       {loadingWeek && !list.some((r) => r.key === weekKey) ? (
         <div className="card flex items-center justify-center gap-2 px-6 py-14 text-sm text-ink-500">
@@ -574,57 +458,39 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
         <>
           {view === "summary" && (
             <>
-          <section aria-label={tr("Số liệu tuần", "Week figures")} className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-            {report.metrics.map((m, i) => (
-              <MetricCard key={`${report.key}-${m.label}`} m={m} i={i} />
-            ))}
+          <section aria-label={tr("Nhận xét", "Comments")}>
+            <p className="max-w-[820px] text-[17px] leading-7 text-ink-900 sm:text-lg sm:leading-8">
+              {noData
+                ? tr("Chưa đủ dữ liệu: tuần này chưa có nhật ký học nào, nên PersoAI không nhận xét tiến độ và không đưa ra gợi ý.", "Not enough data: there is no study log this week, so PersoAI gives no comment or suggestion.")
+                : report.summary}{" "}
+              {!noData && report.summary && <span className="whitespace-nowrap text-sm text-ink-500">{tr("AI viết từ số liệu của bạn", "Written by AI from your figures")}</span>}
+            </p>
           </section>
 
-          {report.chart && <WeekCharts part="overview" data={report.chart} />}
+          <Figures metrics={report.metrics} />
 
-          <FadeUp delay={0.15}>
-            <section aria-labelledby="insight-heading" className="card p-5 sm:p-6">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <Sparkles className="h-5 w-5 text-indigo-600" aria-hidden />
-                <h2 id="insight-heading" className="text-base font-semibold text-ink-900">
-                  {tr("Nhận xét", "Comments")}
+          <div className={noData ? "" : "grid gap-x-12 gap-y-10 pt-1 lg:grid-cols-2"}>
+            {!noData && (
+              <section aria-labelledby="sg-heading" className="min-w-0">
+                <h2 id="sg-heading" className="text-base font-semibold text-ink-900 sm:text-lg">
+                  {tr("Nên đổi gì tuần tới", "What to change next week")}
                 </h2>
-                <span className="pill bg-slate-100 text-ink-500">{tr("Do AI viết từ số liệu", "Written by AI from the figures")}</span>
-              </div>
-              {noData ? (
-                <p className="relative mt-3 flex max-w-3xl items-start gap-2 rounded-2xl bg-amber-50 px-4 py-3 text-[15px] leading-7 text-amber-900 ring-1 ring-amber-200">
-                  <NotebookTabs className="mt-1.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden />
-                  {tr("Chưa đủ dữ liệu: tuần này chưa có nhật ký học nào, nên PersoAI không nhận xét tiến độ và không đưa ra gợi ý.", "Not enough data: there is no study log this week, so PersoAI gives no comment or suggestion.")}
-                </p>
-              ) : (
-                <p className="relative mt-3 max-w-3xl text-[15px] leading-7 text-ink-700">{report.summary}</p>
-              )}
-            </section>
-          </FadeUp>
-
-          {!noData && (
-            <FadeUp delay={0.2}>
-              <section aria-labelledby="sg-heading">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="grid h-8 w-8 place-items-center rounded-xl bg-amber-50 text-amber-600" aria-hidden>
-                      <Lightbulb className="h-4 w-4" />
-                    </span>
-                    <h2 id="sg-heading" className="text-base font-bold text-ink-900">
-                      {tr("Gợi ý điều chỉnh", "Suggested changes")}
-                    </h2>
-                  </div>
-                  <span className="pill bg-white text-ink-500 ring-1 ring-slate-200">{tr(`${report.suggestions.length} gợi ý · tối đa 3`, `${report.suggestions.length} suggestions · max 3`)}</span>
-                </div>
-                <div className="mt-3 grid gap-4 lg:grid-cols-2">
-                  {report.suggestions.map((s, i) => (
-                    <SuggestionCard key={`${report.key}-${s.id}`} s={s} index={i} total={report.suggestions.length} onDecide={(d) => decide(s.id, d)} />
-                  ))}
-                </div>
-                <p className="mt-3 text-xs text-ink-400">{tr("Các gợi ý bạn chấp nhận được gộp vào một bản nháp. Kế hoạch chỉ thay đổi khi bạn xác nhận bản nháp ở trang Kế hoạch.", "Accepted suggestions are merged into one draft. The plan changes only when you confirm the draft on the Plan page.")}</p>
+                {report.suggestions.length === 0 ? (
+                  <p className="mt-2 text-sm text-ink-500">{tr("Tuần này không có gợi ý thay đổi.", "No suggested changes this week.")}</p>
+                ) : (
+                  <>
+                    <ul className="mt-3 divide-y divide-line border-y border-line">
+                      {report.suggestions.map((s) => (
+                        <SuggestionCard key={`${report.key}-${report.version}-${s.id}`} s={s} onDecide={(d) => decide(s.id, d)} />
+                      ))}
+                    </ul>
+                    <p className="mt-3 text-sm text-ink-500">{tr("Thay đổi bạn chấp nhận nằm trong một bản nháp, chỉ áp dụng khi bạn xác nhận ở trang Kế hoạch.", "Accepted changes go into one draft and apply only when you confirm it on the Plan page.")}</p>
+                  </>
+                )}
               </section>
-            </FadeUp>
-          )}
+            )}
+            {report.chart && <WeekCharts part="overview" data={report.chart} />}
+          </div>
             </>
           )}
 

@@ -97,7 +97,7 @@ export class DataService {
     );
     const courses = plans.map((p) => ({ courseId: p.course_id, courseName: p.course_name, tasksToday: Number(p.today_tasks), openToday: Number(p.open_today) }));
     const plan = plans.find((p) => p.course_id === courseId) ?? plans.find((p) => Number(p.today_tasks) > 0) ?? plans[0];
-    if (!plan) return { hasPlan: false, dateLabel, weekLabel: 'Chưa có kế hoạch đang áp dụng', courses, task: null, others: [] };
+    if (!plan) return { hasPlan: false, dateLabel, weekLabel: 'Chưa có kế hoạch đang áp dụng', courses, task: null, others: [], week: [] };
     const tasks = await this.db.query<TaskRow>('SELECT * FROM task WHERE plan_id = $1 ORDER BY date, start_time', [plan.id]);
     // Week number of this course's goal (counted per course, not across every goal).
     const [{ n }] = await this.db.query<{ n: string }>(
@@ -122,6 +122,16 @@ export class DataService {
         criteria: current.done_criterion,
         material: current.material ?? '',
       },
+      // The whole week in order, for the list beside the session. Overdue is computed here too, never stored.
+      week: tasks.map((t) => ({
+        id: String(t.id),
+        title: t.title,
+        minutes: t.minutes,
+        day: WEEKDAY_SHORT[isoWeekday(t.date)],
+        date: ddmm(t.date),
+        current: t.id === current?.id,
+        state: t.status === 'done' ? 'done' : t.status === 'skipped' ? 'skipped' : t.date < now ? 'overdue' : t.date === now ? 'today' : 'next',
+      })),
       others: tasks
         .filter((t) => t.id !== current?.id && t.date < now)
         .map((t) => ({

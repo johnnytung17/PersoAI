@@ -1,27 +1,6 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { CalendarClock,
-  AlertTriangle,
-  ArrowDown,
-  ArrowUp,
-  CalendarCheck2,
-  CalendarPlus,
-  CheckCircle2,
-  Clock,
-  Coffee,
-  FileText,
-  Flag,
-  GraduationCap,
-  History,
-  Lock,
-  Maximize2,
-  Minimize2,
-  MousePointerClick,
-  Pencil,
-  Target,
-  XCircle,
-} from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarPlus, Check, Clock, Lock, Pencil, X, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, apiOrError, validatePlan } from "@/lib/api";
@@ -29,11 +8,11 @@ import { realToday } from "@/lib/clock";
 import { OfflineState } from "@/components/ui/OfflineState";
 import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
-import { ProgressBar } from "@/components/today/TaskCard";
+import { DropMenu } from "@/components/ui/DropMenu";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { FadeUp } from "@/components/ui/FadeUp";
 import { Modal } from "@/components/ui/Modal";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Segmented } from "@/components/ui/Segmented";
 import { useToast } from "@/components/ui/Toast";
 import { plan, planDays, planVersions, type PlanDay, type PlanTask, type PlanVersion } from "@/lib/mock";
 
@@ -95,89 +74,138 @@ function validate(days: PlanDay[], budget: number, deadline: string | null | und
   return checks;
 }
 
-/* ---------- Week grid components ---------- */
+/* ---------- Week board: 7 days × morning / afternoon / evening ---------- */
 
-function TaskChip({ task, warn, clash, selected, onSelect }: { task: PlanTask; warn: boolean; clash: boolean; selected: boolean; onSelect: () => void }) {
-  const { tr } = useLang();
+type Cards = { days: PlanDay[]; clashIds: Set<string>; selectedId: string | null; onSelect: (id: string) => void };
+
+const PARTS: { name: Pair; hours: Pair; from: number; to: number }[] = [
+  { name: ["Sáng", "Morning"], hours: ["trước 12:00", "before 12:00"], from: 0, to: 720 },
+  { name: ["Chiều", "Afternoon"], hours: ["12:00–18:00", "12:00–18:00"], from: 720, to: 1080 },
+  { name: ["Tối", "Evening"], hours: ["sau 18:00", "after 18:00"], from: 1080, to: 1440 },
+];
+
+/** A busy slot in words. One that only has a time ("18:00–22:00", "cả ngày") gets "Bận" in front, so it cannot be read as study time. */
+function BusyText({ label }: { label: string }) {
+  const { tr, lang } = useLang();
+  const bare = /^(\d|cả ngày)/i.test(label);
   return (
-    <motion.button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      className={`focus-ring w-full rounded-lg border p-3 text-left transition-shadow ${
-        selected
-          ? "border-indigo-600 bg-indigo-600 text-white"
-          : clash
-            ? "border-rose-400 bg-rose-50 text-ink-900"
-            : warn
-              ? "border-dashed border-amber-400 bg-amber-50 text-ink-900 hover:shadow-lift"
-              : "border-line bg-white text-ink-900 hover:shadow-lift"
-      }`}
-    >
-      <span className="flex items-start justify-between gap-1.5">
-        <span className="min-w-0 break-words text-[13px] font-semibold leading-snug [overflow-wrap:anywhere]">{task.title}</span>
-        {(warn || clash) && (
-          <AlertTriangle
-            className={`mt-0.5 h-4 w-4 shrink-0 ${selected ? "text-amber-200" : clash ? "text-rose-500" : "text-amber-500"}`}
-            aria-label={clash ? tr("Trùng giờ bận", "Clashes with busy hours") : tr("Cảnh báo: dưới 15 phút", "Warning: under 15 minutes")}
-          />
-        )}
-      </span>
-      <span className={`mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold ${selected ? "text-white/90" : "text-ink-500"}`}>
-        <span className={`pill px-2 ${selected ? "bg-white/20 text-white" : "bg-indigo-50 text-indigo-700"}`}>
-          <Clock className="h-3 w-3" aria-hidden />
-          {task.minutes} {tr("phút", "min")}
-        </span>
-        {task.time && <span>{task.time}</span>}
-      </span>
-    </motion.button>
+    <>
+      {bare ? tr("Bận ", "Busy ") : <span className="sr-only">{tr("Giờ bận: ", "Busy: ")}</span>}
+      {dayText(label, lang)}
+    </>
   );
 }
 
-function DayColumn({ day, clashIds, selectedId, onSelect }: { day: PlanDay; clashIds: Set<string>; selectedId: string | null; onSelect: (id: string) => void }) {
-  const { tr, lang } = useLang();
-  const total = day.tasks.reduce((s, t) => s + t.minutes, 0);
+/** How a task is drawn everywhere on the page: red = clashes with busy hours, amber = under 15 minutes. */
+function cardTone(t: PlanTask, clash: boolean, selected: boolean) {
+  const tone = clash ? "border-rose-400 bg-rose-50" : t.minutes < 15 ? "border-amber-400 bg-amber-50" : t.done || t.missed ? "border-line bg-white" : "border-indigo-200 bg-indigo-50";
+  return `${tone} ${selected ? "ring-2 ring-indigo-600" : "hover:border-indigo-600"}`;
+}
+
+function TaskCardButton({ task: t, clash, selected, onSelect, wide }: { task: PlanTask; clash: boolean; selected: boolean; onSelect: () => void; wide?: boolean }) {
+  const { tr } = useLang();
   return (
-    <div className={`flex min-w-0 flex-col rounded-lg border p-3 ${day.rest ? "border-dashed border-line-strong bg-white" : "border-line bg-muted"}`}>
-      <div className="flex items-baseline justify-between gap-2 px-1">
-        <h3 className="text-sm font-bold text-ink-900">
-          {dayText(day.short, lang)} <span className="font-medium text-ink-400">{day.date}</span>
-          <span className="sr-only"> ({dayText(day.full, lang)})</span>
-        </h3>
-        {total > 0 && <span className="text-[11px] font-semibold text-ink-400">{total}′</span>}
-      </div>
-      <div className="mt-3 flex flex-1 flex-col gap-2">
-        {day.busy.map((b) => (
-          <div
-            key={dayText(b.label, lang)}
-            className="flex items-start gap-1.5 rounded-xl bg-slate-100 px-2.5 py-2 text-[12px] font-medium text-ink-500"
-            style={{ backgroundImage: "repeating-linear-gradient(135deg, rgba(100,108,143,0.06) 0 6px, transparent 6px 12px)" }}
-          >
-            <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
-            <span>
-              <span className="sr-only">{tr("Giờ bận: ", "Busy: ")}</span>
-              {dayText(b.label, lang)}
-            </span>
+    <button type="button" onClick={onSelect} aria-pressed={selected} className={`focus-ring w-full rounded-lg border text-left transition-colors ${wide ? "flex items-center justify-between gap-3 px-3 py-3" : "block px-2.5 py-2"} ${cardTone(t, clash, selected)}`}>
+      <span className={`min-w-0 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere] ${wide ? "sm:text-sm" : "block"} ${t.missed ? "text-ink-500 line-through" : t.done ? "text-ink-500" : "text-ink-900"}`}>
+        {t.done && <Check className="mr-1 inline h-3.5 w-3.5 text-emerald-600" aria-label={tr("Đã xong", "Done")} />}
+        {t.title}
+        {clash && <span className="sr-only">{tr(" (trùng giờ bận)", " (clashes with busy hours)")}</span>}
+      </span>
+      <span className={`text-[13px] text-ink-500 ${wide ? "shrink-0" : "mt-0.5 block"}`}>
+        {t.time ? `${t.time} · ` : ""}
+        {t.minutes}′
+      </span>
+    </button>
+  );
+}
+
+function WeekBoard({ days, clashIds, selectedId, onSelect }: Cards) {
+  const { tr, lang } = useLang();
+  const todayIso = realToday().iso;
+  const untimed = days.some((d) => d.tasks.some((t) => !t.time));
+  const cols = "grid grid-cols-[84px_repeat(7,minmax(96px,1fr))]";
+  const cell = "min-w-0 space-y-1.5 border-l border-line p-1.5";
+  const card = (t: PlanTask) => <TaskCardButton key={t.id} task={t} clash={clashIds.has(t.id)} selected={selectedId === t.id} onSelect={() => onSelect(t.id)} />;
+  return (
+    <div className="scrollbar-thin overflow-x-auto rounded-lg border border-line bg-white" role="region" aria-label={tr("Lịch tuần theo buổi", "Week by part of day")} tabIndex={0}>
+      <div className="min-w-[760px]">
+        <div className={cols}>
+          <div />
+          {days.map((d) => (
+            <h3 key={d.key} className={`border-l border-line py-2.5 text-center text-sm ${d.iso === todayIso ? "text-indigo-600" : "text-ink-900"}`}>
+              <span className="font-semibold">{dayText(d.short, lang)}</span> <span className={d.iso === todayIso ? "" : "text-ink-500"}>{d.date.split("/")[0]}</span>
+              {d.iso === todayIso && <span className="sr-only"> ({tr("hôm nay", "today")})</span>}
+            </h3>
+          ))}
+        </div>
+        {PARTS.map((p, row) => (
+          <div key={p.name[0]} className={`${cols} border-t border-line`}>
+            <div className="p-3 text-[13px] leading-snug">
+              <p className="font-semibold text-ink-900">{tr(...p.name)}</p>
+              <p className="text-ink-500">{tr(...p.hours)}</p>
+            </div>
+            {days.map((d) => {
+              const busy = d.busy.filter((b) => b.allDay || (b.start && b.end && toMin(b.start) < p.to && toMin(b.end) > p.from));
+              // The reason is written once: in the first part of the day it covers.
+              const named = busy.filter((b) => (b.allDay ? row === 0 : toMin(b.start!) >= p.from || row === 0));
+              return (
+                <div key={d.key} className={`${cell} min-h-[72px] ${busy.length || d.rest ? "bg-muted" : ""}`}>
+                  {named.map((b) => (
+                    <p key={b.label} className="px-1 pt-1 text-[13px] leading-snug text-ink-500 [overflow-wrap:anywhere]">
+                      <BusyText label={b.label} />
+                    </p>
+                  ))}
+                  {row === 0 && d.rest && !d.busy.length && <p className="px-1 pt-1 text-[13px] text-ink-500">{tr("Nghỉ", "Rest")}</p>}
+                  {d.tasks.filter((t) => t.time && toMin(t.time) >= p.from && toMin(t.time) < p.to).map(card)}
+                </div>
+              );
+            })}
           </div>
         ))}
-        {day.tasks.map((t) => (
-          <TaskChip
-            key={t.id}
-            task={t}
-            warn={t.minutes < 15}
-            clash={clashIds.has(t.id)}
-            selected={selectedId === t.id}
-            onSelect={() => onSelect(t.id)}
-          />
-        ))}
-        {day.rest && day.tasks.length === 0 && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-2xl py-6 text-center text-ink-400">
-            <Coffee className="h-6 w-6" aria-hidden />
-            <span className="text-sm font-semibold">{tr("Nghỉ", "Rest")}</span>
+        {untimed && (
+          <div className={`${cols} border-t border-line`}>
+            <p className="p-3 text-[13px] font-semibold leading-snug text-ink-900">{tr("Chưa có giờ", "No time set")}</p>
+            {days.map((d) => (
+              <div key={d.key} className={cell}>
+                {d.tasks.filter((t) => !t.time).map(card)}
+              </div>
+            ))}
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+/** The same week as a list, for narrow screens; the details open under the chosen task. */
+function WeekAgenda({ days, clashIds, selectedId, onSelect, detail }: Cards & { detail: React.ReactNode }) {
+  const { tr, lang } = useLang();
+  const todayIso = realToday().iso;
+  return (
+    <ol className="divide-y divide-line border-y border-line">
+      {days.map((d) => (
+        <li key={d.key} className="flex gap-3 py-2.5">
+          <h3 className={`w-9 shrink-0 pt-1.5 text-center text-sm leading-5 ${d.iso === todayIso ? "text-indigo-600" : "text-ink-900"}`}>
+            <span className="block font-semibold">{dayText(d.short, lang)}</span>
+            <span className={`block ${d.iso === todayIso ? "" : "text-ink-500"}`}>{d.date.split("/")[0]}</span>
+          </h3>
+          <div className="min-w-0 flex-1 space-y-1.5">
+            {d.tasks.map((t) => (
+              <div key={t.id}>
+                <TaskCardButton wide task={t} clash={clashIds.has(t.id)} selected={selectedId === t.id} onSelect={() => onSelect(t.id)} />
+                {selectedId === t.id && <div className="mt-1.5">{detail}</div>}
+              </div>
+            ))}
+            {d.busy.map((b) => (
+              <p key={b.label} className="py-2 text-sm text-ink-500 [overflow-wrap:anywhere]">
+                <BusyText label={b.label} />
+              </p>
+            ))}
+            {d.tasks.length === 0 && d.busy.length === 0 && <p className="py-2 text-sm text-ink-500">{d.rest ? tr("Nghỉ", "Rest") : tr("Chưa có nhiệm vụ", "No tasks")}</p>}
+          </div>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -581,7 +609,9 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
   const [regenBusy, setRegenBusy] = useState(false);
   const [regenError, setRegenError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  // "hours" needs the width of a tablet; phones show the day list instead.
+  const [view, setView] = useState<"week" | "hours" | "weeks">("week");
+  const expanded = view === "weeks";
   const live = meta.id !== null;
   // Roadmap milestones (one per week up to the deadline), loaded only when the user expands the schedule.
   const [milestones, setMilestones] = useState<WeekMilestone[] | null>(null);
@@ -728,9 +758,10 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
   function select(id: string) {
     const willSelect = selectedId !== id;
     setSelectedId(willSelect ? id : null);
-    if (willSelect && window.matchMedia("(max-width: 639px)").matches) {
+    // Below xl the details sit under the calendar (the day list opens them in place).
+    if (willSelect && !window.matchMedia("(min-width: 1280px)").matches) {
       const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      window.setTimeout(() => detailRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }), 50);
+      window.setTimeout(() => detailRef.current?.offsetParent && detailRef.current.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" }), 50);
     }
   }
 
@@ -843,62 +874,72 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
       </>
     );
 
+  const range = meta.title.replace(`${TITLE[0]} `, "");
+  const failed = checks.filter((c) => !c.ok).sort((a, b) => Number(b.blocking) - Number(a.blocking));
+  const detail = selected && (
+    <section aria-label={tr("Chi tiết nhiệm vụ", "Task details")} className="card p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="min-w-0 text-base font-semibold text-ink-900 [overflow-wrap:anywhere]">{selected.task.title}</h3>
+        <button type="button" className="focus-ring -mr-1 -mt-1 shrink-0 rounded p-1.5 text-ink-500 hover:bg-slate-50" onClick={() => setSelectedId(null)} aria-label={tr("Đóng chi tiết", "Close details")}>
+          <X className="h-4 w-4" aria-hidden />
+        </button>
+      </div>
+      <p className="mt-0.5 text-sm text-ink-500">
+        {[dayText(selected.day.full, lang), selected.task.time, `${selected.task.minutes} ${tr("phút", "min")}`].filter(Boolean).join(" · ")}
+      </p>
+      <dl className="mt-4 space-y-3 text-sm [overflow-wrap:anywhere]">
+        {([[tr("Đầu ra", "Output"), selected.task.output], [tr("Xong khi", "Done when"), selected.task.criteria], [tr("Tài liệu", "Material"), selected.task.material]] as const).map(
+          ([name, value]) =>
+            value && (
+              <div key={name}>
+                <dt className="text-ink-500">{name}</dt>
+                <dd className="mt-0.5 text-ink-900">{value}</dd>
+              </div>
+            ),
+        )}
+      </dl>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {/* The Today page runs the confirmed plan, so a draft's task cannot be opened there yet. */}
+        {confirmed && selected.day.iso === realToday().iso && !selected.task.done && (
+          <Link href="/" className="btn-secondary flex-1">
+            {tr("Mở buổi học", "Open session")}
+          </Link>
+        )}
+        <button type="button" className="btn-ghost flex-1" onClick={openEdit}>
+          <Pencil className="h-4 w-4" aria-hidden />
+          {tr("Sửa", "Edit")}
+        </button>
+      </div>
+    </section>
+  );
+
   return (
     <div className="space-y-5">
-      <section aria-label={tr(...TITLE)} className="rounded-lg border border-line bg-white p-4 shadow-lift sm:px-6 sm:py-5">
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-          <header className="min-w-0 flex-1 basis-72">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="page-title">{tr(...TITLE)}</h1>
-              <span className={`pill ${confirmed ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`} role="status">
-                {confirmed ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> : <Pencil className="h-3 w-3" aria-hidden />}
-                {confirmed ? tr("Đang áp dụng", "Active") : tr("Bản nháp", "Draft")} · {tr("phiên bản", "version")} {draft.version}
-              </span>
-            </div>
-            <p className="mt-0.5 text-sm text-ink-500 [overflow-wrap:anywhere]">
-              {meta.title.replace(`${TITLE[0]} `, "")} · {tr("Mục tiêu:", "Goal:")} {meta.goal}
-            </p>
-          </header>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="btn-secondary px-3 py-2" title={tr("Lập kế hoạch mới", "Draft a new plan")} onClick={() => setRegenOpen(true)}>
-              <CalendarPlus className="h-4 w-4" aria-hidden />
-              {tr("Soạn lại", "Redraft")}
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <header className="min-w-0">
+          <h1 className="page-title">{tr(...TITLE)}</h1>
+          <p className="mt-0.5 text-sm text-ink-500 sm:text-[15px]" role="status">
+            {range} · {doneCount > 0 ? tr(`${doneCount}/${allTasks.length} nhiệm vụ xong`, `${doneCount}/${allTasks.length} tasks done`) : tr(`${allTasks.length} nhiệm vụ`, `${allTasks.length} tasks`)} · {confirmed ? tr("Đang áp dụng", "Active") : tr("Bản nháp, chưa áp dụng", "Draft, not active yet")}
+          </p>
+        </header>
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <DropMenu
+            label={moving ? tr("Đang xếp lại…", "Rescheduling…") : tr("Chỉnh lịch", "Adjust")}
+            items={[
+              { text: tr("Soạn lại kế hoạch", "Redraft the plan"), note: tr("AI soạn bản nháp mới", "AI writes a new draft"), onClick: () => setRegenOpen(true) },
+              ...(live ? [{ text: tr("Xếp lại theo giờ rảnh", "Reschedule to free hours"), note: tr("Giữ nhiệm vụ, chỉ đổi giờ", "Same tasks, new times"), disabled: moving, onClick: () => void reschedule() }] : []),
+              { text: tr("Đổi giờ rảnh", "Edit free hours"), href: "/gio-ranh" },
+              { text: tr(`Lịch sử phiên bản (${versions.length})`, `Version history (${versions.length})`), onClick: () => setShowHistory(true) },
+              { text: expanded ? tr("Xem tuần này", "Show this week") : tr("Xem nhiều tuần", "Show more weeks"), className: "sm:hidden", onClick: () => setView(expanded ? "week" : "weeks") },
+            ]}
+          />
+          {!confirmed && (
+            <button type="button" className="btn-primary min-h-[44px] flex-1 sm:flex-none" onClick={confirm} disabled={blocked}>
+              {tr("Xác nhận kế hoạch", "Confirm plan")}
             </button>
-            {live && (
-              <button type="button" className="btn-secondary px-3 py-2" title={tr("Xếp lại theo giờ rảnh", "Reschedule to free hours")} onClick={() => void reschedule()} disabled={moving}>
-                <CalendarClock className="h-4 w-4" aria-hidden />
-                {moving ? tr("Đang xếp lại…", "Rescheduling…") : tr("Xếp lại", "Reschedule")}
-              </button>
-            )}
-            <Link href="/gio-ranh" className="btn-secondary px-3 py-2" title={tr("Sửa giờ rảnh trong tuần", "Edit this week's free hours")}>
-              <Clock className="h-4 w-4" aria-hidden />
-              {tr("Giờ rảnh", "Free hours")}
-            </Link>
-            {!confirmed && (
-              <button type="button" className="btn-primary px-3 py-2" onClick={confirm} disabled={blocked}>
-                <CalendarCheck2 className="h-4 w-4" aria-hidden />
-                {tr("Xác nhận", "Confirm")}
-              </button>
-            )}
-          </div>
+          )}
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-ink-500">
-            {allTasks.length > 0 && (
-              <>
-                <span>
-                  {doneCount}/{allTasks.length} {tr("nhiệm vụ xong", "tasks done")}
-                </span>
-                <ProgressBar className="w-40" done={doneCount} total={allTasks.length} label={tr("Tiến độ tuần", "Week progress")} color="bg-emerald-600" />
-              </>
-            )}
-          </div>
-          <button type="button" className="btn-ghost ml-auto px-3 py-1.5" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-            {expanded ? <Minimize2 className="h-4 w-4" aria-hidden /> : <Maximize2 className="h-4 w-4" aria-hidden />}
-            {expanded ? tr("Thu gọn lịch", "Collapse") : tr("Xem nhiều tuần", "Show more weeks")}
-          </button>
-        </div>
-      </section>
+      </div>
 
       {(showNext || justConfirmed) && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-indigo-600 bg-indigo-50 px-4 py-3 text-sm" role="status">
@@ -914,56 +955,54 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
           )}
         </div>
       )}
-      {/* Rule checks are shown only when something needs the student's attention; all-pass stays hidden. */}
-      {checks.some((c) => !c.ok) && (
-      <FadeUp delay={0.05}>
-        <section aria-labelledby="rules-heading" className="card p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 id="rules-heading" className="label-eyebrow">
-              {confirmed ? tr("Cần chú ý", "Needs attention") : tr("Cần chú ý trước khi xác nhận", "Check before confirming")}
-            </h2>
-            {blocked && !confirmed && (
-              <p className="text-xs font-semibold text-rose-600" role="alert">
-                {tr("Chỉ xác nhận được khi mọi quy tắc chặn đều đạt.", "You can confirm only when all blocking rules pass.")}
-              </p>
-            )}
-          </div>
-          <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {checks.filter((c) => !c.ok).map((r) => {
-              const tone = r.ok ? "ok" : r.blocking ? "fail" : "warn";
-              return (
-                <li
-                  key={r.id}
-                  className={`flex items-start gap-2.5 rounded-2xl px-3 py-2.5 text-sm ${
-                    tone === "ok" ? "bg-emerald-50/70 text-emerald-900" : tone === "fail" ? "bg-rose-50 text-rose-900 ring-1 ring-rose-200" : "bg-amber-50 text-amber-900 ring-1 ring-amber-200"
-                  }`}
-                >
-                  {tone === "ok" ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" aria-label={tr("Đạt", "Passed")} />
-                  ) : tone === "fail" ? (
-                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" aria-label={tr("Không đạt, chặn xác nhận", "Failed, blocks confirmation")} />
-                  ) : (
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-label={tr("Cảnh báo", "Warning")} />
-                  )}
-                  <span className="min-w-0">
-                    <span className="font-semibold">{r.label}</span>
-                    {r.detail && <span className="mt-0.5 block text-xs opacity-80">({r.detail})</span>}
-                  </span>
-                </li>
-              );
-            })}
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 empty:hidden">
+        <Segmented
+          className="hidden sm:flex"
+          label={tr("Cách xem lịch", "Calendar view")}
+          value={view}
+          onChange={setView}
+          options={[["week", tr("Tuần", "Week")], ["hours", tr("Theo giờ", "By hour")], ["weeks", tr("Nhiều tuần", "Many weeks")]]}
+        />
+        {/* Only the rules that need the student's attention; when all pass there is nothing to read. */}
+        {failed.length > 0 && (
+          <ul className="min-w-0 space-y-1 text-sm" aria-label={tr("Cần chú ý", "Needs attention")}>
+            {failed.map((r) => (
+              <li key={r.id} className={`flex items-start gap-2 [overflow-wrap:anywhere] ${r.blocking ? "text-rose-700" : "text-amber-800"}`}>
+                {r.blocking ? <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
+                <span className="min-w-0">
+                  {r.label}
+                  {r.detail && `: ${r.detail}`}
+                  {r.blocking && !confirmed && tr(". Cần sửa trước khi xác nhận.", ". Fix this before confirming.")}
+                </span>
+              </li>
+            ))}
           </ul>
-        </section>
-      </FadeUp>
-      )}
+        )}
+      </div>
 
-      <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
-        <FadeUp delay={0.1} className="min-w-0">
-          <section aria-labelledby="week-heading" className="min-w-0">
-            <h2 id="week-heading" className="sr-only">
-              {tr("Lưới 7 ngày", "7-day grid")}
-            </h2>
-            {expanded ? (
+      <div className={selected ? "grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px]" : ""}>
+        <section aria-label={tr("Lịch tuần", "Week calendar")} className="min-w-0">
+          {view === "week" && (
+            <>
+              <div className="hidden lg:block">
+                <WeekBoard days={days} clashIds={clashIds} selectedId={selectedId} onSelect={select} />
+              </div>
+              <div className="lg:hidden">
+                <WeekAgenda days={days} clashIds={clashIds} selectedId={selectedId} onSelect={select} detail={detail} />
+              </div>
+            </>
+          )}
+          {view === "hours" && (
+            <>
+              <div className="hidden sm:block">
+                <WeekCalendar days={days} clashIds={clashIds} selectedId={selectedId} onSelect={select} />
+              </div>
+              <div className="sm:hidden">
+                <WeekAgenda days={days} clashIds={clashIds} selectedId={selectedId} onSelect={select} detail={detail} />
+              </div>
+            </>
+          )}
+          {view === "weeks" && (
               <>
               <div className="hidden sm:block">
                 {missingWeeks.length > 0 && (
@@ -990,43 +1029,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
                   <h3 className="mb-2 flex flex-wrap items-center gap-2 text-base font-bold text-ink-900">
                     {meta.title.replace(TITLE[0], tr("Tuần", "Week"))} <span className="pill bg-indigo-50 text-indigo-700">{tr("Tuần hiện tại · kế hoạch chi tiết", "Current week · daily plan")}</span>
                   </h3>
-              <ol className="space-y-3">
-                {days.map((d) => (
-                  <li key={d.key} className={`rounded-lg border p-4 ${d.rest ? "border-dashed border-line-strong bg-white" : "border-line bg-muted"}`}>
-                    <h3 className="text-sm font-bold text-ink-900">
-                      {dayText(d.full, lang)} <span className="font-medium text-ink-400">{d.date}</span>
-                      <span className="ml-2 text-xs font-semibold text-ink-400">{d.tasks.reduce((s, t) => s + t.minutes, 0)} {tr("phút", "min")}</span>
-                    </h3>
-                    {d.busy.map((b) => (
-                      <p key={dayText(b.label, lang)} className="mt-2 flex items-center gap-1.5 text-xs font-medium text-ink-500">
-                        <Lock className="h-3 w-3" aria-hidden /> {tr("Giờ bận:", "Busy:")} {dayText(b.label, lang)}
-                      </p>
-                    ))}
-                    {d.tasks.length === 0 ? (
-                      <p className="mt-2 text-sm text-ink-400">{d.rest ? tr("Ngày nghỉ", "Rest day") : tr("Chưa có nhiệm vụ", "No tasks")}</p>
-                    ) : (
-                      <ul className="mt-3 grid gap-3 lg:grid-cols-2">
-                        {d.tasks.map((t) => (
-                          <li key={t.id}>
-                            <button
-                              type="button"
-                              onClick={() => select(t.id)}
-                              className={`w-full rounded-lg border bg-white p-3 text-left transition hover:border-indigo-600 ${selectedId === t.id ? "border-indigo-600 ring-2 ring-indigo-200" : "border-line"}`}
-                            >
-                              <span className="block text-sm font-bold text-ink-900 [overflow-wrap:anywhere]">{t.title}</span>
-                              <span className="mt-1 block text-xs font-semibold text-ink-400">
-                                {t.minutes} {tr("phút", "min")}{t.time ? ` · ${t.time}` : ""}
-                              </span>
-                              {t.output && <span className="mt-2 block text-sm text-ink-700"><b>{tr("Đầu ra:", "Output:")}</b> {t.output}</span>}
-                              {t.criteria && <span className="mt-1 block text-sm text-ink-700"><b>{tr("Tiêu chí:", "Criteria:")}</b> {t.criteria}</span>}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                ))}
-              </ol>
+                  <WeekAgenda days={days} clashIds={clashIds} selectedId={selectedId} onSelect={select} detail={detail} />
                 </div>
                 {msAfter.map((m) => (
                   <MilestoneCard key={m.week} m={m} />
@@ -1042,101 +1045,30 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
                 )}
               </div>
               </>
-            ) : (
-              <>
-                <div className="hidden sm:block">
-                  <WeekCalendar days={days} clashIds={clashIds} selectedId={selectedId} onSelect={select} />
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:hidden">
-                  {days.map((d) => (
-                    <DayColumn key={d.key} day={d} clashIds={clashIds} selectedId={selectedId} onSelect={select} />
-                  ))}
-                </div>
-              </>
-            )}
-          </section>
-        </FadeUp>
-
-        <FadeUp delay={0.15} className="min-w-0 space-y-5">
-          <aside ref={detailRef} aria-labelledby="detail-heading" aria-live="polite" className="card scroll-mt-24 p-5">
-            <h2 id="detail-heading" className="label-eyebrow">
-              {tr("Chi tiết nhiệm vụ", "Task details")}
-            </h2>
-            {selected ? (
-              <div key={selected.task.id}>
-                <h3 className="mt-2 text-lg font-bold text-ink-900">{selected.task.title}</h3>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  <span className="pill bg-indigo-50 text-indigo-700">
-                    {dayText(selected.day.full, lang)} {selected.day.date}
-                  </span>
-                  <span className="pill bg-cyan-50 text-cyan-700">{selected.task.minutes} {tr("phút", "min")}</span>
-                  {selected.task.time && <span className="pill bg-slate-100 text-ink-500">{selected.task.time}</span>}
-                  {selected.task.minutes < 15 && <span className="pill bg-amber-100 text-amber-800">{tr("⚠ Dưới 15 phút", "⚠ Under 15 min")}</span>}
-                </div>
-                <dl className="mt-4 grid gap-3 sm:grid-cols-3 2xl:grid-cols-1">
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <dt className="flex items-center gap-1.5 text-xs font-semibold text-ink-500">
-                      <Target className="h-3.5 w-3.5 text-violet-500" aria-hidden /> {tr("Đầu ra", "Output")}
-                    </dt>
-                    <dd className="mt-1 text-sm font-medium text-ink-900">{selected.task.output}</dd>
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <dt className="flex items-center gap-1.5 text-xs font-semibold text-ink-500">
-                      <Flag className="h-3.5 w-3.5 text-cyan-500" aria-hidden /> {tr("Tiêu chí hoàn thành", "Done when")}
-                    </dt>
-                    <dd className="mt-1 text-sm font-medium text-ink-900">{selected.task.criteria}</dd>
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <dt className="flex items-center gap-1.5 text-xs font-semibold text-ink-500">
-                      <FileText className="h-3.5 w-3.5 text-indigo-500" aria-hidden /> {tr("Tài liệu", "Material")}
-                    </dt>
-                    <dd className="mt-1 break-words text-sm font-semibold text-indigo-700">{selected.task.material}</dd>
-                  </div>
-                </dl>
-                <button type="button" className="btn-secondary mt-4 w-full" onClick={openEdit}>
-                  <Pencil className="h-4 w-4" aria-hidden />
-                  {tr("Sửa nhiệm vụ này", "Edit this task")}
-                </button>
-              </div>
-            ) : (
-              <div className="mt-3 flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-200 px-4 py-8 text-center">
-                <MousePointerClick className="h-6 w-6 text-indigo-400" aria-hidden />
-                <p className="text-sm font-medium text-ink-500">{tr("Chọn một thẻ nhiệm vụ để xem đầu ra, tiêu chí hoàn thành và tài liệu.", "Select a task card to see its output, criteria and material.")}</p>
-              </div>
-            )}
+          )}
+        </section>
+        {selected && (
+          <aside ref={detailRef} aria-live="polite" className={`min-w-0 scroll-mb-24 scroll-mt-24 ${view === "week" ? "hidden lg:block" : "hidden sm:block"}`}>
+            {detail}
           </aside>
-
-          <section aria-labelledby="history-heading" className="card p-5">
-            <button
-              type="button"
-              onClick={() => setShowHistory((s) => !s)}
-              aria-expanded={showHistory}
-              className="focus-ring flex w-full items-center justify-between gap-2 rounded-xl text-left"
-            >
-              <h2 id="history-heading" className="flex items-center gap-2 text-sm font-bold text-ink-900">
-                <History className="h-4 w-4 text-indigo-500" aria-hidden />
-                {tr("Lịch sử phiên bản", "Version history")}
-              </h2>
-              <span className="text-xs font-semibold text-indigo-600">{showHistory ? tr("Ẩn", "Hide") : tr(`${versions.length} phiên bản`, `${versions.length} versions`)}</span>
-            </button>
-            {showHistory && (
-              <ol className="mt-3 space-y-2">
-                {versions.map((v) => (
-                  <li key={v.version} className="rounded-2xl bg-slate-50 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-ink-900">{tr("Phiên bản", "Version")} {v.version}</span>
-                      <span className={`pill ${versionStyle[v.status]}`}>{statusText(v.status, tr)}</span>
-                    </div>
-                    <p className="mt-1 text-xs text-ink-500">
-                      {v.date} · {v.note}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-        </FadeUp>
+        )}
       </div>
+
+      <Modal open={showHistory} onClose={() => setShowHistory(false)} title={tr("Lịch sử phiên bản", "Version history")} description={range}>
+        <ol className="divide-y divide-line">
+          {versions.map((v) => (
+            <li key={v.version} className="py-3 first:pt-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-ink-900">
+                  {tr("Phiên bản", "Version")} {v.version}
+                </span>
+                <span className={`pill ${versionStyle[v.status]}`}>{statusText(v.status, tr)}</span>
+              </div>
+              <p className="mt-1 text-sm text-ink-500">{[v.date, v.note].filter(Boolean).join(" · ")}</p>
+            </li>
+          ))}
+        </ol>
+      </Modal>
 
       <Modal
         open={edit !== null}

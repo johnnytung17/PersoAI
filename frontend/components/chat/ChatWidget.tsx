@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SourceModal, type SourceRef } from "@/components/ui/SourceModal";
 import { askQuestion, type AnswerPoint, type ChatTurn, type Focus } from "@/lib/api";
-import { getCurrentTask, gotoPage, onViewing, type Viewing } from "@/lib/assistant";
+import { getCurrentTask, gotoPage, onOpenAssistant, onViewing, type Viewing } from "@/lib/assistant";
 import { DEFAULT_COURSE, useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import { pageTitles, todayTaskId, type ChatSource, type Source } from "@/lib/mock";
@@ -123,10 +123,15 @@ export function ChatWidget({ pathname }: { pathname: string }) {
   const courseName = openTask ? tr("môn của nhiệm vụ này", "this task's course") : (courses?.find((c) => c.id === courseId)?.name ?? tr("môn đang chọn", "the selected course"));
 
   const [host, setHost] = useState<HTMLElement | null>(null);
+  // The phone menu, which opens the assistant there, is not visible over a full-screen document.
+  const [overFull, setOverFull] = useState(false);
   useEffect(() => {
     const el = document.createElement("div");
     document.body.appendChild(el);
-    const place = () => (document.fullscreenElement ?? document.body).appendChild(el);
+    const place = () => {
+      (document.fullscreenElement ?? document.body).appendChild(el);
+      setOverFull(document.fullscreenElement !== null);
+    };
     place();
     document.addEventListener("fullscreenchange", place);
     setHost(el);
@@ -137,6 +142,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
   }, []);
 
   useEffect(() => onViewing(setViewing), []);
+  useEffect(() => onOpenAssistant(() => setOpen(true)), []);
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, thinking]);
@@ -266,7 +272,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.8, opacity: 0 }}
             onClick={() => setOpen(true)}
-            className="focus-ring fixed bottom-6 right-6 z-40 inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-indigo-600 px-0 text-white shadow-lift transition-colors hover:bg-indigo-700 sm:px-4"
+            className={`focus-ring fixed bottom-6 right-6 z-40 ${overFull ? "inline-flex" : "hidden lg:inline-flex"} h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-indigo-600 px-0 text-white shadow-lift transition-colors hover:bg-indigo-700 sm:px-4`}
             aria-label={tr("Mở Trợ lý học tập", "Open the study assistant")}
           >
             <Sparkles className="h-[18px] w-[18px]" aria-hidden />
