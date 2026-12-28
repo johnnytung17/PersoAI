@@ -25,7 +25,8 @@ type Detail = {
 };
 
 import type { Pair, Tr } from "@/lib/i18n";
-import { useLang } from "@/lib/i18n";
+import { useLang, personName } from "@/lib/i18n";
+import { serverText } from "@/lib/serverText";
 
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const STATUS_CLS: Record<string, string> = {
@@ -41,7 +42,7 @@ const STATUS_TEXT: Record<string, Pair> = { Xong: ["Xong", "Done"], "Quá hạn"
 const statusText = (s: string, tr: Tr) => (STATUS_TEXT[s] ? tr(...STATUS_TEXT[s]) : s);
 
 export function MentorStudent({ id }: { id: string }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const { ready, role } = useDemo();
   const toast = useToast();
   const [data, setData] = useState<Detail | null>(null);
@@ -74,7 +75,7 @@ export function MentorStudent({ id }: { id: string }) {
     if (r.error) return toast.show(r.error);
     setNudgeOpen(false);
     setMessage("");
-    toast.show(tr(`Đã gửi lời nhắc tới ${data!.student.name}.`, `Nudge sent to ${data!.student.name}.`));
+    toast.show(tr(`Đã gửi lời nhắc tới ${personName(data!.student.name, lang)}.`, `Nudge sent to ${personName(data!.student.name, lang)}.`));
     void load();
   }
   function openNudge() {
@@ -95,7 +96,7 @@ export function MentorStudent({ id }: { id: string }) {
             {tr("Danh sách học viên", "Students")}
           </Link>
           <h1 className="mt-2 text-xl font-semibold text-ink-900">
-            {data.student.name} {data.student.className && <span className="font-normal text-ink-500">· {data.student.className}</span>}
+            {personName(data.student.name, lang)} {data.student.className && <span className="font-normal text-ink-500">· {data.student.className}</span>}
           </h1>
           <p className="text-sm text-ink-500">{data.student.email}</p>
         </div>
@@ -109,7 +110,7 @@ export function MentorStudent({ id }: { id: string }) {
             >
               {data.courses.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name}
+                  {serverText(c.name, lang)}
                 </option>
               ))}
             </select>
@@ -178,10 +179,10 @@ export function MentorStudent({ id }: { id: string }) {
       <section id="tro-chuyen" aria-labelledby="chat-heading" className="card scroll-mt-24 p-5">
         <h2 id="chat-heading" className="flex items-center gap-2 text-base font-semibold text-ink-900">
           <MessagesSquare className="h-5 w-5 text-indigo-600" aria-hidden />
-          {tr("Trò chuyện với", "Chat with")} {data.student.name}
+          {tr("Trò chuyện với", "Chat with")} {personName(data.student.name, lang)}
         </h2>
         <p className="mb-3 mt-1 text-xs text-ink-500">{tr("Chỉ bạn và học viên thấy cuộc trò chuyện này. Nếu học viên ngừng chia sẻ, bạn sẽ không còn xem được.", "Only you and the student see this chat. If the student stops sharing, you lose access.")}</p>
-        <MentorChat linkId={data.linkId} otherName={data.student.name} />
+        <MentorChat linkId={data.linkId} otherName={personName(data.student.name, lang)} />
       </section>
 
       <InsightsPanel data={data.insights} who="mentor" />
@@ -230,7 +231,7 @@ export function MentorStudent({ id }: { id: string }) {
       <Modal
         open={nudgeOpen}
         onClose={() => setNudgeOpen(false)}
-        title={tr(`Gửi lời nhắc tới ${data.student.name}`, `Send a nudge to ${data.student.name}`)}
+        title={tr(`Gửi lời nhắc tới ${personName(data.student.name, lang)}`, `Send a nudge to ${personName(data.student.name, lang)}`)}
         description={tr("Lời nhắc hiện trong thông báo của học viên, và gửi email nếu học viên bật email nhắc nhở. Tối đa 3 lần mỗi 24 giờ.", "The nudge appears in the student's notifications, and by email if they turned reminders on. At most 3 per 24 hours.")}
         footer={
           <>

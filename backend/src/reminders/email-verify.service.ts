@@ -1,3 +1,4 @@
+import { plainName } from '../i18n/text';
 import { BadRequestException, HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomInt } from 'crypto';
 import { DbService } from '../db/db.service';
@@ -37,11 +38,15 @@ export class EmailVerifyService {
       [userId, hashCode(userId, code), TTL_MIN, GAP_SEC, MAX_SENDS],
     );
     if (!row) throw new HttpException(`Mỗi lần gửi mã cách nhau ${GAP_SEC} giây và tối đa ${MAX_SENDS} lần mỗi ngày.`, 429);
+    const [{ lang }] = await this.db.query<{ lang: string }>(`SELECT lang FROM app_user WHERE id = $1`, [userId]);
+    const en = lang === 'en';
     const status = await this.mailer.send({
       userId,
       to: u.email,
-      subject: '[PersoAI] Mã xác minh email',
-      body: `Chào ${u.display_name},\n\nMã xác minh của bạn là: ${code}\nMã có hiệu lực ${TTL_MIN} phút.\n\nNếu bạn không yêu cầu mã này, hãy bỏ qua email.`,
+      subject: en ? '[PersoAI] Email verification code' : '[PersoAI] Mã xác minh email',
+      body: en
+        ? `Hi ${plainName(u.display_name)},\n\nYour verification code is: ${code}\nIt is valid for ${TTL_MIN} minutes.\n\nIf you did not ask for this code, ignore this email.`
+        : `Chào ${u.display_name},\n\nMã xác minh của bạn là: ${code}\nMã có hiệu lực ${TTL_MIN} phút.\n\nNếu bạn không yêu cầu mã này, hãy bỏ qua email.`,
       secret: code,
     });
     if (status === 'failed') {

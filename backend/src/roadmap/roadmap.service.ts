@@ -119,11 +119,13 @@ export class RoadmapService {
    * DIR-01: at most 3 clarifying questions, only for what the profile does not say yet. The answers are used for this
    * proposal (and kept with the direction session); they do not change the confirmed profile.
    */
-  private clarifyQuestions(ctx: Ctx): ClarifyQuestion[] {
+  private clarifyQuestions(ctx: Ctx, lang: 'vi' | 'en'): ClarifyQuestion[] {
+    const name = ctx.goal.courseName;
+    const say = (vi: string, en: string) => (lang === 'en' ? en : vi);
     const q: ClarifyQuestion[] = [];
-    if (!num(ctx.profile.weekly_budget_min)) q.push({ key: 'weekly_budget_min', question: `Mỗi tuần bạn dành được khoảng bao nhiêu phút cho môn ${ctx.goal.courseName}?` });
-    if (!ctx.profile.weaknesses) q.push({ key: 'weaknesses', question: `Trong môn ${ctx.goal.courseName}, phần nào bạn thấy khó hoặc hay nhầm?` });
-    if (!ctx.profile.strengths) q.push({ key: 'strengths', question: `Phần nào của môn ${ctx.goal.courseName} bạn đã tự tin?` });
+    if (!num(ctx.profile.weekly_budget_min)) q.push({ key: 'weekly_budget_min', question: say(`Mỗi tuần bạn dành được khoảng bao nhiêu phút cho môn ${name}?`, `About how many minutes a week can you spend on ${name}?`) });
+    if (!ctx.profile.weaknesses) q.push({ key: 'weaknesses', question: say(`Trong môn ${name}, phần nào bạn thấy khó hoặc hay nhầm?`, `Which part of ${name} do you find hard or often get wrong?`) });
+    if (!ctx.profile.strengths) q.push({ key: 'strengths', question: say(`Phần nào của môn ${name} bạn đã tự tin?`, `Which part of ${name} are you already confident about?`) });
     return q.slice(0, 3);
   }
 
@@ -131,7 +133,7 @@ export class RoadmapService {
 
   async directions(userId: string, courseId?: string, answers?: unknown) {
     const ctx = await this.context(userId, courseId);
-    const questions = this.clarifyQuestions(ctx);
+    const questions = this.clarifyQuestions(ctx, await this.data.userLang(userId));
     const given: Record<string, string> = {};
     if (answers && typeof answers === 'object' && !Array.isArray(answers)) {
       for (const q of questions) {

@@ -1,3 +1,4 @@
+import { plainName } from '../i18n/text';
 import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
 import { createHash, randomInt } from 'crypto';
 import { DbService } from '../db/db.service';
@@ -46,7 +47,7 @@ export class PasswordResetService {
   }
 
   private async issue(email: string): Promise<void> {
-    const [u] = await this.db.query<{ id: string; display_name: string }>(`SELECT id, display_name FROM app_user WHERE email = $1`, [email]);
+    const [u] = await this.db.query<{ id: string; display_name: string; lang: string }>(`SELECT id, display_name, lang FROM app_user WHERE email = $1`, [email]);
     if (!u) return;
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const [row] = await this.db.query(
@@ -63,8 +64,10 @@ export class PasswordResetService {
     const status = await this.mailer.send({
       userId: u.id,
       to: email,
-      subject: '[PersoAI] Mã đặt lại mật khẩu',
-      body: `Chào ${u.display_name},\n\nMã đặt lại mật khẩu của bạn là: ${code}\nMã có hiệu lực ${TTL_MIN} phút và chỉ dùng được một lần.\n\nNếu bạn không yêu cầu, hãy bỏ qua email này: mật khẩu hiện tại vẫn giữ nguyên.`,
+      subject: u.lang === 'en' ? '[PersoAI] Password reset code' : '[PersoAI] Mã đặt lại mật khẩu',
+      body: u.lang === 'en'
+        ? `Hi ${plainName(u.display_name)},\n\nYour password reset code is: ${code}\nIt is valid for ${TTL_MIN} minutes and works once.\n\nIf you did not ask for it, ignore this email: your password stays the same.`
+        : `Chào ${u.display_name},\n\nMã đặt lại mật khẩu của bạn là: ${code}\nMã có hiệu lực ${TTL_MIN} phút và chỉ dùng được một lần.\n\nNếu bạn không yêu cầu, hãy bỏ qua email này: mật khẩu hiện tại vẫn giữ nguyên.`,
       secret: code,
     });
     if (status === 'failed') await this.db.query(`UPDATE password_reset SET sent_at = NULL WHERE user_id = $1`, [u.id]);

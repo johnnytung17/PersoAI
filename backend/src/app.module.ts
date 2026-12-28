@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { TranslateInterceptor } from './i18n/translate.interceptor';
+import { TranslateService } from './i18n/translate.service';
 import { AccountController } from './account/account.controller';
 import { AccountService } from './account/account.service';
 import { AuthController } from './auth/auth.controller';
@@ -66,6 +68,8 @@ import { StudyService } from './study/study.service';
   ],
   providers: [
     { provide: APP_GUARD, useClass: AccessGuard },
+    TranslateService,
+    { provide: APP_INTERCEPTOR, useClass: TranslateInterceptor },
     AuthService,
     AccountService,
     PasswordResetService,

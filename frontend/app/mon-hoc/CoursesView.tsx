@@ -28,6 +28,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { OfflineState } from "@/components/ui/OfflineState";
 import { useToast } from "@/components/ui/Toast";
+import { serverText } from "@/lib/serverText";
 import { DEFAULT_COURSE, onCourseChange, pickCourse, readStoredCourse, storeCourse, type CourseInfo } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import {
@@ -173,7 +174,7 @@ function CoursesBody({
   onReady: () => void;
   showNext: boolean;
 }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const toast = useToast();
   const [docs, setDocs] = useState<Doc[]>(initialDocs);
   const [goals, setGoals] = useState<Goal[]>(initialGoalList);
@@ -207,7 +208,7 @@ function CoursesBody({
   const [courseForm, setCourseForm] = useState({ name: "" });
   const [courseError, setCourseError] = useState<string | null>(null);
   const current = courses.find((c) => c.id === courseId);
-  const courseLabel = current?.label ?? course.label;
+  const courseLabel = serverText(current?.label ?? course.label, lang);
 
   // The header select (or another page) changed the course: follow it.
   useEffect(() => onCourseChange((id) => id && setCourseId(id)), []);
@@ -302,7 +303,7 @@ function CoursesBody({
     setCourseError(null);
     // A name such as "Cơ sở dữ liệu" joins the built-in course, whose documents are already indexed.
     const added = data.courses.find((c) => c.id === data.id);
-    toast.show(data.builtIn && added ? tr(`Đã thêm môn ${added.label}, kèm ${added.documents} tài liệu có sẵn`, `Added ${added.label} with ${added.documents} built-in documents`) : tr("Đã thêm môn học mới", "Course added"));
+    toast.show(data.builtIn && added ? tr(`Đã thêm môn ${added.label}, kèm ${added.documents} tài liệu có sẵn`, `Added ${serverText(added.label, lang)} with ${added.documents} built-in documents`) : tr("Đã thêm môn học mới", "Course added"));
   }
 
   // Send the file content (base64) to NestJS; NestJS forwards to ai-service /ingest and returns the updated list.
@@ -499,7 +500,7 @@ function CoursesBody({
                 key={c.id}
                 type="button"
                 aria-pressed={on}
-                title={c.label}
+                title={serverText(c.label, lang)}
                 onClick={() => (selecting ? togglePicked(c.id) : selectCourse(c.id))}
                 className={`focus-ring shrink-0 whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
                   selecting && on
@@ -510,7 +511,7 @@ function CoursesBody({
                 }`}
               >
                 {selecting && <input type="checkbox" readOnly checked={on} tabIndex={-1} aria-hidden className="mr-2 align-middle accent-rose-600" />}
-                {c.name}
+                {serverText(c.name, lang)}
                 <span className={`ml-2 text-xs font-normal ${missing ? "text-amber-700" : "text-ink-500"}`}>{missing ?? tr(`${c.documents} tài liệu`, `${c.documents} docs`)}</span>
               </button>
             );
@@ -900,7 +901,7 @@ function CoursesBody({
         open={confirmCourses}
         onClose={() => !deletingCourses && setConfirmCourses(false)}
         title={picked.length === 1 ? tr("Xoá môn học này?", "Delete this course?") : tr(`Xoá ${picked.length} môn học?`, `Delete ${picked.length} courses?`)}
-        description={courses.filter((c) => picked.includes(c.id)).map((c) => c.label).join("; ")}
+        description={courses.filter((c) => picked.includes(c.id)).map((c) => serverText(c.label, lang)).join("; ")}
         tone="danger"
         icon={<Trash2 className="h-5 w-5" />}
         footer={

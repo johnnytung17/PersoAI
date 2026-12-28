@@ -15,12 +15,15 @@ export class LlmClient {
   constructor(private readonly data: DataService) {}
 
   async json(userId: string, purpose: string, system: string, user: string, maxTokens = 1500): Promise<LlmJsonResult> {
+    // Profile values are still read back by Vietnamese rules (profile-checks.ts), so the survey stays Vietnamese for now.
+    // A translation call names its own target language, so it is not wrapped either.
+    const lang = purpose === 'profile_extract' || purpose === 'translate' ? 'vi' : await this.data.userLang(userId);
     let res: Response;
     try {
       res = await fetch(`${this.pyUrl}/llm/json`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task: 'qa', system, user, max_tokens: maxTokens }),
+        body: JSON.stringify({ task: 'qa', system, user, max_tokens: maxTokens, lang }),
         signal: AbortSignal.timeout(90000),
       });
     } catch (e) {

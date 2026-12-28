@@ -697,3 +697,20 @@ CREATE TABLE IF NOT EXISTS revoked_session (
 
 -- Display language of the account: 'vi' (subject terms in English) or 'en' (all English).
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'vi' CHECK (lang IN ('vi', 'en'));
+
+-- Language of a question written by the AI or approved (VI | EN switch): a session only takes questions of the reader's language;
+-- questions the student uploaded are always used, in whatever language they are.
+ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'vi' CHECK (lang IN ('vi', 'en'));
+
+-- Display-time translations (VI | EN switch). Stored data is never changed; a row is what one user was shown, kept so it
+-- is translated once and can be turned back into the original when the screen sends it back.
+CREATE TABLE IF NOT EXISTS translation (
+  user_id    TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  lang       TEXT NOT NULL CHECK (lang IN ('vi', 'en')),   -- language of `text`
+  source_md5 TEXT NOT NULL,
+  source     TEXT NOT NULL,                                -- numbers and names replaced by placeholders
+  text       TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, lang, source_md5)
+);
+CREATE INDEX IF NOT EXISTS translation_reverse ON translation (user_id, lang, md5(text));

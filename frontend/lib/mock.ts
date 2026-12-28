@@ -398,6 +398,7 @@ export const privacySent: Pair[] = [
   ["Kế hoạch tuần: các khung giờ bạn không học được, chỉ gồm ngày và giờ, không kèm lý do bận.", "Weekly plan: the times you cannot study, as day and time only, without the reason."],
   ["Báo cáo tuần: tên nhiệm vụ, số phút học và kết quả làm bài.", "Weekly report: task names, minutes studied and quiz results."],
   ["Tạo câu hỏi luyện tập: các đoạn chữ trong tài liệu bạn chọn; câu hỏi bạn tải lên khi tìm dẫn chứng; ảnh hoặc trang quét khi bạn dùng tính năng đọc ảnh.", "Practice questions: text passages of the documents you choose; your uploaded questions when looking for evidence; images or scanned pages when you use image reading."],
+  ["Chuyển ngôn ngữ VI | EN: chữ trên màn hình và trong email đang viết bằng ngôn ngữ kia (mục tiêu, lộ trình, kế hoạch, báo cáo, câu hỏi, thông báo, lời nhắc của mentor) được gửi để dịch; tên của bạn và của mentor được thay bằng ký hiệu.", "VI | EN switch: text on screen and in emails written in the other language (goals, roadmaps, plans, reports, questions, notifications, mentor nudges) is sent to be translated; your name and your mentor's are replaced by placeholders."],
 ];
 
 export const privacyNotSent: Pair[] = [

@@ -17,7 +17,8 @@ import { StudyCorner, TaskStudyCorner } from "./StudyCorner";
 import { LogStep, TaskHeader, TodayCourses, useToday, WeekPanel } from "./TaskCard";
 
 import type { Tr } from "@/lib/i18n";
-import { useLang } from "@/lib/i18n";
+import { useLang, dayText } from "@/lib/i18n";
+import { serverText } from "@/lib/serverText";
 
 type StepState = "todo" | "done";
 type Saved = { state?: Partial<Record<SessionStepKey, StepState>>; current?: SessionStepKey; retestResults?: QuizResult[] | null; quizResults?: QuizResult[] | null };
@@ -34,13 +35,13 @@ function readSaved(key: string | null): Saved | null {
 
 // The week label arrives in Vietnamese ("Tuần 1 · 0/5 nhiệm vụ xong"); only its wording is translated for display.
 function weekText(label: string, tr: Tr) {
-  return tr(label, label.replace("Tuần", "Week").replace("nhiệm vụ xong", "tasks done"));
+  return tr(label, serverText(label, "en").replace("Tuần", "Week").replace("nhiệm vụ xong", "tasks done"));
 }
 
 // One session = one task: redo → Study Corner → practice → log → quiz (SES-01, UC-08/09).
 // Q&A lives only in the Study Assistant (floating chat), not placed in a step.
 export function TodayView() {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const toast = useToast();
   const { firstWeek: newAccount, user } = useDemo();
   const today = useToday();
@@ -218,14 +219,14 @@ export function TodayView() {
   // Answers given today are kept per task, so switching steps or reloading does not lose them.
   const quizKey = (kind: string) => (storeKey ? `${storeKey}.${kind}.${today.dateLabel}` : undefined);
 
-  const courseName = (real ? today.courseName : null) ?? course.name;
+  const courseName = serverText((real ? today.courseName : null) ?? course.name, lang);
   // "Tuần 1 · 1/4 nhiệm vụ xong" from the server; absent when there is no plan.
   const week = /(\d+)\/(\d+) nhiệm vụ/.exec(weekLabel);
   const greeting = (
     <header>
       <h1 className="page-title">{user.name ? tr(`Chào ${user.name} 👋`, `Hi ${user.name} 👋`) : tr("Hôm nay", "Today")}</h1>
       <p className="mt-0.5 text-sm text-ink-500">
-        {(real ? today.dateLabel : null) ?? todayLabel} · {week ? tr(`Tuần này ${week[1]}/${week[2]} nhiệm vụ`, `${week[1]}/${week[2]} tasks this week`) : weekText(weekLabel.split(" · ")[0], tr)}
+        {dayText((real ? today.dateLabel : null) ?? todayLabel, lang)} · {week ? tr(`Tuần này ${week[1]}/${week[2]} nhiệm vụ`, `${week[1]}/${week[2]} tasks this week`) : weekText(weekLabel.split(" · ")[0], tr)}
       </p>
     </header>
   );

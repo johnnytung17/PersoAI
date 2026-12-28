@@ -5,7 +5,7 @@
 // Progress of the 4 "Get started" steps is still stored in localStorage, separately per user id.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, authApi, UNAUTHORIZED_EVENT, type AuthUser, type Role } from "./api";
-import { currentLang, translate, useLang, type Lang, type Pair } from "./i18n";
+import { currentLang, translate, useLang, type Lang, type Pair, personName } from "./i18n";
 
 export type AccountId = "tung" | "lan";
 export type SetupStep = "survey" | "course" | "roadmap" | "plan";
@@ -83,8 +83,9 @@ function writeSetup(id: string, s: Setup) {
   }
 }
 
-function toProfile(u: AuthUser): Profile {
-  return { name: u.displayName, className: u.className ?? "", initials: (u.displayName.trim()[0] ?? "?").toUpperCase(), email: u.email, avatar: u.avatar ?? null };
+function toProfile(u: AuthUser, lang: Lang): Profile {
+  const name = personName(u.displayName, lang);
+  return { name, className: u.className ?? "", initials: (name.trim()[0] ?? "?").toUpperCase(), email: u.email, avatar: u.avatar ?? null };
 }
 
 export function DemoProvider({ children }: { children: React.ReactNode }) {
@@ -94,7 +95,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   // Screens wait for the server's answer so a step never flashes as done/undone from stale browser data.
   const [setupLoaded, setSetupLoaded] = useState(false);
   const [setupFailed, setSetupFailed] = useState(false);
-  const { setLang } = useLang();
+  const { lang, setLang } = useLang();
   // A language picked on the login/register page wins over the one stored on the account.
   const pickedWhileOut = useRef(false);
   const signedInRef = useRef(false);
@@ -113,8 +114,8 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     setSetupLoaded(false);
     setSession("in");
     signedInRef.current = true;
-    if (pickedWhileOut.current) void authApi.setLang(currentLang());
-    else if (u.lang) setLang(u.lang);
+    if (pickedWhileOut.current && currentLang() !== u.lang) void authApi.setLang(currentLang()).then((r) => r.user && window.location.reload());
+    else if (!pickedWhileOut.current && u.lang) setLang(u.lang);
     pickedWhileOut.current = false;
     void reloadSetup();
     return { setup: s };
@@ -164,8 +165,10 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
 
   const changeLang = useCallback(
     (lang: Lang) => {
+      if (lang === currentLang()) return;
       setLang(lang);
-      if (signedInRef.current) void authApi.setLang(lang);
+      // The server translates what it sends into the account language, so the screens are loaded again once it is saved.
+      if (signedInRef.current) void authApi.setLang(lang).then((r) => r.user && window.location.reload());
       else pickedWhileOut.current = true;
     },
     [setLang],
@@ -196,7 +199,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       setupFailed,
       reloadSetup,
       checkSession,
-      user: authUser ? toProfile(authUser) : GUEST,
+      user: authUser ? toProfile(authUser, lang) : GUEST,
       setupDone: nextStep === null,
       firstWeek: account === "lan" && nextStep === null,
       nextStep,
@@ -206,7 +209,7 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
       changeLang,
       complete,
     };
-  }, [session, authUser, setup, setupLoaded, setupFailed, reloadSetup, checkSession, signedIn, logout, changeAvatar, changeLang, complete]);
+  }, [session, authUser, setup, setupLoaded, setupFailed, reloadSetup, checkSession, signedIn, logout, changeAvatar, changeLang, complete, lang]);
 
   return <DemoCtx.Provider value={value}>{children}</DemoCtx.Provider>;
 }

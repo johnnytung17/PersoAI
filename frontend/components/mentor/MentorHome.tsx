@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { api, apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
-import { useLang } from "@/lib/i18n";
+import { useLang, personName } from "@/lib/i18n";
 
 export type MentorStudentRow = {
   linkId: string;
@@ -29,7 +29,7 @@ const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /** Mentor home (advisor request #1): students who accepted, with this week's progress and who needs attention first. */
 export function MentorHome() {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const { ready, role } = useDemo();
   const toast = useToast();
   const [rows, setRows] = useState<MentorStudentRow[] | null>(null);
@@ -69,7 +69,7 @@ export function MentorHome() {
   async function cancel(r: MentorStudentRow) {
     const { error } = await apiOrError(`/mentor/links/${r.linkId}`, { method: "DELETE" });
     if (error) return toast.show(error);
-    toast.show(r.status === "pending" ? tr("Đã huỷ lời mời.", "Invitation cancelled.") : tr(`Đã ngừng theo dõi ${r.name}.`, `Stopped following ${r.name}.`));
+    toast.show(r.status === "pending" ? tr("Đã huỷ lời mời.", "Invitation cancelled.") : tr(`Đã ngừng theo dõi ${personName(r.name, lang)}.`, `Stopped following ${personName(r.name, lang)}.`));
     void load();
   }
 
@@ -118,7 +118,7 @@ export function MentorHome() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-ink-900">
-                        {r.name} {r.className && <span className="font-normal text-ink-500">· {r.className}</span>}
+                        {personName(r.name, lang)} {r.className && <span className="font-normal text-ink-500">· {r.className}</span>}
                       </p>
                       <p className="truncate text-xs text-ink-500">{r.email}</p>
                     </div>
@@ -136,7 +136,7 @@ export function MentorHome() {
                         {w?.done ?? 0}/{w?.total ?? 0} {tr("việc xong", "tasks done")}
                       </span>
                     </div>
-                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)} aria-label={tr(`Tiến độ tuần của ${r.name}`, `Week progress of ${r.name}`)}>
+                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(ratio * 100)} aria-label={tr(`Tiến độ tuần của ${personName(r.name, lang)}`, `Week progress of ${personName(r.name, lang)}`)}>
                       <div className="h-full rounded-full bg-indigo-600" style={{ width: `${ratio * 100}%` }} />
                     </div>
                   </div>
@@ -183,13 +183,13 @@ export function MentorHome() {
             {pending.map((r) => (
               <li key={r.linkId} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                 <span className="min-w-0">
-                  <span className="font-semibold text-ink-900">{r.name}</span> <span className="text-ink-500">· {r.email}</span>
+                  <span className="font-semibold text-ink-900">{personName(r.name, lang)}</span> <span className="text-ink-500">· {r.email}</span>
                   <span className="mt-0.5 flex items-center gap-1 text-xs text-ink-500">
                     <Clock3 className="h-3.5 w-3.5" aria-hidden />
                     {tr(r.statusLabel, "Pending")}
                   </span>
                 </span>
-                <button type="button" onClick={() => cancel(r)} className="btn-ghost shrink-0 text-xs" aria-label={tr(`Huỷ lời mời ${r.name}`, `Cancel invitation to ${r.name}`)}>
+                <button type="button" onClick={() => cancel(r)} className="btn-ghost shrink-0 text-xs" aria-label={tr(`Huỷ lời mời ${personName(r.name, lang)}`, `Cancel invitation to ${personName(r.name, lang)}`)}>
                   <X className="h-4 w-4" aria-hidden />
                   {tr("Huỷ", "Cancel")}
                 </button>

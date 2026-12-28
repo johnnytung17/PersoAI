@@ -1,3 +1,5 @@
+import { plainName } from '../i18n/text';
+import { TranslateService } from '../i18n/translate.service';
 import { DUE_EXERCISES } from '../quiz/review';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { addDays, appNow, ddmm, isoWeekday, today, WEEKDAY, weekStartOf } from '../common/dates';
@@ -5,7 +7,7 @@ import { DbService } from '../db/db.service';
 import { ScheduleService } from '../schedule/schedule.service';
 import { findStart, freeRanges, subtract, toMin, toTime } from '../schedule/slots';
 import { MailerService } from './mailer.service';
-import { dailyHtml, dailyText, quickLinks } from './mail-templates';
+import { dailyHtml, dailyText, quickLinks, MailLang, pick } from './mail-templates';
 import { QuickLinksService } from './quick-links.service';
 
 /**
@@ -41,6 +43,7 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
   private firstRun: NodeJS.Timeout | null = null;
 
   constructor(
+    private readonly translator: TranslateService,
     private readonly db: DbService,
     private readonly mailer: MailerService,
     private readonly schedule: ScheduleService,
@@ -146,9 +149,9 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** The address to email, or null when the student did not opt in or has not proved the address is theirs. */
-  private async mailTarget(userId: string): Promise<{ email: string; display_name: string } | null> {
-    const [u] = await this.db.query<{ email: string; display_name: string }>(
-      `SELECT email, display_name FROM app_user WHERE id = $1 AND email_reminders AND email_verified_at IS NOT NULL`,
+  private async mailTarget(userId: string): Promise<{ email: string; display_name: string; lang: MailLang } | null> {
+    const [u] = await this.db.query<{ email: string; display_name: string; lang: MailLang }>(
+      `SELECT email, display_name, lang FROM app_user WHERE id = $1 AND email_reminders AND email_verified_at IS NOT NULL`,
       [userId],
     );
     return u ?? null;
@@ -159,40 +162,50 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
     if (!this.mailer.inHours) return;
     const u = await this.mailTarget(userId);
     if (!u) return;
-    const sections = items.map((n) => ({ title: n.title, lines: (n.mail ?? n.body).split('\n'), today: n.kind === 'today' }));
-    const footer = this.mailFooter();
+    const lines = items.map((n) => (n.mail ?? n.body).split('\n'));
+    const shown = await this.show(userId, u.lang, [...items.map((n) => n.title), ...lines.flat()]);
+    let at = items.length;
+    const sections = items.map((n, i) => ({ title: shown[i], lines: shown.slice(at, (at += lines[i].length)), today: n.kind === 'today' }));
+    const footer = this.mailFooter(u.lang);
+    const name = u.lang === 'en' ? plainName(u.display_name) : u.display_name;
     const base = this.mailer.actionUrl;
     // The buttons' link is made only after this email has won the day's slot in email_outbox, so two parallel runs cannot leave a dead link.
     const buttons = !!base && sections.some((x) => x.today);
     this.mailer.sendLater({
       userId,
       to: u.email,
-      subject: `[PersoAI] ${items[0].title}`,
-      body: dailyText(u.display_name, sections, footer),
+      subject: `[PersoAI] ${shown[0]}`,
+      body: dailyText(name, sections, footer, undefined, u.lang),
       dedupeKey: `daily:${d}`,
       build: buttons
         ? async () => {
             const links = quickLinks(base, await this.quick.issue(userId, d));
-            return { text: dailyText(u.display_name, sections, footer, links), html: dailyHtml(u.display_name, sections, footer, links) };
+            return { text: dailyText(name, sections, footer, links, u.lang), html: dailyHtml(name, sections, footer, links, u.lang) };
           }
         : undefined,
     });
   }
 
-  private mailFooter(): string {
+  private mailFooter(lang: MailLang): string {
     const url = this.mailer.config.appUrl;
-    return `${url ? `Mở PersoAI: ${url}\n` : ''}Bạn có thể tắt email nhắc nhở ở trang Hồ sơ.`;
+    return `${url ? `${pick(lang, 'Mở', 'Open')} PersoAI: ${url}\n` : ''}${pick(lang, 'Bạn có thể tắt email nhắc nhở ở trang Hồ sơ.', 'You can turn reminder emails off on the Profile page.')}`;
+  }
+
+  /** Reminder texts are written in Vietnamese; an English account gets them translated. */
+  private show(userId: string, lang: MailLang, texts: string[]): Promise<string[]> {
+    return this.translator.translate(userId, lang, texts).catch(() => texts);
   }
 
   /** One email for one event (mentor, chat, make-up), when the student opted in. Does not wait for SMTP. */
   async emailEvent(userId: string, title: string, body: string, notificationId: number): Promise<void> {
     const u = await this.mailTarget(userId);
     if (!u) return;
+    const [subject, text] = await this.show(userId, u.lang, [title, body]);
     this.mailer.sendLater({
       userId,
       to: u.email,
-      subject: `[PersoAI] ${title}`,
-      body: `Chào ${u.display_name},\n\n${body}\n\n${this.mailFooter()}`,
+      subject: `[PersoAI] ${subject}`,
+      body: `${pick(u.lang, 'Chào', 'Hi')} ${u.lang === 'en' ? plainName(u.display_name) : u.display_name},\n\n${text}\n\n${this.mailFooter(u.lang)}`,
       notificationId,
     });
   }

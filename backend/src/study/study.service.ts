@@ -622,7 +622,9 @@ export class StudyService {
       [uid, course, ordered.map(([id]) => id)],
     );
 
+    const lang = await this.data.userLang(uid);
     const out = await this.ai<{ items: Generated[]; dropped: unknown }>(uid, 'quiz_generate', '/study/quiz', {
+      lang,
       owner: uid,
       course,
       course_name: courseName,
@@ -640,9 +642,9 @@ export class StudyService {
       for (const it of out.items) {
         const source = { documentId: docIdOf.get(it.source.doc) ?? null, doc: it.source.doc, pages: it.source.pages, page: it.source.page, quote: it.source.quote };
         const [r] = await q<{ id: number }>(
-          `INSERT INTO quiz_item (user_id, course_id, topic_id, origin, stem, options, key, hint, why_correct, why_wrong, source, skill)
-           VALUES ($1, $2, $3, 'generated', $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
-          [uid, course, topicIdOf.get(it.topic) ?? null, it.stem, JSON.stringify(it.options), it.key, it.hint, it.whyCorrect, JSON.stringify(it.whyWrong), JSON.stringify(source), Object.keys(SKILLS).includes(it.skill) ? it.skill : null],
+          `INSERT INTO quiz_item (user_id, course_id, topic_id, origin, stem, options, key, hint, why_correct, why_wrong, source, skill, lang)
+           VALUES ($1, $2, $3, 'generated', $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+          [uid, course, topicIdOf.get(it.topic) ?? null, it.stem, JSON.stringify(it.options), it.key, it.hint, it.whyCorrect, JSON.stringify(it.whyWrong), JSON.stringify(source), Object.keys(SKILLS).includes(it.skill) ? it.skill : null, lang],
         );
         got.push(r.id);
       }
@@ -699,7 +701,7 @@ export class StudyService {
       res = await fetch(`${this.pyUrl}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ lang: await this.data.userLang(uid), ...(body as object) }),
         signal: AbortSignal.timeout(300_000),
       });
     } catch (e) {

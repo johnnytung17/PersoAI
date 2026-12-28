@@ -6,7 +6,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { api, apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
-import { useLang } from "@/lib/i18n";
+import { useLang, personName } from "@/lib/i18n";
 
 type Link = { id: string; status: "pending" | "accepted"; statusLabel: string; name: string; email: string; createdAt: string };
 type MailState = { emailReminders: boolean; email: string | null; emailVerified: boolean; mailReal: boolean };
@@ -17,7 +17,7 @@ type Thread = { linkId: string; status: string; canSend: boolean; other: { name:
  * A mentor sees nothing until the student accepts here; the student can stop sharing at any time.
  */
 export function MentorAccess() {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const { ready, role } = useDemo();
   const toast = useToast();
   const [links, setLinks] = useState<Link[] | null>(null);
@@ -51,7 +51,7 @@ export function MentorAccess() {
   async function decide(l: Link, decision: "accepted" | "declined" | "revoked") {
     const { error } = await apiOrError(`/mentor-links/${l.id}/decision`, { method: "POST", body: { decision } });
     if (error) return toast.show(error);
-    toast.show(decision === "accepted" ? tr(`${l.name} đã có thể xem tiến độ của bạn.`, `${l.name} can now see your progress.`) : decision === "declined" ? tr("Đã từ chối lời mời.", "Invitation declined.") : tr(`Đã ngừng chia sẻ với ${l.name}.`, `Stopped sharing with ${l.name}.`));
+    toast.show(decision === "accepted" ? tr(`${personName(l.name, lang)} đã có thể xem tiến độ của bạn.`, `${personName(l.name, lang)} can now see your progress.`) : decision === "declined" ? tr("Đã từ chối lời mời.", "Invitation declined.") : tr(`Đã ngừng chia sẻ với ${personName(l.name, lang)}.`, `Stopped sharing with ${personName(l.name, lang)}.`));
     if (decision === "revoked") setChatOpen(null);
     void load();
   }
@@ -113,7 +113,7 @@ export function MentorAccess() {
         {pending.map((l) => (
           <div key={l.id} className="mt-2 rounded-lg bg-indigo-50 p-4 text-sm">
             <p className="text-ink-900 [overflow-wrap:anywhere]">
-              <span className="font-semibold">{l.name}</span> ({l.email}) {tr("muốn theo dõi tiến độ của bạn.", "wants to follow your progress.")}
+              <span className="font-semibold">{personName(l.name, lang)}</span> ({l.email}) {tr("muốn theo dõi tiến độ của bạn.", "wants to follow your progress.")}
             </p>
             <p className="mt-1 text-ink-700">
               {tr("Nếu đồng ý, mentor xem được kế hoạch, nhật ký, kết quả luyện tập và điểm mạnh/yếu của bạn; không sửa được gì, không xem câu hỏi bạn hỏi Trợ lý.", "If you accept, they can see your plan, logs, practice results and strengths/weaknesses; they cannot edit anything or see your questions to the Assistant.")}
@@ -131,7 +131,7 @@ export function MentorAccess() {
         {accepted.map((l) => (
           <div key={l.id} className="mt-1 text-sm">
             <p className="text-ink-500 [overflow-wrap:anywhere]" title={l.email}>
-              {tr(`${l.name} đang theo dõi tiến độ của bạn.`, `${l.name} is following your progress.`)}
+              {tr(`${personName(l.name, lang)} đang theo dõi tiến độ của bạn.`, `${personName(l.name, lang)} is following your progress.`)}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">
               <button type="button" className={link} onClick={() => toggleChat(l.id)}>

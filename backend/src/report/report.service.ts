@@ -259,7 +259,7 @@ export class ReportService {
       };
       const res = await this.llm.json(userId, 'weekly_report', SYSTEM, `<data>\n${JSON.stringify(payload)}\n</data>`, 1800);
       const d = res.data as { narrative?: unknown; suggestions?: unknown };
-      narrative = str(d?.narrative, 800).replace(NO_MASTERY, 'làm đúng') || 'AI chưa viết được nhận xét; xem số liệu bên dưới.';
+      narrative = str(d?.narrative, 800).replace(NO_MASTERY, 'làm đúng').replace(/\bmastered\b/gi, 'answered correctly') || 'AI chưa viết được nhận xét; xem số liệu bên dưới.';
       suggestions = plan ? this.cleanSuggestions(d?.suggestions, new Set(allowed), plan) : [];
       model = res.model;
     }
