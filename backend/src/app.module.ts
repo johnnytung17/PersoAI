@@ -46,6 +46,8 @@ import { ScheduleController } from './schedule/schedule.controller';
 import { ScheduleService } from './schedule/schedule.service';
 import { StudyController } from './study/study.controller';
 import { StudyService } from './study/study.service';
+import { StreakController } from './streak/streak.controller';
+import { StreakService } from './streak/streak.service';
 
 @Module({
   controllers: [
@@ -65,6 +67,7 @@ import { StudyService } from './study/study.service';
     QuickActionsController,
     StudyController,
     ScheduleController,
+    StreakController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AccessGuard },
@@ -97,6 +100,7 @@ import { StudyService } from './study/study.service';
     StudyService,
     ScheduleService,
     CoachService,
+    StreakService,
   ],
 })
 export class AppModule {}
