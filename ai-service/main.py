@@ -31,7 +31,7 @@ from rag.text import content_tokens
 from base_corpus import base_documents
 from rag.pages import PageStore
 from study import quiz as quiz_gen
-from study import docscan, doctext, evidence, ocr, smalltalk
+from study import docscan, doctext, evidence, ocr, smalltalk, teach
 from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
@@ -611,6 +611,36 @@ async def study_evidence(req: EvidenceRequest) -> Dict:
     out, usage = await _study_call(evidence.find, provider, req.course_name, req.stem, req.options, req.key, chunks)
     src = out.get("source")
     if src:  # PyMuPDF: main thread
+        src["page"] = find_page(src["quote"], src["pages"], _page_texts(req.owner, req.course, src["doc"]))
+    return {**out, "llm": usage.public()}
+
+
+class TeachRequest(BaseModel):
+    lang: Literal["vi", "en"] = "vi"
+    owner: str = Field(..., min_length=1, max_length=64)
+    course: str = Field(..., min_length=1, max_length=32)
+    course_name: str = Field("", max_length=120)
+    topic: str = Field(..., min_length=1, max_length=120)
+    chunks: List[str] = Field(..., min_length=1, max_length=2000)  # the passages of that topic
+    essay: str = Field(..., min_length=teach.MIN_CHARS, max_length=teach.MAX_CHARS)
+
+
+@app.post("/study/teach")
+async def study_teach(req: TeachRequest) -> Dict:
+    """Checks a student's own explanation of a topic against the passages of that topic. Only NestJS calls it."""
+    llm = state.get("llm")
+    if not llm:
+        raise HTTPException(503, {"code": "llm_disabled", "message": "Chưa cấu hình ANTHROPIC_API_KEY."})
+    wanted = set(req.chunks)
+    chunks = [c for c in _readable_chunks(req.owner, req.course) if c.id in wanted and c.kind != "own_work"]
+    if not chunks:
+        raise HTTPException(404, {"code": "no_chunks", "message": "Không tìm thấy nội dung tài liệu cho chủ đề đã chọn."})
+    rag = state["rag"]
+    ranked = rag.retrieve(req.essay, req.owner, req.course).ranked  # torch: main thread (see /qa)
+    provider = in_language(llm["feedback"], req.lang)
+    out, usage = await _study_call(teach.check, provider, req.course_name, req.topic, req.essay, teach.pick([rag.chunks[i].id for i, _ in ranked], chunks))
+    for item in (*out["correct"], *out["wrong"], *out["missing"]):  # PyMuPDF: main thread
+        src = item["source"]
         src["page"] = find_page(src["quote"], src["pages"], _page_texts(req.owner, req.course, src["doc"]))
     return {**out, "llm": usage.public()}
 
