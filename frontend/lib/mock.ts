@@ -42,6 +42,7 @@ export const navItems: NavItem[] = [
 // Avatar menu: profile, redo survey, privacy.
 export const accountItems: NavItem[] = [
   { href: "/ho-so", label: ["Hồ sơ học tập", "Study profile"], short: ["Hồ sơ", "Profile"] },
+  { href: "/thanh-tich", label: ["Thành tích của tôi", "My achievements"], short: ["Thành tích", "Achievements"] },
   { href: "/gio-ranh", label: ["Giờ rảnh", "Free hours"], short: ["Giờ rảnh", "Free hours"] },
   { href: "/khao-sat", label: ["Khảo sát lại", "Redo survey"], short: ["Khảo sát", "Survey"] },
   { href: "/quyen-rieng-tu", label: ["Quyền riêng tư", "Privacy"], short: ["Riêng tư", "Privacy"] },
@@ -56,6 +57,7 @@ export const pageTitles: Record<string, Pair> = {
   "/gio-ranh": ["Giờ rảnh", "Free hours"],
   "/bao-cao": ["Báo cáo tuần", "Weekly report"],
   "/ho-so": ["Hồ sơ học tập", "Study profile"],
+  "/thanh-tich": ["Thành tích của tôi", "My achievements"],
   "/khao-sat": ["Khảo sát", "Survey"],
   "/quyen-rieng-tu": ["Quyền riêng tư", "Privacy"],
 };
