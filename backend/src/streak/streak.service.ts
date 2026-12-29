@@ -8,13 +8,15 @@ const VN_DAY = (col: string) => `(${col} AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`
 /**
  * Days with study work already stored: a study log, an answered quiz question, or a run/submitted SQL exercise.
  * Not counted: a log marked skipped or with no time on it, and only opening a reference solution.
+ * A teach-back explanation is not stored; the model call that gave its feedback is what counts.
  * Review rounds are quiz answers or SQL submissions, so they are covered by those.
  */
 const STUDIED = `
   SELECT date AS day FROM study_log WHERE user_id = $1 AND status <> 'skipped' AND (minutes > 0 OR status = 'done')
   UNION SELECT day FROM quiz_check WHERE user_id = $1
   UNION SELECT ${VN_DAY('a.created_at')} FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id WHERE s.user_id = $1
-  UNION SELECT ${VN_DAY('created_at')} FROM exercise_attempt WHERE user_id = $1 AND content <> '-- đã xem lời giải'`;
+  UNION SELECT ${VN_DAY('created_at')} FROM exercise_attempt WHERE user_id = $1 AND content <> '-- đã xem lời giải'
+  UNION SELECT COALESCE(app_day, ${VN_DAY('created_at')}) FROM llm_call_log WHERE user_id = $1 AND purpose = 'teach_back'`;
 
 /** Days of tasks the student marked as missed because they were busy or sick (app or email button). */
 const REST = `

@@ -131,6 +131,13 @@ try {
 
   psql(`INSERT INTO exercise_attempt (user_id, task_id, exercise_id, action, content, created_at) VALUES ('${a.id}', ${todayTask}, ${exercise}, 'run', 'SELECT 1', '${appNow()}')`);
   check('two activities on one day count once', await streak(a), s(6, true));
+
+  const call = (purpose, day) => psql(`INSERT INTO llm_call_log (user_id, purpose, app_day) VALUES ('${b.id}', '${purpose}', '${day}')`);
+  call('quiz_generate', T0);
+  check('asking the AI for questions is not study yet', await streak(b), s(0));
+  call('teach_back', T0);
+  check('a teach-back counts, on the app day', await streak(b), s(1, true));
+  psql(`DELETE FROM llm_call_log WHERE user_id = '${b.id}'`);
   const mine = await full(a);
   check('API returns the longest streak and earned badges', [mine.best, mine.badges.filter((x) => x.earnedOn).map((x) => x.days)], [6, [1, 3]]);
   check("another account sees none of it", await streak(b), s(0));

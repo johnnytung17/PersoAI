@@ -729,3 +729,6 @@ CREATE TABLE IF NOT EXISTS week_budget (
 
 -- Pages of an uploaded scanned PDF whose text was copied by the model (shown to the student so they can check it).
 ALTER TABLE document ADD COLUMN IF NOT EXISTS ocr_pages INT;
+
+-- The app's day of the call (DEMO_TODAY aware); created_at stays real time for the 24-hour quotas. NULL = written before 30/12.
+ALTER TABLE llm_call_log ADD COLUMN IF NOT EXISTS app_day DATE;

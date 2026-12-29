@@ -166,6 +166,7 @@ async function body(a, b, anon, uidA, uidB) {
   check('AI nhận đúng người, chủ đề, đoạn của chủ đề (bỏ qua trường gửi thêm)', sent.owner === uidA && sent.topic === 'Khoá chính thử' && JSON.stringify(sent.chunks) === '["x.1.1"]' && sent.essay === essay().trim());
   check('Nguồn có documentId của tài liệu', r.json.correct[0].source.documentId === docA && r.json.missing[0].source.documentId === docA);
   check('Lời của sinh viên trả lại nguyên văn', r.json.correct[0].said === 'the student wrote this and it is correct');
+  check('Chuỗi ngày học tính bài giảng là đã học hôm nay', (await a.call('GET', '/streak')).json.studiedToday === true);
   check('Quota tăng 1, ghi llm_call_log', r.json.quota.used === 1 && psql(`SELECT COUNT(*) FROM llm_call_log WHERE user_id = '${uidA}' AND purpose = 'teach_back'`) === '1');
 
   // Outside the material
