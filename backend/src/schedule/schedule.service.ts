@@ -91,9 +91,35 @@ export class ScheduleService {
     return this.availability(userId);
   }
 
-  /** Weekly study budget of the profile in minutes (180 when the student gave none). */
-  async budget(userId: string): Promise<number> {
-    return Math.min(2400, Math.max(30, (await this.statedBudget(userId)) ?? 180));
+  /** Weekly study budget in minutes: the one set for that week, else the profile's (180 when the student gave none). */
+  async budget(userId: string, weekStart?: string): Promise<number> {
+    const own = weekStart ? await this.weekBudget(userId, weekStart) : null;
+    return own ?? Math.min(2400, Math.max(30, (await this.statedBudget(userId)) ?? 180));
+  }
+
+  /** The minutes set for this one week, or null when the week follows the profile. */
+  async weekBudget(userId: string, weekStart: string): Promise<number | null> {
+    const [row] = await this.db.query<{ minutes: number }>('SELECT minutes FROM week_budget WHERE user_id = $1 AND week_start = $2', [userId, weekStart]);
+    return row?.minutes ?? null;
+  }
+
+  /** Adds minutes to one week only. Open plans of that week take the new budget, so every course is checked against it. */
+  async addBudget(userId: string, weekStart: string, extra: number): Promise<number> {
+    const total = (await this.budget(userId, weekStart)) + extra;
+    if (total > 2400) throw new BadRequestException('Quỹ giờ một tuần tối đa 2400 phút.');
+    await this.db.tx(async (q) => {
+      await q(
+        `INSERT INTO week_budget (user_id, week_start, minutes) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, week_start) DO UPDATE SET minutes = EXCLUDED.minutes`,
+        [userId, weekStart, total],
+      );
+      await q(
+        `UPDATE plan p SET budget_minutes = $3 FROM goal g
+          WHERE g.id = p.goal_id AND g.user_id = $1 AND p.week_start = $2 AND p.status IN ('draft', 'active')`,
+        [userId, weekStart, total],
+      );
+    });
+    return total;
   }
 
   /** The minutes written in the latest profile, or null when there is no profile or no budget in it. */

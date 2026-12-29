@@ -590,6 +590,82 @@ export function PlanView() {
   return <PlanBody key={`${account}-${courseId}`} courseId={courseId} onConfirmed={() => complete("plan")} showNext={!setup.plan} />;
 }
 
+type BudgetInfo = { weekStart: string; budget: number; used: number; left: number; needed: number };
+
+/** Shown before drafting when the week has less left than the milestone asks: keep the budget, or add minutes to this week. */
+function BudgetDialog({ ask, query, onDone }: { ask: BudgetInfo | null; query: string; onDone: (go: boolean) => void }) {
+  const { tr } = useLang();
+  const [extra, setExtra] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!ask) return;
+    setExtra(String(Math.max(15, ask.needed - ask.left)));
+    setError(null);
+  }, [ask]);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const { data, error: failed } = await apiOrError<BudgetInfo>(`/plan/budget?${query}`, { method: "POST", body: { extra: Number(extra) } });
+    setBusy(false);
+    if (!data) return setError(failed);
+    onDone(true);
+  }
+
+  return (
+    <Modal
+      open={ask !== null}
+      onClose={() => !busy && onDone(false)}
+      title={tr("Quỹ giờ tuần này còn ít", "Not much time left this week")}
+      icon={<Clock className="h-5 w-5" />}
+      footer={
+        <>
+          {ask && ask.left >= 15 && (
+            <button type="button" className="btn-secondary" onClick={() => onDone(true)} disabled={busy}>
+              {tr(`Giữ quỹ hiện tại (${ask.left} phút)`, `Keep the budget (${ask.left} min)`)}
+            </button>
+          )}
+          <button type="submit" form="budget-form" className="btn-primary" disabled={busy}>
+            {tr("Thêm quỹ và soạn", "Add time and draft")}
+          </button>
+        </>
+      }
+    >
+      {ask && (
+        <form id="budget-form" onSubmit={add} className="space-y-3 text-sm text-ink-700">
+          <p>
+            {tr(`Quỹ ${ask.budget} phút, môn khác đã dùng ${ask.used} phút, còn `, `Budget ${ask.budget} min, other courses use ${ask.used} min, left: `)}
+            <b>{ask.left} {tr("phút", "min")}</b>
+            {tr(`. Cột mốc tuần này cần khoảng ${ask.needed} phút.`, `. This week's milestone needs about ${ask.needed} min.`)}
+          </p>
+          <div>
+            <label htmlFor="budget-extra" className="font-semibold">
+              {tr("Số phút thêm (chỉ cho tuần này)", "Minutes to add (this week only)")}
+            </label>
+            <input
+              id="budget-extra"
+              type="number"
+              required
+              min={15}
+              max={Math.max(15, 2400 - ask.budget)}
+              step={1}
+              value={extra}
+              onChange={(e) => setExtra(e.target.value)}
+              className="focus-ring mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"
+            />
+          </div>
+          {error && (
+            <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 font-medium text-rose-700 ring-1 ring-rose-200">
+              {error}
+            </p>
+          )}
+        </form>
+      )}
+    </Modal>
+  );
+}
+
 function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onConfirmed: () => void; showNext: boolean }) {
   const { tr, lang } = useLang();
   const toast = useToast();
@@ -652,10 +728,26 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
   if (monday && !calWeeks.some((w) => w.current)) calWeeks.unshift({ start: monday, ms: null, current: true, plan: null });
   const missingWeeks = calWeeks.filter((w) => !w.current && w.ms?.state === "next" && !w.plan);
 
+  const [budgetAsk, setBudgetAsk] = useState<{ info: BudgetInfo; query: string; done: (go: boolean) => void } | null>(null);
+  // Drafts a plan; when the week is short of time the student chooses first. null = they closed the question.
+  async function draftPlan<T>(week?: string) {
+    const query = `course=${course}${week ? `&week=${week}` : ""}`;
+    const info = await api<BudgetInfo>(`/plan/budget?${query}`);
+    if (info && info.left < info.needed) {
+      const go = await new Promise<boolean>((done) => setBudgetAsk({ info, query, done }));
+      setBudgetAsk(null);
+      if (!go) return null;
+    }
+    return apiOrError<T>(`/plan/generate?${query}`, { method: "POST" });
+  }
+  const budgetDialog = <BudgetDialog ask={budgetAsk?.info ?? null} query={budgetAsk?.query ?? ""} onDone={(go) => budgetAsk?.done(go)} />;
+
   async function generateWeek(start: string): Promise<boolean> {
     setBusyWeek(start);
-    const { data: d, error } = await apiOrError<{ weeks: FuturePlan[] }>(`/plan/generate?course=${course}&week=${start}`, { method: "POST" });
+    const result = await draftPlan<{ weeks: FuturePlan[] }>(start);
     setBusyWeek(null);
+    if (!result) return false;
+    const { data: d, error } = result;
     if (!d) {
       toast.show(error ?? tr("Chưa soạn được kế hoạch cho tuần này.", "Could not draft a plan for this week."));
       return false;
@@ -703,8 +795,10 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
   async function generate() {
     setGenerating(true);
     setGenError(null);
-    const { data: d, error } = await apiOrError<PlanResponse>(`/plan/generate?course=${course}`, { method: "POST" });
+    const result = await draftPlan<PlanResponse>();
     setGenerating(false);
+    if (!result) return;
+    const { data: d, error } = result;
     if (!d) {
       const msg = error ?? tr("Chưa soạn được kế hoạch tuần.", "Could not draft the weekly plan.");
       setGenError(msg); // stays on the page (a toast alone disappears before the student can read it)
@@ -808,8 +902,10 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
   async function regenerate() {
     setRegenBusy(true);
     setRegenError(null);
-    const { data: d, error } = await apiOrError<PlanResponse>(`/plan/generate?course=${course}`, { method: "POST" });
+    const result = await draftPlan<PlanResponse>();
     setRegenBusy(false);
+    if (!result) return;
+    const { data: d, error } = result;
     if (!d) return setRegenError(error ?? tr("Chưa soạn được bản nháp mới. Bạn thử lại nhé.", "Could not draft a new version. Please try again."));
     setSelectedId(null);
     apply(d);
@@ -871,6 +967,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
           </p>
         )}
       </div>
+      {budgetDialog}
       </>
     );
 
@@ -1179,6 +1276,8 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
           )}
         </div>
       </Modal>
+
+      {budgetDialog}
     </div>
   );
 }
