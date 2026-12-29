@@ -1,8 +1,9 @@
 """Scanned pages of an uploaded PDF: the model copies the text, which is put back into the PDF as an invisible layer.
 
 The PDF with the layer then goes through the normal ingest (rag/, locked for the experiments, is not touched): page
-numbers, page images and source highlighting keep working. Only pages that have an image and almost no text reach the
-model. Scanned pages are capped per file and per student per day, because the LLM cost cap is shared by every feature.
+numbers, page images and source highlighting keep working. Only pages that have an image and no typed text (page numbers
+and lines repeated across the file do not count) reach the model.
+Scanned pages are capped per file and per student per day, because the LLM cost cap is shared by every feature.
 """
 from __future__ import annotations
 
@@ -12,8 +13,9 @@ import json
 import os
 import re
 import threading
+from collections import Counter
 from pathlib import Path
-from typing import Any, List, Tuple
+from typing import Any, List, Set, Tuple
 
 from rag.config import ROOT
 from rag.ingest import MAX_FILE_BYTES, IngestError
@@ -21,7 +23,6 @@ from rag.ingest import MAX_FILE_BYTES, IngestError
 from .ocr import image_of
 from .quiz import Usage
 
-MIN_PAGE_WORDS = 10  # fewer words than this on a page with an image: the page is a picture of text
 PDF_DPI = 110  # enough to read slides and book pages; a higher value only costs more
 WORKERS = 6
 NOTHING = "KHONG_CO_CHU"
@@ -75,13 +76,30 @@ def _open(data: bytes):
     return None if doc.needs_pass else doc
 
 
+def _norm(line: str) -> str:
+    return " ".join(re.sub(r"\d+", "#", line).split()).casefold()
+
+
+def _furniture(doc: Any) -> Set[str]:
+    """Lines repeated on at least half of the pages (watermarks, footers, "Trang 3"): not the content of a page."""
+    count = Counter(line for p in doc for line in {_norm(x) for x in p.get_text().splitlines()} if line)
+    return {line for line, n in count.items() if n >= max(2, (doc.page_count + 1) // 2)}
+
+
+def _is_content(line: str, furniture: Set[str]) -> bool:
+    """False for blank lines, bare numbers (page numbers) and repeated lines."""
+    return any(c.isalpha() for c in line) and _norm(line) not in furniture
+
+
 def scanned_pages(data: bytes) -> List[int]:
     """0-based numbers of the pages that are pictures of text."""
     doc = _open(data)
     if doc is None:
         return []
     with doc:
-        return [i for i, p in enumerate(doc) if len(p.get_text().split()) < MIN_PAGE_WORDS and p.get_images()]
+        furniture = _furniture(doc)
+        # A slide with a typed title is not a scan even when a picture covers it: copying it would repeat the title.
+        return [i for i, p in enumerate(doc) if p.get_images() and not any(_is_content(x, furniture) for x in p.get_text().splitlines())]
 
 
 def _copy(provider: Any, image: Tuple[str, str]) -> Tuple[str, Any]:
@@ -145,9 +163,11 @@ async def add_text_layer(provider: Any, data: bytes, pages: List[int], owner: st
 
 
 # ----------------------------------------------------------------- correcting the copied text
-def _is_copied(page: Any) -> bool:
-    """A picture page whose text, if any, is the invisible layer: only such text may be replaced."""
-    return bool(page.get_images()) and all(span["type"] == 3 for span in page.get_texttrace())
+def _is_copied(page: Any, furniture: Set[str]) -> bool:
+    """A picture page whose content text, if any, is the invisible layer: only such text may be replaced."""
+    return bool(page.get_images()) and not any(
+        span["type"] != 3 and _is_content("".join(chr(c[0]) for c in span["chars"]), furniture) for span in page.get_texttrace()
+    )
 
 
 def copied_pages(data: bytes) -> List[Tuple[int, str]]:
@@ -156,7 +176,8 @@ def copied_pages(data: bytes) -> List[Tuple[int, str]]:
     if doc is None:
         return []
     with doc:
-        return [(i + 1, p.get_text().strip()) for i, p in enumerate(doc) if _is_copied(p)]
+        furniture = _furniture(doc)
+        return [(i + 1, p.get_text().strip()) for i, p in enumerate(doc) if _is_copied(p, furniture)]
 
 
 def replace_page_text(data: bytes, page_no: int, text: str) -> bytes:
@@ -167,7 +188,7 @@ def replace_page_text(data: bytes, page_no: int, text: str) -> bytes:
     if doc is None:
         raise IngestError("không mở được file PDF")
     with doc:
-        if not 1 <= page_no <= doc.page_count or not _is_copied(doc[page_no - 1]):
+        if not 1 <= page_no <= doc.page_count or not _is_copied(doc[page_no - 1], _furniture(doc)):
             raise IngestError("chỉ sửa được chữ của trang quét")
         page = doc[page_no - 1]
         if page.get_text().strip():
