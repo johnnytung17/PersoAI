@@ -662,8 +662,8 @@ export class DataService {
   async documents(userId: string, courseId?: string) {
     const course = await this.resolveCourse(userId, courseId);
     // Built-in documents of the course (owner_id NULL, shared by every account) first, then the student's own uploads.
-    const rows = await this.db.query<{ id: number; name: string; kind: string; pages: number | null; status: string; error: string | null; shared: boolean }>(
-      `SELECT id, name, kind, pages, status, error, (owner_id IS NULL) AS shared FROM document
+    const rows = await this.db.query<{ id: number; name: string; kind: string; pages: number | null; status: string; error: string | null; ocrPages: number | null; shared: boolean }>(
+      `SELECT id, name, kind, pages, status, error, ocr_pages AS "ocrPages", (owner_id IS NULL) AS shared FROM document
         WHERE (owner_id = $1 OR owner_id IS NULL) AND course_id = $2 ORDER BY (owner_id IS NULL) DESC, id`,
       [userId, course],
     );
@@ -674,6 +674,7 @@ export class DataService {
       pages: d.pages ? `${d.pages} trang` : undefined,
       status: DOC_STATUS[d.status],
       error: d.error ?? undefined,
+      ocrPages: d.ocrPages ?? undefined,
       shared: d.shared || undefined,
     }));
   }
@@ -715,8 +716,38 @@ export class DataService {
     return Buffer.from(await res.arrayBuffer());
   }
 
+  /** Only the student's own uploads: the shared course documents are not theirs to change. */
+  private async scannedDocument(userId: string, id: number): Promise<{ name: string; course_id: string; kind: string }> {
+    const [d] = await this.db.query<{ name: string; course_id: string; kind: string }>(
+      `SELECT name, course_id, kind FROM document WHERE id = $1 AND owner_id = $2 AND status = 'indexed'`,
+      [id, userId],
+    );
+    if (!d) throw new NotFoundException('Không tìm thấy tài liệu.');
+    return d;
+  }
+
+  async documentText(userId: string, id: number) {
+    const d = await this.scannedDocument(userId, id);
+    const q = new URLSearchParams({ owner: userId, course: d.course_id, doc: d.name });
+    const res = await fetch(`${this.pyUrl}/doc/text?${q}`, { signal: AbortSignal.timeout(30000) }).catch(() => null);
+    if (!res) throw new ServiceUnavailableException('Chưa kết nối được dịch vụ AI.');
+    if (!res.ok) throw new NotFoundException('Chưa có bản gốc PDF của tài liệu này.');
+    // `content`, not `text`: the student's document is shown as it is, never translated with the VI | EN switch.
+    return (await res.json()) as { pages: Array<{ page: number; content: string }> };
+  }
+
+  async saveDocumentText(userId: string, id: number, page: number, body: { content?: unknown }) {
+    if (typeof body?.content !== 'string' || body.content.length > 8000) throw new BadRequestException('Nội dung trang tối đa 8000 ký tự.');
+    const d = await this.scannedDocument(userId, id);
+    const req = { owner: userId, course: d.course_id, doc: d.name, kind: d.kind === 'own_work' ? 'own_work' : 'course', page, content: body.content };
+    const r = await this.callAi('PUT', '/doc/text', req).catch(() => null);
+    if (!r) throw new ServiceUnavailableException('Chưa kết nối được dịch vụ AI.');
+    if (!r.ok) throw new BadRequestException(r.data?.detail?.message ?? 'Chưa lưu được nội dung trang.');
+    return { page, content: body.content };
+  }
+
   /** Call ai-service; errors are returned as {code, message} (FastAPI wraps them in `detail`). */
-  private async callAi(method: 'POST' | 'DELETE', path: string, body?: unknown, timeoutMs = 120000): Promise<{ ok: boolean; status: number; data: any }> {
+  private async callAi(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs = 120000): Promise<{ ok: boolean; status: number; data: any }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -761,15 +792,20 @@ export class DataService {
     // owner comes from the login session; ai-service only accepts it from NestJS. "Reference material" goes into the trusted source group (course).
     let status = 'failed';
     let error: string | null = null;
+    let ocrPages: number | null = null;
     try {
-      const r = await this.callAi('POST', '/ingest', { owner: userId, course, filename: name, content_b64: content, kind: kind === 'own_work' ? 'own_work' : 'course' });
-      if (r.ok) status = 'indexed';
+      // Scanned pages are read one by one by the model, so a long scanned file takes minutes.
+      const r = await this.callAi('POST', '/ingest', { owner: userId, course, filename: name, content_b64: content, kind: kind === 'own_work' ? 'own_work' : 'course' }, 290000);
+      if (r.ok) {
+        status = 'indexed';
+        ocrPages = Number(r.data?.ocrPages) || null;
+      }
       else error = r.data?.detail?.message ?? `Dịch vụ AI từ chối tài liệu (HTTP ${r.status}).`;
     } catch (e) {
       error = 'Dịch vụ AI chưa phản hồi nên chưa lập chỉ mục được. Hãy thử lại sau.';
       this.logger.warn(`/ingest lỗi: ${(e as Error).message}`);
     }
-    await this.db.query(`UPDATE document SET status = $1, error = $2 WHERE id = $3`, [status, error, doc.id]);
+    await this.db.query(`UPDATE document SET status = $1, error = $2, ocr_pages = $3 WHERE id = $4`, [status, error, ocrPages, doc.id]);
     return this.documents(userId, course);
   }
 

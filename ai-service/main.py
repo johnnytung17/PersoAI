@@ -31,7 +31,7 @@ from rag.text import content_tokens
 from base_corpus import base_documents
 from rag.pages import PageStore
 from study import quiz as quiz_gen
-from study import doctext, evidence, ocr, smalltalk
+from study import docscan, doctext, evidence, ocr, smalltalk
 from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
@@ -62,6 +62,7 @@ CONFIG_PATH = Path(os.environ.get("PERSOAI_CONFIG", PROD_CONFIG))
 UPLOADS_PATH = Path(os.environ.get("PERSOAI_UPLOADS", ROOT / "data" / "corpus" / "uploads.jsonl"))
 PAGES = PageStore(Path(os.environ.get("PERSOAI_UPLOAD_FILES", ROOT / "data" / "uploads" / "files")), ROOT / "data" / "raw")
 PAGE_TEXTS = PageTexts()
+OCR_QUOTA = docscan.Quota()
 state: Dict[str, Any] = {}
 
 
@@ -308,15 +309,66 @@ async def ingest(req: IngestRequest) -> Dict:
     except (binascii.Error, ValueError):
         raise HTTPException(422, {"code": "invalid_base64", "message": "content_b64 không phải base64 hợp lệ"})
     try:
+        read = 0
+        llm = state.get("llm")
+        if llm and req.filename.lower().endswith(".pdf") and len(data) <= MAX_FILE_BYTES:
+            scans = docscan.scanned_pages(data)
+            if scans:
+                data, read = await _read_scans(llm["quiz"], data, scans, req.owner)
         result = state["ingest"].ingest(req.owner, req.course, req.filename, data, req.kind)
-        PAGES.save(req.owner, req.course, result["doc"], data)  # keep the original PDF so its pages can be shown as slides
-        return result
+        PAGES.save(req.owner, req.course, result["doc"], data)  # keep the PDF (with the copied text) so its pages can be shown as slides
+        return {**result, "ocrPages": read}
     except UnsupportedFormat as e:
         raise HTTPException(415, {"code": "unsupported_format", "message": str(e)})
     except NoTextError as e:
         raise HTTPException(422, {"code": "no_text", "message": str(e)})
     except IngestError as e:
         raise HTTPException(422, {"code": "invalid_document", "message": str(e)})
+
+
+async def _read_scans(provider, data: bytes, scans: List[int], owner: str):
+    """Copy the text of scanned pages with the model and put it into the PDF."""
+    try:
+        out, read, _ = await docscan.add_text_layer(provider, data, scans, owner, OCR_QUOTA)
+    except IngestError:
+        raise
+    except BudgetExceeded:
+        raise HTTPException(429, {"code": "budget_exceeded", "message": "Tạm hết hạn mức LLM nên chưa đọc được trang quét."})
+    except LLMRefusal:
+        raise HTTPException(422, {"code": "model_refusal", "message": "Mô hình từ chối đọc trang quét của file này."})
+    except Exception as e:
+        logging.getLogger("main").warning("document ocr: %s: %s", type(e).__name__, e)
+        raise HTTPException(502, {"code": "llm_error", "message": "Chưa đọc được trang quét bằng AI. Hãy thử lại sau."})
+    return out, read
+
+
+class PageTextRequest(BaseModel):
+    owner: str
+    course: str = "csdl"
+    doc: str
+    kind: str = "course"
+    page: int = Field(..., ge=1)
+    content: str = Field("", max_length=8000)
+
+
+@app.get("/doc/text")
+async def doc_text(owner: str, doc: str, course: str = "csdl") -> Dict:
+    """The text the model copied from the scanned pages of an uploaded PDF, for the student to check."""
+    data = _pdf_path(owner, course, doc).read_bytes()
+    return {"pages": [{"page": n, "content": text} for n, text in docscan.copied_pages(data)]}
+
+
+@app.put("/doc/text")
+async def save_doc_text(req: PageTextRequest) -> Dict:
+    """Replace the text of one scanned page, then index the document again (torch: main thread)."""
+    data = _pdf_path(req.owner, req.course, req.doc).read_bytes()
+    try:
+        data = docscan.replace_page_text(data, req.page, req.content)
+        result = state["ingest"].ingest(req.owner, req.course, req.doc, data, req.kind)
+    except IngestError as e:
+        raise HTTPException(422, {"code": "invalid_document", "message": str(e)})
+    PAGES.save(req.owner, req.course, req.doc, data)
+    return {"doc": req.doc, "chunks": result["chunks"]}
 
 
 @app.delete("/ingest")

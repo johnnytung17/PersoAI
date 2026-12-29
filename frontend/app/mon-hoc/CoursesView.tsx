@@ -28,6 +28,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { OfflineState } from "@/components/ui/OfflineState";
 import { useToast } from "@/components/ui/Toast";
+import { PageTextModal } from "@/components/courses/PageTextModal";
 import { serverText } from "@/lib/serverText";
 import { DEFAULT_COURSE, onCourseChange, pickCourse, readStoredCourse, storeCourse, type CourseInfo } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
@@ -107,6 +108,20 @@ function StatusPill({ doc }: { doc: Doc }) {
   );
 }
 
+/** Text copied from page images by a model may be wrong: warn, and open the pages so the student can correct them. */
+function OcrNote({ pages, onOpen }: { pages?: number; onOpen: () => void }) {
+  const { tr } = useLang();
+  if (!pages) return null;
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs font-medium text-amber-700">
+      {tr(`${pages} trang đọc bằng AI, có thể sai sót`, `${pages} pages read by AI, may contain mistakes`)}
+      <button type="button" onClick={onOpen} className="focus-ring rounded font-semibold text-indigo-600 underline underline-offset-2">
+        {tr("Kiểm tra và sửa", "Check and fix")}
+      </button>
+    </span>
+  );
+}
+
 function FileIcon({ name }: { name: string }) {
   const isDoc = name.endsWith(".docx") || name.endsWith(".txt");
   return (
@@ -176,6 +191,7 @@ function CoursesBody({
 }) {
   const { lang, tr } = useLang();
   const toast = useToast();
+  const [toCheck, setToCheck] = useState<{ id: string; name: string } | null>(null);
   const [docs, setDocs] = useState<Doc[]>(initialDocs);
   const [goals, setGoals] = useState<Goal[]>(initialGoalList);
 
@@ -319,7 +335,13 @@ function CoursesBody({
     }
     setDocs(d);
     const mine = d.filter((x) => x.name === name).pop();
-    toast.show(mine?.status === "Lỗi" ? tr(`Không lập chỉ mục được "${name}"`, `Could not index "${name}"`) : tr(`Đã lập chỉ mục "${name}"`, `Indexed "${name}"`));
+    toast.show(
+      mine?.status === "Lỗi"
+        ? tr(`Không lập chỉ mục được "${name}"`, `Could not index "${name}"`)
+        : mine?.ocrPages
+          ? tr(`Đã lập chỉ mục "${name}". ${mine.ocrPages} trang được đọc bằng AI, nên đối chiếu lại`, `Indexed "${name}". ${mine.ocrPages} pages were read by AI, please check them`)
+          : tr(`Đã lập chỉ mục "${name}"`, `Indexed "${name}"`),
+    );
   }
 
   function handleFiles(files: FileList | null) {
@@ -660,6 +682,7 @@ function CoursesBody({
                         <span className="min-w-0">
                           <span className="block break-all font-semibold text-ink-900">{d.name}</span>
                           {d.error && <span className="mt-0.5 block text-xs font-medium text-rose-600">{d.error}</span>}
+                          <OcrNote pages={d.ocrPages} onOpen={() => d.id && setToCheck({ id: d.id, name: d.name })} />
                         </span>
                       </span>
                     </td>
@@ -686,6 +709,7 @@ function CoursesBody({
                   <div className="min-w-0 flex-1">
                     <p className="break-all text-sm font-semibold text-ink-900">{d.name}</p>
                     {d.error && <p className="mt-0.5 text-xs font-medium text-rose-600">{d.error}</p>}
+                    <OcrNote pages={d.ocrPages} onOpen={() => d.id && setToCheck({ id: d.id, name: d.name })} />
                     <p className="mt-1.5 flex flex-wrap gap-1.5">
                       <span className={`pill ${kindStyle[d.kind]}`}>{tr(...KIND_TEXT[d.kind])}</span>
                       {d.pages && <span className="pill bg-slate-100 text-ink-500">{pagesText(d.pages, tr)}</span>}
@@ -726,7 +750,7 @@ function CoursesBody({
                 {tr("Kéo-thả file vào đây hoặc", "Drop a file here or")} <span className="text-gradient">{tr("chọn file", "choose a file")}</span>
               </span>
               <span className="text-sm text-ink-500">{tr(...uploadHint)}</span>
-              <span className="text-xs text-ink-400">{tr("PDF quét (ảnh) chưa được hỗ trợ vì không có lớp chữ.", "Scanned (image) PDFs are not supported: they have no text layer.")}</span>
+              <span className="text-xs text-ink-400">{tr("Trang quét (ảnh) được đọc bằng AI: tối đa 100 trang mỗi file, có thể mất vài phút.", "Scanned (image) pages are read by AI: up to 100 per file, this can take a few minutes.")}</span>
               <input
                 ref={inputRef}
                 id="file-upload"
@@ -960,6 +984,8 @@ function CoursesBody({
           </div>
         </form>
       </Modal>
+
+      <PageTextModal doc={toCheck} onClose={() => setToCheck(null)} />
     </div>
     </>
   );

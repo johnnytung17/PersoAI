@@ -726,3 +726,6 @@ CREATE TABLE IF NOT EXISTS week_budget (
   minutes    INT  NOT NULL CHECK (minutes BETWEEN 30 AND 2400),
   PRIMARY KEY (user_id, week_start)
 );
+
+-- Pages of an uploaded scanned PDF whose text was copied by the model (shown to the student so they can check it).
+ALTER TABLE document ADD COLUMN IF NOT EXISTS ocr_pages INT;
