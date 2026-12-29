@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { computeStreak } = require('../dist/streak/streak.js');
 const { addDays, today, appNow } = require('../dist/common/dates.js');
+const { calendar, records } = require('../dist/streak/achievements.js');
 
 const API = process.env.API || 'http://localhost:4000';
 const DB = process.env.DB || 'persoai';
@@ -56,6 +57,16 @@ const again = computeStreak([...run(d(30), 3), ...run(d(10), 3)], [], T);
 check('a badge is dated the first time only', earned(again)[1], d(28));
 check('sixty days earn every badge', earned(computeStreak(run(d(59), 60), [], T)).every(Boolean), true);
 check('future days earn nothing', computeStreak([addDays(T, 1)], [], T).best, 0);
+
+/* ---- Achievements: calendar and personal bests (T is a Sunday) ---- */
+const mins = new Map([[d(1), 60], [d(2), 59], [d(9), 90], [d(10), 90], [addDays(T, 1), 500]]);
+const cal = calendar([T, d(1), d(2)], [d(1), d(3)], mins, T);
+check('calendar covers 12 weeks from a Monday', [cal.length, cal[0].day, cal.at(-1).day], [84, d(83), T]);
+check('calendar kinds: studied wins over rest, 60 minutes is long', cal.slice(-5).map((c) => c.kind), ['none', 'rest', 'study', 'long', 'study']);
+check('calendar stops at today', calendar([], [], new Map(), d(4)).length, 80);
+check('longest day: earliest of a tie, future ignored', records([], mins, T).longestDay, { day: d(10), minutes: 90 });
+check('best week counts study days once', records([T, d(1), d(1), d(8), d(9), d(10)], mins, T).bestWeek, { weekStart: d(13), days: 3 });
+check('no records without data', records([], new Map(), T), { longestDay: null, bestWeek: null });
 
 /* ---- API ---- */
 const psql = (sql) => execFileSync('docker', ['exec', 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', DB, '-At', '-c', sql], { encoding: 'utf8' }).trim().split('\n')[0];
@@ -141,6 +152,28 @@ try {
   const mine = await full(a);
   check('API returns the longest streak and earned badges', [mine.best, mine.badges.filter((x) => x.earnedOn).map((x) => x.days)], [6, [1, 3]]);
   check("another account sees none of it", await streak(b), s(0));
+
+  /* Achievements: the same data, summed up. */
+  check('achievements: not signed in → 401', (await fetch(`${API}/api/achievements`)).status, 401);
+  const stats = async (u) => (await u.call('GET', '/achievements')).json;
+  const before = await stats(a);
+  // A second plan version holds copies of finished tasks; a draft is not counted at all.
+  const copy = (status, version) => {
+    const id = psql(`INSERT INTO plan (goal_id, week_start, version, status, budget_minutes) VALUES (${goal}, '${ago(10)}', ${version}, '${status}', 300) RETURNING id`);
+    psql(`INSERT INTO task (plan_id, date, minutes, title, output, done_criterion, status) VALUES (${id}, '${ago(1)}', 30, 'Xong', 'o', 'c', 'done')`);
+  };
+  copy('superseded', 2);
+  copy('superseded', 3);
+  copy('draft', 4);
+  psql(`INSERT INTO quiz_attempt (session_id, item_id, choice, correct) VALUES (${session}, ${item}, 1, FALSE)`);
+  const after = await stats(a);
+  check('a finished task copied between versions counts once', after.totals.tasksDone - before.totals.tasksDone, 1);
+  check('questions and right answers', [after.totals.questions, after.totals.correct], [2, 1]);
+  check('a quiz with a wrong answer is not perfect', [before.totals.perfectQuizzes, after.totals.perfectQuizzes], [1, 0]);
+  check('study days and minutes are summed', [after.totals.studyDays > 0, after.totals.minutes > 0], [true, true]);
+  check('calendar ends today', [after.calendar.at(-1).day, after.calendar.at(-1).kind !== 'none'], [T0, true]);
+  const empty = await stats(b);
+  check('another account has empty totals', [Object.values(empty.totals).every((v) => v === 0), empty.records, empty.calendar.every((c) => c.kind === 'none')], [true, { longestDay: null, bestWeek: null }, true]);
 } finally {
   psql(`DELETE FROM app_user WHERE email LIKE 'streak-test-${STAMP}-%@example.test'`);
 }

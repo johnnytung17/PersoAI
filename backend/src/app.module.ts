@@ -48,6 +48,8 @@ import { StudyController } from './study/study.controller';
 import { StudyService } from './study/study.service';
 import { StreakController } from './streak/streak.controller';
 import { StreakService } from './streak/streak.service';
+import { AchievementsController } from './streak/achievements.controller';
+import { AchievementsService } from './streak/achievements.service';
 import { TeachController } from './study/teach.controller';
 import { TeachService } from './study/teach.service';
 
@@ -70,6 +72,7 @@ import { TeachService } from './study/teach.service';
     StudyController,
     ScheduleController,
     StreakController,
+    AchievementsController,
     TeachController,
   ],
   providers: [
@@ -104,6 +107,7 @@ import { TeachService } from './study/teach.service';
     ScheduleService,
     CoachService,
     StreakService,
+    AchievementsService,
     TeachService,
   ],
 })
