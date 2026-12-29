@@ -260,6 +260,18 @@ function CoursesBody({
     };
   }, [courseId, attempt]);
 
+  // Whether the course shown has a roadmap yet: each course gets its own, so a course added later needs the button too.
+  const [roadmapOf, setRoadmapOf] = useState<{ course: string; active: boolean; draft: boolean } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void api<{ active?: unknown; draft?: unknown }>(`/roadmap/current?course=${encodeURIComponent(courseId)}`).then((r) => {
+      if (alive && r) setRoadmapOf({ course: courseId, active: !!r.active, draft: !!r.draft });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [courseId, attempt]);
+
   async function loadSuggestion(q = `?course=${encodeURIComponent(courseId)}`) {
     const s = await api<{ output: string | null; deadline: string | null }>(`/goals/suggestion${q}`);
     setSuggestion(s?.output ? { output: s.output, deadline: s.deadline } : null);
@@ -455,6 +467,9 @@ function CoursesBody({
   const indexed = docs.filter((d) => d.status === "Đã lập chỉ mục").length;
 
   const ready = goals.length > 0 && indexed > 0;
+  const needsRoadmap = live && courses.length > 0 && roadmapOf?.course === courseId && !roadmapOf.active;
+  // The first course of a new student is step 2 of the 4 setup steps; a later course is not.
+  const step = showNext ? tr("Bước 2/4: thêm", "Step 2/4: add") : tr("Để soạn lộ trình cho môn này, thêm", "To draft this course's roadmap, add");
 
   if (failed)
     return (
@@ -541,16 +556,16 @@ function CoursesBody({
         </div>
       )}
     </section>
-    {showNext && (
+    {needsRoadmap && (
       <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-indigo-600 bg-indigo-50 px-4 py-3 text-sm" role="status">
         <span className="min-w-[220px] flex-1 text-ink-900">
           {ready
             ? tr("Đã có mục tiêu và tài liệu đã lập chỉ mục. Bước tiếp theo: chọn hướng học và xác nhận lộ trình.", "Goal and indexed material are ready. Next: pick a direction and confirm the roadmap.")
-            : tr(`Bước 2/4: thêm ${goals.length === 0 ? "một mục tiêu (kết quả mong muốn và hạn chót)" : ""}${goals.length === 0 && indexed === 0 ? " và " : ""}${indexed === 0 ? "ít nhất một tài liệu môn học" : ""}.`, `Step 2/4: add ${goals.length === 0 ? "a goal (outcome and deadline)" : ""}${goals.length === 0 && indexed === 0 ? " and " : ""}${indexed === 0 ? "at least one course document" : ""}.`)}
+            : `${step} ${[goals.length === 0 && tr("một mục tiêu (kết quả mong muốn và hạn chót)", "a goal (outcome and deadline)"), indexed === 0 && tr("ít nhất một tài liệu môn học", "at least one course document")].filter(Boolean).join(tr(" và ", " and "))}.`}
         </span>
         {ready && (
-          <Link href="/lo-trinh" className="btn-primary px-3 py-1.5">
-            {tr("Chọn hướng học", "Pick a direction")}
+          <Link href="/lo-trinh" onClick={() => storeCourse(courseId)} className="btn-primary px-3 py-1.5">
+            {roadmapOf.draft ? tr("Xem bản nháp lộ trình", "View draft roadmap") : tr("Soạn lộ trình", "Draft roadmap")}
           </Link>
         )}
       </div>
