@@ -22,6 +22,7 @@ const EXPORT: Record<string, string> = {
   roadmaps: `SELECT id, goal_id, version, status, start_date, end_date FROM roadmap WHERE goal_id IN (${MY_GOALS}) ORDER BY id`,
   milestones: `SELECT roadmap_id, week_index, week_start, topic, target_minutes, output, verify_method, status FROM milestone
                 WHERE roadmap_id IN (SELECT id FROM roadmap WHERE goal_id IN (${MY_GOALS})) ORDER BY roadmap_id, week_index`,
+  weekBudgets: 'SELECT week_start, minutes FROM week_budget WHERE user_id = $1 ORDER BY week_start',
   plans: `SELECT id, goal_id, version, status, week_start, budget_minutes, note, created_at FROM plan WHERE goal_id IN (${MY_GOALS}) ORDER BY id`,
   tasks: `SELECT id, plan_id, date, start_time, minutes, title, output, done_criterion, material, status, miss_reason, miss_note FROM task WHERE plan_id IN (${MY_PLANS}) ORDER BY id`,
   studyLogs: 'SELECT task_id, date, minutes, status, note FROM study_log WHERE user_id = $1 ORDER BY date, id',

@@ -24,8 +24,8 @@ export class PlanGeneratorService {
     private readonly insights: InsightsService,
   ) {}
 
-  /** Creates the first (or a new) draft of this week's plan from the active roadmap. Nothing is applied until the student confirms. */
-  async generate(userId: string, courseId?: string, week?: string, useValidator?: boolean) {
+  /** The course, week and roadmap milestone a new plan would be written for. */
+  private async target(userId: string, courseId?: string, week?: string) {
     const course = await this.data.resolveCourse(userId, courseId);
     const now = today();
     const thisWeek = weekStartOf(now);
@@ -53,11 +53,35 @@ export class PlanGeneratorService {
       if (ms) weekStart = next;
     }
     if (!ms) throw new BadRequestException('Lộ trình không có cột mốc cho tuần này.');
+    return { course, now, thisWeek, weekStart, goal, roadmap, ms };
+  }
+
+  /** Minutes this week still has for the course, against what its milestone asks for (to offer adding some). */
+  async budgetInfo(userId: string, courseId?: string, week?: string) {
+    const { goal, weekStart, ms } = await this.target(userId, courseId, week);
+    const budget = await this.schedule.budget(userId, weekStart);
+    const { otherMinutes } = await this.data.validationContext(userId, { id: 0, goal_id: goal.id, week_start: weekStart });
+    const used = otherMinutes ?? 0;
+    return { weekStart, budget, used, left: Math.max(0, budget - used), needed: ms.target_minutes };
+  }
+
+  /** "Add budget" for the week of the next plan only; the profile is not changed. */
+  async addBudget(userId: string, extra: unknown, courseId?: string, week?: string) {
+    const minutes = Number(extra);
+    if (!Number.isInteger(minutes) || minutes < 15 || minutes > 2400) throw new BadRequestException('Số phút thêm phải là số nguyên từ 15 đến 2400.');
+    const { weekStart } = await this.target(userId, courseId, week);
+    await this.schedule.addBudget(userId, weekStart, minutes);
+    return this.budgetInfo(userId, courseId, week);
+  }
+
+  /** Creates the first (or a new) draft of this week's plan from the active roadmap. Nothing is applied until the student confirms. */
+  async generate(userId: string, courseId?: string, week?: string, useValidator?: boolean) {
+    const { course, now, thisWeek, weekStart, goal, roadmap, ms } = await this.target(userId, courseId, week);
     const profile = await this.data.profileContext(userId);
     if (!profile) throw new BadRequestException('Hãy làm khảo sát hồ sơ học tập trước.');
     const docs = await this.db.query<{ id: number; name: string }>(`SELECT id, name FROM document WHERE (owner_id = $1 OR owner_id IS NULL) AND course_id = $2 AND status = 'indexed' ORDER BY id`, [userId, course]);
 
-    const budget = await this.schedule.budget(userId);
+    const budget = await this.schedule.budget(userId, weekStart);
     // The week with busy hours, drawn free hours and the tasks of the student's other courses.
     const baseDays = await this.schedule.week(userId, weekStart, { goalId: goal.id });
     // Days the plan may use: from today to Sunday, before the goal deadline, not a rest day, with some free time.
@@ -77,10 +101,12 @@ export class PlanGeneratorService {
     const context = await this.data.validationContext(userId, { id: 0, goal_id: goal.id, week_start: weekStart });
     // V3 counts the minutes of the student's other courses this week, so the model gets only what is left of the budget.
     const left = Math.max(0, budget - (context.otherMinutes ?? 0));
-    if (left < 15) throw new BadRequestException(`Quỹ giờ tuần này đã dùng hết cho môn khác (${context.otherMinutes}/${budget} phút). Hãy tăng quỹ giờ trong hồ sơ hoặc bớt nhiệm vụ môn khác.`);
+    if (left < 15) throw new BadRequestException(`Quỹ giờ tuần này đã dùng hết cho môn khác (${context.otherMinutes}/${budget} phút). Hãy thêm quỹ giờ cho tuần này hoặc bớt nhiệm vụ môn khác.`);
     // With several courses being studied, each gets its share of the budget (priority, deadline), so the first one planned does not take it all.
     const shares = await this.schedule.shares(userId, budget);
-    const share = shares.size > 1 ? Math.max(30, shares.get(course) ?? left) : left;
+    // When the student added minutes to this week, the course may use all that is left.
+    const added = (await this.schedule.weekBudget(userId, weekStart)) !== null;
+    const share = shares.size > 1 && !added ? Math.max(30, shares.get(course) ?? left) : left;
     const target = Math.min(ms.target_minutes, left, share);
     const measured = await this.measuredWeaknesses(userId, course);
 

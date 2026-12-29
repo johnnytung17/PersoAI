@@ -44,7 +44,7 @@ export class CoachService {
       this.data.courses(userId),
       this.schedule.freeSlots(userId),
       this.schedule.week(userId, weekStart),
-      this.schedule.budget(userId),
+      this.schedule.budget(userId, weekStart),
       this.db.query<{ course_id: string; n: string }>(
         `SELECT c.course_id, COUNT(*) AS n FROM review_card c JOIN quiz_item i ON i.id = c.item_id
           WHERE c.user_id = $1 AND NOT c.done AND c.due_on <= $2 AND i.status = 'active' GROUP BY 1`,

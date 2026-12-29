@@ -715,5 +715,17 @@ CREATE TABLE IF NOT EXISTS translation (
 );
 CREATE INDEX IF NOT EXISTS translation_reverse ON translation (user_id, lang, md5(text));
 
+-- A check can be logged 4 times: the first draft, 2 repairs, then the reduced-scope fallback (plan/plan-draft.ts, roadmap-rules.ts).
+ALTER TABLE plan_validation_run DROP CONSTRAINT IF EXISTS plan_validation_run_attempt_check;
+ALTER TABLE plan_validation_run ADD CONSTRAINT plan_validation_run_attempt_check CHECK (attempt BETWEEN 0 AND 4);
+
+-- Study budget of one week when the student added minutes for it; other weeks keep the budget of the profile.
+CREATE TABLE IF NOT EXISTS week_budget (
+  user_id    TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  week_start DATE NOT NULL,
+  minutes    INT  NOT NULL CHECK (minutes BETWEEN 30 AND 2400),
+  PRIMARY KEY (user_id, week_start)
+);
+
 -- Pages of an uploaded scanned PDF whose text was copied by the model (shown to the student so they can check it).
 ALTER TABLE document ADD COLUMN IF NOT EXISTS ocr_pages INT;

@@ -38,6 +38,18 @@ export class DataController {
     return this.planGenerator.generate(uid, course, week);
   }
 
+  // What the week still has for this course, and adding minutes to that week only.
+  @Get('plan/budget')
+  planBudget(@CurrentUser() uid: string, @Query('course') course?: string, @Query('week') week?: string) {
+    return this.planGenerator.budgetInfo(uid, course, week);
+  }
+
+  @Post('plan/budget')
+  @HttpCode(200)
+  addPlanBudget(@CurrentUser() uid: string, @Body() body: { extra?: unknown }, @Query('course') course?: string, @Query('week') week?: string) {
+    return this.planGenerator.addBudget(uid, body?.extra, course, week);
+  }
+
   // Moves this week's open tasks into the student's free hours (no LLM); the result is a draft to confirm.
   @Post('plan/reschedule')
   @HttpCode(200)
