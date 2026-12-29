@@ -46,6 +46,8 @@ import { ScheduleController } from './schedule/schedule.controller';
 import { ScheduleService } from './schedule/schedule.service';
 import { StudyController } from './study/study.controller';
 import { StudyService } from './study/study.service';
+import { StreakController } from './streak/streak.controller';
+import { StreakService } from './streak/streak.service';
 import { TeachController } from './study/teach.controller';
 import { TeachService } from './study/teach.service';
 
@@ -67,6 +69,7 @@ import { TeachService } from './study/teach.service';
     QuickActionsController,
     StudyController,
     ScheduleController,
+    StreakController,
     TeachController,
   ],
   providers: [
@@ -100,6 +103,7 @@ import { TeachService } from './study/teach.service';
     StudyService,
     ScheduleService,
     CoachService,
+    StreakService,
     TeachService,
   ],
 })

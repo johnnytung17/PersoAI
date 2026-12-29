@@ -7,6 +7,12 @@ export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:400
 /** The session is an httpOnly cookie issued by NestJS; every request must send the cookie. */
 const CREDENTIALS: RequestCredentials = "include";
 export const UNAUTHORIZED_EVENT = "persoai:unauthorized";
+/** Fired after the server accepted a change, so figures computed from it (the study streak) can be read again. */
+export const CHANGED_EVENT = "persoai:changed";
+
+function notifyChanged(res: Response, method?: string) {
+  if (res.ok && method && method !== "GET" && typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED_EVENT));
+}
 
 /** Session expired or not logged in (401): tells DemoProvider to redirect to /dang-nhap. */
 function notifyUnauthorized(res: Response) {
@@ -126,6 +132,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
       credentials: CREDENTIALS,
     });
     notifyUnauthorized(res);
+    notifyChanged(res, init?.method);
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
@@ -143,6 +150,7 @@ export async function apiOrError<T>(path: string, init?: { method?: string; body
       credentials: CREDENTIALS,
     });
     notifyUnauthorized(res);
+    notifyChanged(res, init?.method);
     const json = await res.json().catch(() => null);
     if (!res.ok) return { data: null, error: (json && (json.message as string)) || translate(`Lỗi ${res.status}`, `Error ${res.status}`), status: res.status };
     return { data: json as T, error: null, status: res.status };
