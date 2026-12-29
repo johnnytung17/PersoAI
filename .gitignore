@@ -8,6 +8,7 @@ __pycache__/
 data/models/
 data/corpus/.cache/
 data/llm-spend.json
+data/ocr-usage.json
 data/raw/
 data/corpus/uploads.jsonl
 

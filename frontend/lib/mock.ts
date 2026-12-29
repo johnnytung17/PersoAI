@@ -339,6 +339,8 @@ export type Doc = {
   pages?: string;
   status: "Đã lập chỉ mục" | "Đang xử lý" | "Lỗi";
   error?: string;
+  /** Pages of a scanned PDF whose text was read by AI. */
+  ocrPages?: number;
   /** Built-in document of the course (shared by every account): cannot be deleted. */
   shared?: boolean;
 };
@@ -352,7 +354,7 @@ export const documents: Doc[] = [
   { name: "DeThi_2025_scan.pdf", kind: "Tham khảo", status: "Lỗi", error: scannedError },
 ];
 
-export const uploadHint: Pair = ["PDF có chữ, DOCX, TXT · tối đa 20 MB", "Text PDF, DOCX, TXT · up to 20 MB"];
+export const uploadHint: Pair = ["PDF, DOCX, TXT · tối đa 20 MB", "PDF, DOCX, TXT · up to 20 MB"];
 
 /* ---------------- Profile ---------------- */
 
@@ -395,6 +397,7 @@ export const profileFields: ProfileField[] = [
 
 // Must match what the backend really puts in its Claude prompts (qa, profile-extract, roadmap, plan-generator, report, study).
 export const privacySent: Pair[] = [
+  ["Tải tài liệu: ảnh của các trang quét (trang không có chữ) trong PDF, để đọc chữ.", "Uploading materials: images of the scanned pages (pages without text) in a PDF, to read their text."],
   ["Hỏi đáp: câu hỏi của bạn, vài lượt trò chuyện gần nhất và các đoạn trích tài liệu liên quan.", "Q&A: your question, a few recent chat turns and the related excerpts from your materials."],
   ["Khảo sát: đoạn bạn tự kể về việc học, để trích thành hồ sơ.", "Survey: what you write about your studies, to extract your profile."],
   ["Lộ trình và kế hoạch: mục tiêu, hạn chót, tên tài liệu và phần hồ sơ về việc học (năm học, ngành, điểm mạnh, chỗ hay nhầm, cách học, giờ học ưa thích, quỹ giờ).", "Roadmap and plan: goals, deadlines, document names and the study part of your profile (year, major, strengths, common mistakes, study style, preferred hours, weekly hours)."],

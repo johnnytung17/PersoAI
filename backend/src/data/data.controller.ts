@@ -133,6 +133,17 @@ export class DataController {
     res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=3600' }).send(png);
   }
 
+  // Text the model copied from scanned pages: the student checks it against the page and corrects it.
+  @Get('documents/:id/text')
+  documentText(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number) {
+    return this.data.documentText(uid, id);
+  }
+
+  @Put('documents/:id/text/:n')
+  saveDocumentText(@CurrentUser() uid: string, @Param('id', ParseIntPipe) id: number, @Param('n', ParseIntPipe) n: number, @Body() body: Record<string, unknown>) {
+    return this.data.saveDocumentText(uid, id, n, body);
+  }
+
   @Post('documents')
   addDocument(@CurrentUser() uid: string, @Body() body: Record<string, unknown>, @Query('course') course?: string) {
     return this.data.addDocument(uid, body, course);

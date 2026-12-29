@@ -714,3 +714,6 @@ CREATE TABLE IF NOT EXISTS translation (
   PRIMARY KEY (user_id, lang, source_md5)
 );
 CREATE INDEX IF NOT EXISTS translation_reverse ON translation (user_id, lang, md5(text));
+
+-- Pages of an uploaded scanned PDF whose text was copied by the model (shown to the student so they can check it).
+ALTER TABLE document ADD COLUMN IF NOT EXISTS ocr_pages INT;
