@@ -1044,8 +1044,8 @@ export class DataService {
   async saveLlmCall(userId: string, purpose: string, model: string | null, tokensIn: number, tokensOut: number, costUsd: number, cacheHit: boolean) {
     if (!this.db.available) return;
     await this.db.query(
-      `INSERT INTO llm_call_log (user_id, purpose, model, tokens_in, tokens_out, cost_usd, cache_hit) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [userId, purpose, model, tokensIn, tokensOut, costUsd, cacheHit],
+      `INSERT INTO llm_call_log (user_id, purpose, model, tokens_in, tokens_out, cost_usd, cache_hit, app_day) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [userId, purpose, model, tokensIn, tokensOut, costUsd, cacheHit, today()],
     );
   }
 }
