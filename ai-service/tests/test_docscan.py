@@ -61,6 +61,23 @@ class DocScanTest(unittest.TestCase):
         self.assertEqual(docscan.scanned_pages(pdf(["scan", "text", "blank", "scan"])), [0, 3])
         self.assertEqual(docscan.scanned_pages(b"not a pdf"), [])
 
+    def test_a_slide_with_a_typed_title_is_not_a_scan(self):
+        doc = pymupdf.open(stream=pdf(["scan", "scan", "scan", "scan"]), filetype="pdf")
+        doc[0].insert_text((40, 60), "Join Operation")
+        doc[0].insert_text((680, 390), "19")
+        doc[1].insert_text((680, 390), "20")  # only a page number: still a picture page
+        self.assertEqual(docscan.scanned_pages(doc.tobytes()), [1, 2, 3])
+
+    def test_a_watermarked_scan_is_read_and_can_be_corrected(self):
+        doc = pymupdf.open(stream=pdf(["scan", "scan"]), filetype="pdf")
+        for i, page in enumerate(doc):
+            page.insert_text((40, 390), f"Scanned by CamScanner {i + 1}")
+        data = doc.tobytes()
+        self.assertEqual(docscan.scanned_pages(data), [0, 1])
+        out, read, _ = self.read(Fake(), data)
+        self.assertEqual(read, 2)
+        self.assertEqual([n for n, _ in docscan.copied_pages(out)], [1, 2])
+
     def test_copied_text_is_extracted_by_the_normal_ingest(self):
         for rotate in (0, 90):
             data = pdf(["scan", "text"], rotate)
