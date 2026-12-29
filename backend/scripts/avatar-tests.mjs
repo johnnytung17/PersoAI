@@ -49,6 +49,11 @@ try {
     'màu lạ': 'color:neon',
     'biểu tượng lạ': 'icon:dragon:blue',
     'thừa phần': 'icon:cat:blue:x',
+    'huy hiệu chưa đạt': 'badge:1',
+    'màu huy hiệu chưa đạt': 'color:b1',
+    'biểu tượng màu huy hiệu chưa đạt': 'icon:flower:b2',
+    'huy hiệu lạ': 'badge:7',
+    'badge thừa phần': 'badge:latest:x',
     'chuỗi rỗng': '',
     số: 5,
     'thiếu trường': undefined,
@@ -58,6 +63,17 @@ try {
     check(`Từ chối ${name} (400)`, r.status === 400, `${r.status}`);
   }
   check('Avatar cũ còn nguyên sau các lần bị từ chối', (await call('GET', 'me', a.cookie)).json?.user.avatar === last);
+
+  const follow = await call('PUT', 'avatar', a.cookie, { avatar: 'badge:latest' });
+  check('Chọn "huy hiệu mới nhất" được cả khi chưa có huy hiệu', follow.status === 200 && follow.json?.user.avatar === 'badge:latest', `${follow.status}`);
+  const flower = await call('PUT', 'avatar', a.cookie, { avatar: 'icon:flower:pink' });
+  check('Nhận biểu tượng cánh hoa', flower.status === 200, `${flower.status}`);
+  // One study day earns the first badge only.
+  execFileSync('docker', ['exec', 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', 'persoai', '-c', `INSERT INTO llm_call_log (user_id, purpose, app_day) VALUES ('${a.json.user.id}', 'teach_back', '2000-01-01')`]);
+  for (const [avatar, want] of [['badge:1', 200], ['color:b1', 200], ['icon:flower:b1', 200], ['badge:2', 400], ['color:b2', 400]]) {
+    const r = await call('PUT', 'avatar', a.cookie, { avatar });
+    check(`Sau 1 ngày học: ${avatar} → ${want}`, r.status === want, `${r.status}`);
+  }
 
   check('Chưa đăng nhập → 401', (await call('PUT', 'avatar', '', { avatar: null })).status === 401);
   await call('PUT', 'avatar', a.cookie, { avatar: 'color:red', id: b.json.user.id, userId: b.json.user.id });

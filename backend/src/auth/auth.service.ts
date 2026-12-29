@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, HttpException, Injectable, Logg
 import { compare, hash } from 'bcryptjs';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { DbService } from '../db/db.service';
-import { parseAvatar } from './avatar';
+import { StreakService } from '../streak/streak.service';
+import { badgeNeeded, parseAvatar } from './avatar';
 import { LoginThrottle } from './login-throttle';
 
 export const SESSION_COOKIE = 'persoai_session';
@@ -26,7 +27,10 @@ export class AuthService {
   private readonly secret: Buffer;
   private readonly throttle = new LoginThrottle();
 
-  constructor(private readonly db: DbService) {
+  constructor(
+    private readonly db: DbService,
+    private readonly streak: StreakService,
+  ) {
     // The session signing key lives only in an environment variable (NFR-07). If missing, a random one is generated: all sessions become invalid on restart.
     const fromEnv = process.env.AUTH_SECRET;
     if (fromEnv && fromEnv.length >= 16) {
@@ -176,6 +180,8 @@ export class AuthService {
 
   async setAvatar(userId: string, value: unknown): Promise<AuthUser | null> {
     const avatar = parseAvatar(value);
+    const badge = badgeNeeded(avatar);
+    if (badge && !(await this.streak.of(userId)).badges[badge - 1].earnedOn) throw new BadRequestException('Bạn chưa đạt huy hiệu này.');
     const [row] = await this.db.query<UserRow>('UPDATE app_user SET avatar = $2 WHERE id = $1 RETURNING *', [userId, avatar]);
     return row ? this.toUser(row, await this.hasProfile(userId)) : null;
   }

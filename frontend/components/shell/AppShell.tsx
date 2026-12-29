@@ -79,7 +79,7 @@ function AccountMenu() {
         onClick={() => setOpen((v) => !v)}
         className="focus-ring flex items-center gap-1.5 rounded-full p-0.5 pr-1.5 hover:bg-slate-50"
       >
-        <Avatar value={user.avatar} initials={user.initials} className="h-8 w-8 text-sm" />
+        <Avatar key={user.email} value={user.avatar} initials={user.initials} className="h-8 w-8 text-sm" />
         <span className="sr-only">{tr("Tài khoản", "Account")} {user.name}</span>
         <ChevronDown className="h-4 w-4 text-ink-500" aria-hidden />
       </button>
