@@ -549,6 +549,7 @@ function PlainHeader() {
   const { tr } = useLang();
   return (
     <PageHeader
+      hideTitle="always"
       title={tr(...TITLE)}
       description={tr("Nhiệm vụ theo ngày, xếp vào giờ rảnh của bạn.", "Daily tasks, placed in your free hours.")}
       actions={
@@ -1012,14 +1013,22 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
         <header className="min-w-0">
-          <h1 className="page-title">{tr(...TITLE)}</h1>
-          <p className="mt-0.5 text-sm text-ink-500 sm:text-[15px]" role="status">
-            {range} · {doneCount > 0 ? tr(`${doneCount}/${allTasks.length} nhiệm vụ xong`, `${doneCount}/${allTasks.length} tasks done`) : tr(`${allTasks.length} nhiệm vụ`, `${allTasks.length} tasks`)} · {confirmed ? tr("Đang áp dụng", "Active") : tr("Bản nháp, chưa áp dụng", "Draft, not active yet")}
+          <h1 className="sr-only">{tr(...TITLE)}</h1>
+          <p className="text-xl font-semibold text-ink-900">{range}</p>
+          <p className="mt-0.5 text-sm text-ink-500" role="status">
+            {doneCount > 0 ? tr(`${doneCount}/${allTasks.length} nhiệm vụ xong`, `${doneCount}/${allTasks.length} tasks done`) : tr(`${allTasks.length} nhiệm vụ`, `${allTasks.length} tasks`)} · {confirmed ? tr("Đang áp dụng", "Active") : tr("Bản nháp, chưa áp dụng", "Draft, not active yet")}
           </p>
         </header>
-        <div className="flex w-full items-center gap-2 sm:w-auto">
+        <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-3">
+          <Segmented
+            className="hidden sm:flex"
+            label={tr("Cách xem lịch", "Calendar view")}
+            value={view}
+            onChange={setView}
+            options={[["week", tr("Tuần", "Week")], ["hours", tr("Theo giờ", "By hour")], ["weeks", tr("Nhiều tuần", "Many weeks")]]}
+          />
           <DropMenu
             label={moving ? tr("Đang xếp lại…", "Rescheduling…") : tr("Chỉnh lịch", "Adjust")}
             items={[
@@ -1052,16 +1061,8 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 empty:hidden">
-        <Segmented
-          className="hidden sm:flex"
-          label={tr("Cách xem lịch", "Calendar view")}
-          value={view}
-          onChange={setView}
-          options={[["week", tr("Tuần", "Week")], ["hours", tr("Theo giờ", "By hour")], ["weeks", tr("Nhiều tuần", "Many weeks")]]}
-        />
-        {/* Only the rules that need the student's attention; when all pass there is nothing to read. */}
-        {failed.length > 0 && (
+      {/* Only the rules that need the student's attention; when all pass there is nothing to read. */}
+      {failed.length > 0 && (
           <ul className="min-w-0 space-y-1 text-sm" aria-label={tr("Cần chú ý", "Needs attention")}>
             {failed.map((r) => (
               <li key={r.id} className={`flex items-start gap-2 [overflow-wrap:anywhere] ${r.blocking ? "text-rose-700" : "text-amber-800"}`}>
@@ -1074,8 +1075,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
               </li>
             ))}
           </ul>
-        )}
-      </div>
+      )}
 
       <div className={selected ? "grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px]" : ""}>
         <section aria-label={tr("Lịch tuần", "Week calendar")} className="min-w-0">
