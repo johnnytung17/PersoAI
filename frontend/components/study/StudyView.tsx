@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, FileText, Info, RotateCcw, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Info, MessageSquareText, RotateCcw, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Insights, type SkillStat, type TopicLevel } from "@/components/insights/InsightsPanel";
@@ -273,6 +273,15 @@ export function StudyView() {
           </div>
         </section>
       )}
+
+      <Link href="/luyen-tap/giang-lai" className="card focus-ring mb-5 flex items-center gap-3 p-4 hover:border-indigo-600">
+        <MessageSquareText className="h-5 w-5 shrink-0 text-indigo-600" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-ink-900">{tr("Giảng lại cho AI", "Teach it back to the AI")}</span>
+          <span className="block text-sm text-ink-500">{tr("Tự giải thích một chủ đề, xem ý nào đúng, thiếu, sai theo tài liệu của bạn.", "Explain a topic in your own words and see what is right, missing or wrong according to your materials.")}</span>
+        </span>
+        <ChevronRight className="h-5 w-5 shrink-0 text-ink-400" aria-hidden />
+      </Link>
 
       <div className="mb-5">
         <QuestionBankPanel course={courseId} courseName={course?.name ?? ""} provided={data.provided} onChanged={() => void load(courseId)} chapters={data.chapters} placement={data.placement} hasDocs={data.documents.length > 0} open={bankOpen} onOpenChange={setBankOpen} />

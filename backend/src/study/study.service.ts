@@ -317,7 +317,7 @@ export class StudyService {
     return Number(r.n);
   }
 
-  private docs(uid: string, course: string): Promise<Doc[]> {
+  docs(uid: string, course: string): Promise<Doc[]> {
     return this.db.query<Doc>(
       `SELECT id, name FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL)
         ORDER BY (owner_id IS NULL), id`,
@@ -653,13 +653,13 @@ export class StudyService {
     return { items: await this.quiz.itemsById(uid, newIds), requested: count };
   }
 
-  private async courseName(course: string): Promise<string> {
+  async courseName(course: string): Promise<string> {
     const [c] = await this.db.query<{ name: string }>('SELECT name FROM course WHERE id = $1', [course]);
     return c?.name ?? '';
   }
 
   /** Split a document into topics once per student; the mapping disappears with the document (ON DELETE CASCADE). */
-  private async ensureTopics(uid: string, course: string, courseName: string, doc: Doc): Promise<void> {
+  async ensureTopics(uid: string, course: string, courseName: string, doc: Doc): Promise<void> {
     const have = await this.db.query('SELECT 1 FROM topic_source WHERE user_id = $1 AND document_id = $2 LIMIT 1', [uid, doc.id]);
     if (have.length) return;
     const known = await this.topics(uid, course);
@@ -695,7 +695,7 @@ export class StudyService {
   }
 
   /** Call a /study endpoint of ai-service and log its LLM usage under `purpose`. */
-  private async ai<T>(uid: string, purpose: string, path: string, body: unknown, doing = 'tạo được câu hỏi'): Promise<T> {
+  async ai<T>(uid: string, purpose: string, path: string, body: unknown, doing = 'tạo được câu hỏi'): Promise<T> {
     let res: Response;
     try {
       res = await fetch(`${this.pyUrl}${path}`, {
@@ -712,7 +712,7 @@ export class StudyService {
     if (!res.ok || !json) {
       const { code, message } = json?.detail ?? {};
       this.logger.warn(`${purpose}: HTTP ${res.status} ${code ?? ''}`);
-      if (code === 'llm_disabled') throw new ServiceUnavailableException('Chưa cấu hình khoá API cho AI nên chưa tạo được câu hỏi.');
+      if (code === 'llm_disabled') throw new ServiceUnavailableException(`Chưa cấu hình khoá API cho AI nên chưa ${doing}.`);
       if (code === 'budget_exceeded') throw new HttpException('Tạm hết hạn mức LLM. Bạn thử lại sau.', 429);
       if (code === 'no_result' || code === 'no_chunks' || code === 'model_refusal') throw new HttpException(message ?? 'Chưa tạo được câu hỏi từ tài liệu này.', 422);
       throw new BadGatewayException('AI chưa trả về kết quả hợp lệ. Bạn thử lại nhé.');
