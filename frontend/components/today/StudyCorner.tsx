@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { api, API_URL } from "@/lib/api";
 import { onGotoPage, reportViewing } from "@/lib/assistant";
 import { keyPoints, slideDeck } from "@/lib/mock";
-import { FocusScreen } from "@/components/ui/FocusScreen";
 import { LessonView, type Lesson } from "./LessonView";
 import { TaskBrief, type Task } from "./TaskCard";
 import { WrittenPanel } from "./WrittenPanel";
@@ -193,15 +192,14 @@ function storedMode(): Mode {
  * Study Corner of a real task: shows the pages of the task's PDF as slides (rendered by ai-service from the student's own file).
  * When the task has no document, or the original PDF is not available (an older upload, or a .docx/.txt), it falls back to the task summary.
  * A document with a condensed lesson also offers it (Slides | Condensed); the last choice is remembered in this browser.
- * The written exercises of that lesson open on their own full screen, over whichever of the two is shown.
+ * The written exercises of that lesson take the place of the whole corner; the page around it is up to the parent (`practising`).
  */
-export function TaskStudyCorner({ task, courseId }: { task: Task; courseId?: string | null }) {
+export function TaskStudyCorner({ task, courseId, practising, onPractise }: { task: Task; courseId?: string | null; practising: boolean; onPractise: () => void }) {
   const { tr } = useLang();
   const [doc, setDoc] = useState<{ id: string; name: string; total: number } | null | "loading">("loading");
 
   const [lessons, setLessons] = useState<{ doc: string; list: Lesson[] } | null>(null);
   const [mode, setMode] = useState<Mode>("slide");
-  const [practising, setPractising] = useState(false);
   const [startPage, setStartPage] = useState(1);
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => setMode(storedMode()), []);
@@ -259,22 +257,24 @@ export function TaskStudyCorner({ task, courseId }: { task: Task; courseId?: str
   const formats: Mode[] = doc ? ["slide", "lesson"] : ["lesson"];
   const tab = (on: boolean) => `focus-ring rounded-md px-4 py-1.5 text-sm font-semibold ${on ? "bg-indigo-600 text-white" : "text-indigo-600 hover:bg-indigo-50"}`;
   return (
-    <div ref={top} className="scroll-mt-24 space-y-5">
+    <div ref={top} className="scroll-mt-24">
+      {/* Hidden, not removed, while the exercises are open: the slide page and the lesson stay where they were. */}
+      <div className={practising ? "hidden" : "space-y-5"}>
       {list.length > 0 && (doc || exercises.length > 0) && (
         <div role="group" aria-label={tr("Cách học", "Study format")} className="inline-flex rounded-lg border border-line-strong p-0.5">
           {formats.map((m) => (
             <button
               key={m}
               type="button"
-              aria-pressed={!practising && (showLesson ? "lesson" : "slide") === m}
+              aria-pressed={(showLesson ? "lesson" : "slide") === m}
               onClick={() => choose(m)}
-              className={tab(!practising && (showLesson ? "lesson" : "slide") === m)}
+              className={tab((showLesson ? "lesson" : "slide") === m)}
             >
               {m === "slide" ? "Slide" : tr("Tinh gọn", "Condensed")}
             </button>
           ))}
           {exercises.length > 0 && (
-            <button type="button" aria-haspopup="dialog" onClick={() => setPractising(true)} className={tab(practising)}>
+            <button type="button" onClick={onPractise} className={tab(false)}>
               {tr("Bài tập", "Exercises")}
             </button>
           )}
@@ -302,14 +302,15 @@ export function TaskStudyCorner({ task, courseId }: { task: Task; courseId?: str
       {/* Kept mounted while the slides are shown, so a half-written answer is not lost. */}
       {list.length > 0 && (
         <div className={showLesson ? "space-y-5" : "hidden"}>
-          <LessonView key={task.material} lessons={list} onSlide={doc ? openSlide : undefined} onPractise={() => setPractising(true)} />
+          <LessonView key={task.material} lessons={list} onSlide={doc ? openSlide : undefined} onPractise={onPractise} />
           <TaskBrief task={task} />
         </div>
       )}
+      </div>
       {exercises.length > 0 && (
-        <FocusScreen key={task.material} open={practising} onClose={() => setPractising(false)} title={list.length === 1 ? `${tr("Bài tập", "Exercises")} · ${list[0].title}` : tr("Bài tập", "Exercises")}>
+        <div key={task.material} className={practising ? "" : "hidden"}>
           <WrittenPanel exercises={exercises} sections={list.flatMap((l) => l.sections)} />
-        </FocusScreen>
+        </div>
       )}
     </div>
   );
