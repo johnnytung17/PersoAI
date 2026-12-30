@@ -32,7 +32,7 @@ function TaskDonut({ d }: { d: ChartData }) {
   const { tr } = useLang();
   const rest = Math.max(d.total - d.done - d.overdue, 0);
   const parts = [
-    { label: tr("Hoàn thành", "Completed"), value: d.done, cls: "text-indigo-600", dot: "bg-indigo-600" },
+    { label: tr("Hoàn thành", "Completed"), value: d.done, cls: "text-indigo-600 dark:text-[#0A66E5]", dot: "bg-indigo-600" },
     { label: tr("Quá hạn", "Overdue"), value: d.overdue, cls: "text-rose-500", dot: "bg-rose-500" },
     { label: tr("Chưa đến hạn / bỏ qua", "Not due / skipped"), value: rest, cls: "text-slate-300", dot: "bg-slate-300" },
   ];
@@ -101,7 +101,7 @@ function DailyBars({ d }: { d: NonNullable<ChartData["daily"]> }) {
       <h2 className="text-base font-semibold text-ink-900 sm:text-lg">{tr("Phút học mỗi ngày", "Study minutes per day")}</h2>
       <p className="mt-1 flex flex-wrap gap-x-4 text-sm text-ink-500">
         <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-sm bg-blue-200" aria-hidden />
+          <span className="h-2.5 w-2.5 rounded-sm bg-blue-200 dark:bg-blue-300/50" aria-hidden />
           {tr("Dự kiến", "Planned")}
         </span>
         <span className="flex items-center gap-1.5">
@@ -116,7 +116,7 @@ function DailyBars({ d }: { d: NonNullable<ChartData["daily"]> }) {
             <p className="mb-1 h-4 text-[11px] font-semibold text-ink-700">{x.logged > 0 ? x.logged : ""}</p>
             <div className="flex items-end gap-1" style={{ height: H }}>
               <motion.div
-                className="w-3 rounded-t bg-blue-200 sm:w-5"
+                className="w-3 rounded-t bg-blue-200 dark:bg-blue-300/50 sm:w-5"
                 initial={{ height: 0 }}
                 animate={{ height: (x.planned / max) * H }}
                 transition={{ duration: 0.7, delay: 0.04 * i, ease: [0.22, 1, 0.36, 1] }}

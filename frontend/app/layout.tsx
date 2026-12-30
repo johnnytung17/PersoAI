@@ -6,6 +6,7 @@ import "@fontsource/be-vietnam-pro/700.css";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { AppShell } from "@/components/shell/AppShell";
+import { themeScript } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: "PersoAI — Trợ lý học tập cá nhân",
@@ -20,7 +21,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="vi">
+    <html lang="vi" suppressHydrationWarning>
+      <head>
+        {/* Runs before the first paint, so a dark-theme page never flashes white. */}
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body className="font-sans">
         <Providers>
           <AppShell>{children}</AppShell>

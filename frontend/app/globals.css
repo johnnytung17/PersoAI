@@ -93,6 +93,26 @@ body {
 .code-dark .text-emerald-700,
 .code-dark .text-emerald-600 { color: #6fdcaa; }
 
+/* In the dark theme the code window is as dark as the page, so a line marks where it starts. */
+:root.dark .code-dark {
+  box-shadow: inset 1px 0 #2f3749;
+}
+
+/* A shadow hardly shows on a dark page: menus, sheets and dialogs get an edge, and a darker veil behind them. */
+:root.dark .shadow-lift,
+:root.dark .shadow-2xl {
+  box-shadow: 0 0 0 1px #2e3646, 0 8px 24px rgb(0 0 0 / 0.55);
+}
+:root.dark .bg-ink-900\/30,
+:root.dark .bg-ink-900\/40 {
+  background-color: rgb(0 0 0 / 0.62);
+}
+
+/* Slide pages are large white sheets: take the glare off them on the dark page. */
+:root.dark img[src*="/api/documents/"][src*="/page/"] {
+  filter: brightness(0.9);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -403,7 +403,7 @@ export function QuizSummary({
         <>
           <div className="relative mt-2 h-2 rounded-full bg-line" role="progressbar" aria-label={tr(`Mục tiêu đúng ${goal.need}/${goal.total} câu`, `Goal: ${goal.need}/${goal.total} correct`)} aria-valuemin={0} aria-valuemax={goal.total} aria-valuenow={correct}>
             <span className={`absolute inset-y-0 left-0 rounded-full ${state === "met" ? "bg-emerald-600" : "bg-amber-500"}`} style={{ width: `${Math.min(100, (correct / goal.total) * 100)}%` }} />
-            <span className="absolute -top-1 h-4 w-0.5 bg-ink-900" style={{ left: `${Math.min(99.5, (goal.need / goal.total) * 100)}%` }} />
+            <span className="absolute -top-1 h-4 w-0.5 bg-ink-900 dark:bg-slate-500" style={{ left: `${Math.min(99.5, (goal.need / goal.total) * 100)}%` }} />
           </div>
           <p className="mt-1.5 text-xs text-ink-500">{tr(`Vạch đen là mục tiêu ${goal.need} câu, tính theo lần làm đầu.`, `The black mark is the goal of ${goal.need}, counted on the first attempt.`)}</p>
         </>

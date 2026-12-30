@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import { BookOpen, CalendarDays, Camera, ChevronDown, House, LogOut, Menu, PencilLine, Sparkles, X, type LucideIcon } from "lucide-react";
+import { BookOpen, CalendarDays, Camera, ChevronDown, House, LogOut, Menu, Moon, PencilLine, Sparkles, Sun, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +14,7 @@ import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
 import { useLang, type Pair } from "@/lib/i18n";
 import { accountItems, navItems, pageTitles, type NavItem } from "@/lib/mock";
+import { useTheme } from "@/lib/theme";
 import { Footer } from "./Footer";
 import { LangToggle } from "./LangToggle";
 import { NotificationBell } from "./NotificationBell";
@@ -41,7 +42,39 @@ function Logo() {
   );
 }
 
-// Avatar menu: change avatar, profile, redo survey, privacy, log out.
+/** Light / dark, picked inside the account menu. The choice belongs to this browser, not to the account. */
+function ThemeChoice() {
+  const { theme, setTheme } = useTheme();
+  const { tr } = useLang();
+  const options = [
+    { value: "light", icon: Sun, label: tr("Sáng", "Light") },
+    { value: "dark", icon: Moon, label: tr("Tối", "Dark") },
+  ] as const;
+  return (
+    <div role="group" aria-label={tr("Giao diện", "Theme")} className="flex items-center justify-between gap-2 border-t border-line px-4 py-2">
+      <span className="text-sm text-ink-700" aria-hidden>
+        {tr("Giao diện", "Theme")}
+      </span>
+      <div className="flex gap-0.5 rounded-lg border border-line-strong p-0.5">
+        {options.map(({ value, icon: Icon, label }) => (
+          <button
+            key={value}
+            type="button"
+            role="menuitemradio"
+            aria-checked={theme === value}
+            onClick={() => setTheme(value)}
+            className={`focus-ring flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold ${theme === value ? "bg-indigo-50 text-indigo-700" : "text-ink-500 hover:text-ink-900"}`}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden />
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Avatar menu: theme, change avatar, profile, redo survey, privacy, log out.
 function AccountMenu() {
   const [open, setOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
@@ -112,6 +145,7 @@ function AccountMenu() {
               {tr(...item.label)}
             </Link>
           ))}
+          <ThemeChoice />
           <Link role="menuitem" href="/dang-nhap" onClick={logout} className="focus-ring flex items-center gap-2 border-t border-line px-4 py-2.5 text-sm text-ink-700 hover:bg-rose-50 hover:text-rose-700">
             <LogOut className="h-4 w-4" aria-hidden />
             {tr("Đăng xuất", "Log out")}
@@ -188,7 +222,7 @@ function Header({ pathname }: { pathname: string }) {
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-white">
-      <div className="mx-auto flex h-16 max-w-page items-center gap-3 px-4 sm:gap-6 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-page items-center gap-3 px-4 sm:gap-6 sm:px-6 lg:gap-3 lg:px-8 xl:gap-6">
         {/* Students have the bottom menu on narrow screens (BottomNav); a mentor has two pages and keeps this one. */}
         {isMentor && (
         <button
@@ -211,7 +245,7 @@ function Header({ pathname }: { pathname: string }) {
                   <Link
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`focus-ring flex items-center whitespace-nowrap px-3 text-sm font-semibold transition-colors ${
+                    className={`focus-ring flex items-center whitespace-nowrap px-2 xl:px-3 text-sm font-semibold transition-colors ${
                       active ? "text-indigo-600" : "text-ink-700 hover:text-indigo-600"
                     }`}
                   >
@@ -220,7 +254,7 @@ function Header({ pathname }: { pathname: string }) {
                   {active && (
                     <motion.span
                       layoutId="nav-underline"
-                      className="absolute inset-x-3 bottom-0 h-[3px] rounded-t bg-indigo-600"
+                      className="absolute inset-x-2 xl:inset-x-3 bottom-0 h-[3px] rounded-t bg-indigo-600"
                       transition={{ type: "spring", stiffness: 500, damping: 40 }}
                       aria-hidden
                     />
@@ -230,7 +264,7 @@ function Header({ pathname }: { pathname: string }) {
             })}
           </ul>
         </nav>
-        <div className="ml-auto flex items-center gap-2 sm:gap-4">
+        <div className="ml-auto flex items-center gap-2 sm:gap-4 lg:gap-2 xl:gap-4">
           {!isMentor && (
             <div className="hidden 2xl:block">
               <CourseAndStatus />
