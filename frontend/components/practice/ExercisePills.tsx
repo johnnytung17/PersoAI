@@ -16,7 +16,7 @@ export function ExercisePills({ list, currentId, onPick, label }: { list: { id: 
             onClick={() => onPick(e.id)}
             aria-current={e.id === currentId ? "step" : undefined}
             className={`focus-ring inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors ${
-              e.id === currentId ? "border-indigo-600 bg-indigo-600 text-white" : "border-line-strong text-ink-700 hover:border-ink-500"
+              e.id === currentId ? "border-indigo-600 bg-indigo-600 text-white" : "border-line-strong bg-white text-ink-700 hover:border-ink-500"
             }`}
           >
             {e.status === "Đạt" ? (
