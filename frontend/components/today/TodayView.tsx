@@ -84,6 +84,16 @@ export function TodayView() {
   const steps = sessionSteps.filter((s) => (s.key !== "retest" || hasRetest) && (s.key !== "practice" || hasPractice));
   const weekLabel = firstWeek && !real ? "Tuần 1 · 0/5 nhiệm vụ xong" : today.weekLabel;
   const [current, setCurrent] = useState<SessionStepKey>(steps[0].key);
+  // The written exercises of the Study Corner are open: the page narrows to them, as it does for the SQL practice.
+  const [practising, setPractising] = useState(false);
+  useEffect(() => setPractising(false), [current, task.id]);
+  useEffect(() => {
+    if (!practising) return;
+    window.scrollTo({ top: 0 });
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.isComposing && setPractising(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [practising]);
   const [state, setState] = useState<Record<SessionStepKey, StepState>>({ retest: "todo", study: "todo", practice: "todo", log: "todo", quiz: "todo" });
   const [retestResults, setRetestResults] = useState<QuizResult[] | null>(null);
   const [quizResults, setQuizResults] = useState<QuizResult[] | null>(null);
@@ -236,7 +246,8 @@ export function TodayView() {
   const quizPending = !quizResults && quizCount > 0;
   const folded = task.status === "Xong" && !quizPending && reviewTask !== task.id;
   const coding = current === "practice" && hasPractice && !retestPending; // the editor needs the whole width
-  const focus = coding || (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
+  const writing = practising && current === "study";
+  const focus = coding || writing || (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
   // Answers given today are kept per task, so switching steps or reloading does not lose them.
   const quizKey = (kind: string) => (storeKey ? `${storeKey}.${kind}.${today.dateLabel}` : undefined);
 
@@ -289,15 +300,15 @@ export function TodayView() {
 
   return (
     <div className={focus ? "" : columns}>
-      <div className={`min-w-0 ${coding ? "max-w-[1200px]" : "max-w-[800px]"} ${focus ? "mx-auto" : ""}`}>
+      <div className={`min-w-0 ${coding || writing ? "max-w-[1200px]" : "max-w-[800px]"} ${focus ? "mx-auto" : ""}`}>
       {focus ? (
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-3">
-          <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => (current === "retest" ? setRedoing(false) : goTo(retestPending ? "retest" : "study"))}>
+          <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => (writing ? setPractising(false) : current === "retest" ? setRedoing(false) : goTo(retestPending ? "retest" : "study"))}>
             <ArrowLeft className="h-4 w-4" aria-hidden />
             {tr("Thoát bài", "Exit")}
           </button>
           <p className="ml-auto min-w-0 text-sm text-ink-500 [overflow-wrap:anywhere]">
-            {task.title} · {tr(...stepMeta.label)}
+            {task.title} · {writing ? tr("Bài tập", "Exercises") : tr(...stepMeta.label)}
           </p>
         </div>
       ) : (
@@ -334,7 +345,7 @@ export function TodayView() {
             {tr(...stepMeta.label)}
           </h2>
 
-          {retestPending && current !== "retest" && (
+          {retestPending && current !== "retest" && !writing && (
             <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm" role="status">
               <span className="min-w-[220px] flex-1 text-ink-900">
                 {tr(`Còn ${retestLive?.length ?? 0} câu sai từ buổi trước cần làm lại trước nội dung mới của môn này.`, `${retestLive?.length ?? 0} wrong answers from last session must be redone before new content in this course.`)}
@@ -390,8 +401,8 @@ export function TodayView() {
 
           {current === "study" && !folded && (
             <div className="space-y-5">
-              {real ? <TaskStudyCorner task={task} courseId={today.courseId} /> : <StudyCorner />}
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              {real ? <TaskStudyCorner task={task} courseId={today.courseId} practising={writing} onPractise={() => setPractising(true)} /> : <StudyCorner />}
+              <div className={writing ? "hidden" : "flex flex-wrap items-center gap-x-4 gap-y-2"}>
                 <button type="button" className="btn-primary" onClick={() => complete("study")}>
                   {tr("Đã đọc xong, sang", "Done reading, go to")} {steps[stepIndex + 1] ? tr(...steps[stepIndex + 1].label) : tr("bước tiếp", "the next step")}
                   <ChevronRight className="h-4 w-4" aria-hidden />
