@@ -382,7 +382,7 @@ export function TodayView() {
 
           {current === "practice" && (
             <div className="space-y-5">
-              <PracticePanel onPassedChange={(passed, total) => setPractice({ passed, total })} />
+              <PracticePanel key={task.id} task={real ? task.id : undefined} onPassedChange={(passed, total) => setPractice({ passed, total })} />
               <div className="border-t border-line pt-4">
                 <button type="button" className="btn-primary" onClick={() => complete("practice")}>
                   {tr("Kết thúc thực hành", "Finish practice")}

@@ -45,6 +45,17 @@ const SCHEMA = [
 const EXERCISE_SELECT = `SELECT e.id, e.course_id, e.kind, e.level, e.prompt, e.reference_sql, e.check_sql, e.order_matters, e.hint_concept, t.name AS topic
   FROM exercise e LEFT JOIN topic t ON t.id = e.topic_id`;
 
+// Tasks carry no topic of their own, so the bank topics a task is about are read from its title and expected output
+// (2 = basic SQL, 3 = JOIN, 4 = GROUP BY).
+const TOPIC_WORDS: [number, RegExp][] = [
+  [2, /\bselect\b|\bwhere\b|order by|\binsert\b|\bupdate\b|\bdelete\b|sql cơ bản|basic sql/i],
+  [3, /\bjoin\b|phép nối|nối bảng|phép kết nối/i],
+  [4, /group by|\bhaving\b|gom nhóm|hàm gộp|aggregat/i],
+];
+const DML_WORDS = /\binsert\b|\bupdate\b|\bdelete\b/i;
+const DEFAULT_TOPIC = 3; // nothing recognised: the JOIN exercises
+const TASK_EXERCISES = 5;
+
 function cell(v: unknown): string {
   return display(v);
 }
@@ -145,6 +156,31 @@ export class PracticeService {
     );
   }
 
+  /**
+   * Gives a database-course task its exercises the first time they are asked for, so attempts have a task to belong to.
+   * Exercises not passed yet come first, taken in turn from each topic the task mentions.
+   */
+  private async linkExercises(uid: string, taskId: number): Promise<void> {
+    const [t] = await this.db.query<{ text: string }>(
+      `SELECT t.title || ' ' || COALESCE(t.output, '') AS text FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
+       WHERE t.id = $1 AND g.user_id = $2 AND g.course_id = 'csdl' AND NOT EXISTS (SELECT 1 FROM task_exercise te WHERE te.task_id = t.id)`,
+      [taskId, uid],
+    );
+    if (!t) return;
+    const named = TOPIC_WORDS.filter(([, words]) => words.test(t.text)).map(([topic]) => topic);
+    await this.db.query(
+      `INSERT INTO task_exercise (task_id, exercise_id, position)
+       SELECT $2, id, ROW_NUMBER() OVER (ORDER BY turn, topic_id) FROM (
+         SELECT e.id, e.topic_id, ROW_NUMBER() OVER (PARTITION BY e.topic_id ORDER BY done, (e.kind = 'sql_dml') = $4 DESC, e.id) AS turn
+         FROM (SELECT x.id, x.topic_id, x.kind,
+                      EXISTS (SELECT 1 FROM exercise_attempt a WHERE a.user_id = $1 AND a.exercise_id = x.id AND a.action = 'submit' AND a.passed) AS done
+               FROM exercise x WHERE x.owner_id IS NULL AND x.status = 'active' AND x.kind IN ('sql_select', 'sql_dml') AND x.topic_id = ANY($3)) e
+       ) picked ORDER BY turn, topic_id LIMIT ${TASK_EXERCISES}
+       ON CONFLICT DO NOTHING`,
+      [uid, taskId, named.length ? named : [DEFAULT_TOPIC], DML_WORDS.test(t.text)],
+    );
+  }
+
   async list(uid: string, taskParam?: string) {
     await this.ensureBank();
     let taskId: number | null = null;
@@ -152,7 +188,10 @@ export class PracticeService {
     const wanted = Number(taskParam);
     if (Number.isInteger(wanted)) {
       const own = await this.db.query(`SELECT t.id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`, [wanted, uid]);
-      if (own.length) taskId = wanted;
+      if (own.length) {
+        taskId = wanted;
+        await this.linkExercises(uid, wanted);
+      }
     }
     if (taskId === null) {
       const latest = await this.db.query<{ task_id: number }>(
@@ -171,7 +210,7 @@ export class PracticeService {
       );
     }
     if (!rows.length) {
-      // No exercises linked to the student's tasks yet (a new student): five standard JOIN exercises.
+      // No task to link exercises to (no plan yet, or another course's task): five standard JOIN exercises.
       taskId = null;
       rows = await this.db.query<ExerciseRow>(
         `${EXERCISE_SELECT} WHERE e.owner_id IS NULL AND e.status = 'active' AND e.kind IN ('sql_select', 'sql_dml') AND e.topic_id = 3 ORDER BY e.id LIMIT 5`,
