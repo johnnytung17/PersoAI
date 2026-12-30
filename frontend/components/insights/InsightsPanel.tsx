@@ -150,7 +150,7 @@ export function InsightsPanel({ data, who = "self" }: { data: Insights; who?: "s
                 <caption className="sr-only">{tr("Kết quả theo chủ đề", "Results by topic")}</caption>
                 <thead className="bg-muted text-ink-500">
                   <tr>
-                    {[tr("Chủ đề", "Topic"), "Quiz", tr("Thực hành SQL", "SQL practice"), tr("Làm lại", "Redo"), tr("Đánh giá", "Level")].map((h) => (
+                    {[tr("Chủ đề", "Topic"), "Quiz", "Lab SQL", tr("Làm lại", "Redo"), tr("Đánh giá", "Level")].map((h) => (
                       <th key={h} scope="col" className="px-4 py-2.5 font-semibold">
                         {h}
                       </th>

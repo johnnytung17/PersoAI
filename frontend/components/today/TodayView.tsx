@@ -63,14 +63,16 @@ export function TodayView() {
   openTask.current = task.id;
   const hasRetest = real && (retestLive?.length ?? 0) > 0;
   // What this course practises: chosen per course; until the answer arrives only the database course has the step.
-  const [setting, setSetting] = useState<{ courseId: string; language: PracticeLanguage } | null>(null);
-  const known = setting && setting.courseId === today.courseId ? setting : null;
+  const [setting, setSetting] = useState<{ courseId: string; language: PracticeLanguage; usesSql?: boolean; taskId?: string } | null>(null);
+  const known = setting && setting.courseId === today.courseId && setting.taskId === task.id ? setting : null;
   const practiceLanguage: PracticeLanguage = !real ? "sql" : known ? known.language : today.courseId === DEFAULT_COURSE ? "sql" : "none";
-  const hasPractice = practiceLanguage !== "none";
+  // An SQL course has a Lab only once the task has reached SQL; before that it is offered as optional practice.
+  const sqlLater = real && known?.language === "sql" && !known.usesSql;
+  const hasPractice = real ? !!known && practiceLanguage !== "none" && !sqlLater : true;
   useEffect(() => {
     if (!real || !today.hasTask) return;
     let alive = true;
-    api<{ courseId: string; language: PracticeLanguage }>(`/practice/setting?task=${task.id}`).then((r) => alive && r && setSetting(r));
+    api<{ courseId: string; language: PracticeLanguage; usesSql: boolean }>(`/practice/setting?task=${task.id}`).then((r) => alive && r && setSetting({ ...r, taskId: task.id }));
     return () => {
       alive = false;
     };
@@ -78,7 +80,7 @@ export function TodayView() {
   async function changeLanguage(language: CodeLanguage) {
     if (!known) return;
     const res = await apiOrError<{ courseId: string; language: PracticeLanguage }>("/practice/setting", { method: "PUT", body: { courseId: known.courseId, language } });
-    if (res.data) setSetting(res.data);
+    if (res.data) setSetting({ ...known, language: res.data.language });
     else toast.show(res.error ?? tr("Chưa đổi được ngôn ngữ.", "Could not change the language."));
   }
   const steps = sessionSteps.filter((s) => (s.key !== "retest" || hasRetest) && (s.key !== "practice" || hasPractice));
@@ -86,7 +88,11 @@ export function TodayView() {
   const [current, setCurrent] = useState<SessionStepKey>(steps[0].key);
   // The written exercises of the Study Corner are open: the page narrows to them, as it does for the SQL practice.
   const [practising, setPractising] = useState(false);
-  useEffect(() => setPractising(false), [current, task.id]);
+  const [extraLab, setExtraLab] = useState(false); // optional SQL practice, open from the Study Corner
+  useEffect(() => {
+    setPractising(false);
+    setExtraLab(false);
+  }, [current, task.id]);
   useEffect(() => {
     if (!practising) return;
     window.scrollTo({ top: 0 });
@@ -247,7 +253,9 @@ export function TodayView() {
   const folded = task.status === "Xong" && !quizPending && reviewTask !== task.id;
   const coding = current === "practice" && hasPractice && !retestPending; // the editor needs the whole width
   const writing = practising && current === "study";
-  const focus = coding || writing || (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
+  const extraOpen = extraLab && current === "study";
+  const wide = coding || writing || extraOpen;
+  const focus = wide || (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
   // Answers given today are kept per task, so switching steps or reloading does not lose them.
   const quizKey = (kind: string) => (storeKey ? `${storeKey}.${kind}.${today.dateLabel}` : undefined);
 
@@ -300,15 +308,15 @@ export function TodayView() {
 
   return (
     <div className={focus ? "" : columns}>
-      <div className={`min-w-0 ${coding || writing ? "max-w-[1200px]" : "max-w-[800px]"} ${focus ? "mx-auto" : ""}`}>
+      <div className={`min-w-0 ${wide ? "max-w-[1200px]" : "max-w-[800px]"} ${focus ? "mx-auto" : ""}`}>
       {focus ? (
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-3">
-          <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => (writing ? setPractising(false) : current === "retest" ? setRedoing(false) : goTo(retestPending ? "retest" : "study"))}>
+          <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => (extraOpen ? setExtraLab(false) : writing ? setPractising(false) : current === "retest" ? setRedoing(false) : goTo(retestPending ? "retest" : "study"))}>
             <ArrowLeft className="h-4 w-4" aria-hidden />
             {tr("Thoát bài", "Exit")}
           </button>
           <p className="ml-auto min-w-0 text-sm text-ink-500 [overflow-wrap:anywhere]">
-            {task.title} · {writing ? tr("Bài tập", "Exercises") : tr(...stepMeta.label)}
+            {task.title} · {extraOpen ? tr("Luyện thêm SQL", "Extra SQL practice") : writing ? tr("Bài tập", "Exercises") : tr(...stepMeta.label)}
           </p>
         </div>
       ) : (
@@ -330,7 +338,7 @@ export function TodayView() {
             steps={steps.map((s) => ({
               key: s.key,
               label:
-                s.key === "retest" ? tr(`Làm lại ${retestLive?.length ?? 0} câu`, `Redo ${retestLive?.length ?? 0}`) : s.key === "study" ? tr("Đọc tài liệu", "Read") : s.key === "practice" ? (practice.passed ? tr(`Thực hành ${practice.passed}/${practice.total}`, `Practice ${practice.passed}/${practice.total}`) : tr("Thực hành", "Practice")) : s.key === "log" ? tr("Nhật ký", "Log") : quizSize ? tr(`Luyện ${quizSize} câu`, `Quiz: ${quizSize}`) : tr("Bài luyện", "Quiz"),
+                s.key === "retest" ? tr(`Làm lại ${retestLive?.length ?? 0} câu`, `Redo ${retestLive?.length ?? 0}`) : s.key === "study" ? tr("Đọc tài liệu", "Read") : s.key === "practice" ? (practice.passed ? `Lab ${practice.passed}/${practice.total}` : "Lab") : s.key === "log" ? tr("Nhật ký", "Log") : quizSize ? tr(`Luyện ${quizSize} câu`, `Quiz: ${quizSize}`) : tr("Bài luyện", "Quiz"),
               done: state[s.key] !== "todo",
               active: s.key === current,
               locked: retestPending && s.key !== "retest",
@@ -345,7 +353,7 @@ export function TodayView() {
             {tr(...stepMeta.label)}
           </h2>
 
-          {retestPending && current !== "retest" && !writing && (
+          {retestPending && current !== "retest" && !writing && !extraOpen && (
             <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm" role="status">
               <span className="min-w-[220px] flex-1 text-ink-900">
                 {tr(`Còn ${retestLive?.length ?? 0} câu sai từ buổi trước cần làm lại trước nội dung mới của môn này.`, `${retestLive?.length ?? 0} wrong answers from last session must be redone before new content in this course.`)}
@@ -401,8 +409,21 @@ export function TodayView() {
 
           {current === "study" && !folded && (
             <div className="space-y-5">
-              {real ? <TaskStudyCorner task={task} courseId={today.courseId} practising={writing} onPractise={() => setPractising(true)} /> : <StudyCorner />}
-              <div className={writing ? "hidden" : "flex flex-wrap items-center gap-x-4 gap-y-2"}>
+              {/* Hidden, not removed, under the extra practice, so the slide page and the written answers stay. */}
+              <div className={extraOpen ? "hidden" : ""}>
+                {real ? <TaskStudyCorner task={task} courseId={today.courseId} practising={writing} onPractise={() => setPractising(true)} /> : <StudyCorner />}
+              </div>
+              {extraOpen && <PracticePanel key={task.id} task={task.id} extra />}
+              {sqlLater && !writing && !extraOpen && (
+                <p className="text-sm text-ink-500">
+                  {tr("Bài này chưa dùng SQL.", "This lesson does not use SQL yet.")}{" "}
+                  <button type="button" className="focus-ring inline-flex items-center gap-1 rounded font-semibold text-indigo-600 hover:underline" onClick={() => { setExtraLab(true); window.scrollTo({ top: 0 }); }}>
+                    {tr("Luyện thêm SQL", "Extra SQL practice")}
+                    <ChevronRight className="h-4 w-4" aria-hidden />
+                  </button>
+                </p>
+              )}
+              <div className={writing || extraOpen ? "hidden" : "flex flex-wrap items-center gap-x-4 gap-y-2"}>
                 <button type="button" className="btn-primary" onClick={() => complete("study")}>
                   {tr("Đã đọc xong, sang", "Done reading, go to")} {steps[stepIndex + 1] ? tr(...steps[stepIndex + 1].label) : tr("bước tiếp", "the next step")}
                   <ChevronRight className="h-4 w-4" aria-hidden />
@@ -421,7 +442,7 @@ export function TodayView() {
               )}
               <div className="border-t border-line pt-4">
                 <button type="button" className="btn-primary" onClick={() => complete("practice")}>
-                  {tr("Kết thúc thực hành", "Finish practice")}
+                  {tr("Kết thúc Lab", "Finish Lab")}
                 </button>
                 <p className="mt-2 text-xs text-ink-500">{tr("Bài chưa đạt khi kết thúc buổi sẽ vào hàng đợi làm lại.", "Exercises not passed by the end of the session join the redo queue.")}</p>
               </div>

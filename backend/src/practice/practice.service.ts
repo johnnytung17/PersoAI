@@ -53,8 +53,15 @@ const TOPIC_WORDS: [number, RegExp][] = [
   [4, /group by|\bhaving\b|gom nhóm|hàm gộp|aggregat/i],
 ];
 const DML_WORDS = /\binsert\b|\bupdate\b|\bdelete\b/i;
-const DEFAULT_TOPIC = 3; // nothing recognised: the JOIN exercises
 const TASK_EXERCISES = 5;
+
+const SQL_WORD = /\bsql\b/i;
+
+/** The bank topics a task text is about; empty means the task has not reached SQL, so it gets no Lab. */
+export function sqlTopics(text: string): number[] {
+  const named = TOPIC_WORDS.filter(([, words]) => words.test(text)).map(([topic]) => topic);
+  return named.length ? named : SQL_WORD.test(text) ? [2] : [];
+}
 
 function cell(v: unknown): string {
   return display(v);
@@ -158,7 +165,7 @@ export class PracticeService {
 
   /**
    * Gives a task of an SQL course its exercises the first time they are asked for, so attempts have a task to belong to.
-   * Exercises not passed yet come first, taken in turn from each topic the task mentions.
+   * Only exercises not passed yet, taken in turn from each topic the task mentions: a passed one is not set again.
    */
   private async linkExercises(uid: string, taskId: number): Promise<void> {
     const [t] = await this.db.query<{ text: string }>(
@@ -167,7 +174,8 @@ export class PracticeService {
       [taskId, uid],
     );
     if (!t) return;
-    const named = TOPIC_WORDS.filter(([, words]) => words.test(t.text)).map(([topic]) => topic);
+    const topics = sqlTopics(t.text);
+    if (!topics.length) return;
     await this.db.query(
       `INSERT INTO task_exercise (task_id, exercise_id, position)
        SELECT $2, id, ROW_NUMBER() OVER (ORDER BY turn, topic_id) FROM (
@@ -175,22 +183,46 @@ export class PracticeService {
          FROM (SELECT x.id, x.topic_id, x.kind,
                       EXISTS (SELECT 1 FROM exercise_attempt a WHERE a.user_id = $1 AND a.exercise_id = x.id AND a.action = 'submit' AND a.passed) AS done
                FROM exercise x WHERE x.owner_id IS NULL AND x.status = 'active' AND x.kind IN ('sql_select', 'sql_dml') AND x.topic_id = ANY($3)) e
+         WHERE NOT done
        ) picked ORDER BY turn, topic_id LIMIT ${TASK_EXERCISES}
        ON CONFLICT DO NOTHING`,
-      [uid, taskId, named.length ? named : [DEFAULT_TOPIC], DML_WORDS.test(t.text)],
+      [uid, taskId, topics, DML_WORDS.test(t.text)],
     );
   }
 
-  async list(uid: string, taskParam?: string) {
+  /**
+   * Exercises outside the task's own set, never linked to it: `redo` includes passed ones (the student asked to do
+   * them again), without it only new ones. `topics` null means every topic.
+   */
+  private pick(uid: string, topics: number[] | null, redo: boolean): Promise<ExerciseRow[]> {
+    return this.db.query<ExerciseRow>(
+      `${EXERCISE_SELECT} WHERE e.owner_id IS NULL AND e.status = 'active' AND e.kind IN ('sql_select', 'sql_dml')
+         AND ($2::int[] IS NULL OR e.topic_id = ANY($2))
+         AND ($3 OR NOT EXISTS (SELECT 1 FROM exercise_attempt a WHERE a.user_id = $1 AND a.exercise_id = e.id AND a.action = 'submit' AND a.passed))
+       ORDER BY e.topic_id, e.id LIMIT ${TASK_EXERCISES}`,
+      [uid, topics, redo],
+    );
+  }
+
+  /**
+   * The exercises of a task. `extra`: optional practice on a task that has not reached SQL. `redo`: the student has
+   * passed everything and wants to solve it again. A task with nothing new left returns no exercises and `finished`.
+   */
+  async list(uid: string, taskParam?: string, { extra = false, redo = false } = {}) {
     await this.ensureBank();
     let taskId: number | null = null;
     let rows: ExerciseRow[] = [];
+    let text: string | null = null; // of the student's own task, when one is asked for
     const wanted = Number(taskParam);
     if (Number.isInteger(wanted)) {
-      const own = await this.db.query(`SELECT t.id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`, [wanted, uid]);
+      const own = await this.db.query<{ text: string }>(
+        `SELECT t.title || ' ' || COALESCE(t.output, '') AS text FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
+        [wanted, uid],
+      );
       if (own.length) {
         taskId = wanted;
-        await this.linkExercises(uid, wanted);
+        text = own[0].text;
+        if (!extra) await this.linkExercises(uid, wanted);
       }
     }
     if (taskId === null) {
@@ -202,14 +234,21 @@ export class PracticeService {
       );
       taskId = latest[0]?.task_id ?? null;
     }
-    if (taskId !== null) {
+    if (extra) {
+      rows = await this.pick(uid, null, redo);
+    } else if (taskId !== null) {
       rows = await this.db.query<ExerciseRow>(
         `${EXERCISE_SELECT} JOIN task_exercise te ON te.exercise_id = e.id
          WHERE te.task_id = $1 AND e.status = 'active' AND e.kind IN ('sql_select', 'sql_dml') AND (e.owner_id IS NULL OR e.owner_id = $2) ORDER BY te.position`,
         [taskId, uid],
       );
     }
-    if (!rows.length) {
+    let finished = false;
+    if (!rows.length && (extra || text !== null)) {
+      const topics = extra ? null : sqlTopics(text!);
+      if (redo) rows = await this.pick(uid, topics, true);
+      finished = !rows.length && (extra || topics!.length > 0);
+    } else if (!rows.length) {
       // No task to link exercises to (no plan yet): five standard JOIN exercises.
       taskId = null;
       rows = await this.db.query<ExerciseRow>(
@@ -224,6 +263,7 @@ export class PracticeService {
     const by = new Map(stats.map((s) => [s.exercise_id, s]));
     return {
       taskId,
+      finished,
       schema: SCHEMA,
       exercises: rows.map((r, i) => {
         const s = by.get(r.id);

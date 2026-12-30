@@ -35,7 +35,7 @@ export function PracticeLanguageSelect({ courseId }: { courseId: string }) {
   if (value === null) return null;
   return (
     <label className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-ink-900">
-      {tr("Thực hành", "Practice")}
+      {"Lab"}
       <select className="focus-ring rounded-lg border border-line-strong bg-white px-2 py-1.5 text-sm font-normal" value={value} onChange={(e) => void save(e.target.value as PracticeLanguage)}>
         <option value="none">{tr("Không có", "None")}</option>
         <option value="sql">SQL</option>

@@ -64,7 +64,7 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
   const load = useCallback(async () => {
     setLoadError(null);
     const res = await apiOrError<ListRes>(`/practice/code/exercises${task ? `?task=${encodeURIComponent(task)}` : ""}`);
-    if (!res.data) return setLoadError(res.error ?? tr("Không tải được bài thực hành.", "Could not load the exercises."));
+    if (!res.data) return setLoadError(res.error ?? tr("Không tải được bài Lab.", "Could not load the Lab exercises."));
     setList(res.data.exercises);
     setTaskId(res.data.taskId ?? undefined);
     setCurrentId((res.data.exercises.find((e) => e.status !== "Đạt") ?? res.data.exercises[0])?.id ?? null);
@@ -109,7 +109,7 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
     return (
       <p className="flex items-center gap-2 text-sm text-ink-500" role="status">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-        {tr("Đang tải bài thực hành…", "Loading exercises…")}
+        {tr("Đang tải bài Lab…", "Loading the Lab…")}
       </p>
     );
   }
@@ -161,7 +161,7 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
         onView={setView}
         header={
           <>
-            <ExercisePills list={list} currentId={currentId} onPick={(id) => { setCurrentId(id); setView("problem"); }} label={tr("Bài thực hành của nhiệm vụ", "This task's exercises")} />
+            <ExercisePills list={list} currentId={currentId} onPick={(id) => { setCurrentId(id); setView("problem"); }} label={tr("Bài Lab của nhiệm vụ", "This task's Lab exercises")} />
             <p className="text-sm text-ink-500">
               {tr("Đang đạt", "Passed")} <span className="font-semibold text-ink-900">{passed}/{list.length}</span>
             </p>
