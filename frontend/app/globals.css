@@ -85,6 +85,15 @@ body {
 .code-dark .btn-ghost:hover { background: #232a38; }
 .code-dark .bg-rose-50 { background-color: #2c161c; }
 .code-dark .bg-emerald-50 { background-color: #10261d; }
+.code-dark .bg-slate-50,
+.code-dark .bg-slate-100 { background-color: #232a38; }
+.code-dark textarea::placeholder { color: #8a94ad; }
+/* Status pills: deep tints with light text, as in the dark theme. */
+.code-dark .bg-rose-100 { background-color: #431f28; }
+.code-dark .bg-emerald-100 { background-color: #17392c; }
+.code-dark .bg-amber-100 { background-color: #3d3013; }
+.code-dark .text-emerald-800 { color: #7fe3b6; }
+.code-dark .text-amber-800 { color: #fac96b; }
 .code-dark .text-rose-900,
 .code-dark .text-rose-800,
 .code-dark .text-rose-700,
