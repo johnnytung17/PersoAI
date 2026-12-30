@@ -26,6 +26,18 @@ const TOPIC_WORDS: [string, RegExp][] = [
   ['map', /từ điển|dictionary|\bdict\b|hashmap|\bmap\b|bảng băm/i],
 ];
 
+// The language a course is about, read from its name until the student chooses one.
+const NAME_LANGUAGES: [PracticeLanguage, RegExp][] = [
+  ['python', /python/i],
+  ['cpp', /c\+\+|\bcpp\b/i],
+  ['java', /\bjava\b/i], // not JavaScript
+  ['sql', /\bsql\b|cơ sở dữ liệu|\bcsdl\b|database/i],
+];
+
+export function languageOfName(name: string): PracticeLanguage {
+  return NAME_LANGUAGES.find(([, words]) => words.test(name.normalize('NFC')))?.[0] ?? 'none';
+}
+
 type Exercise = { id: number; code: string; topic: string; level: string; title: string; prompt: string; hint: string | null; tests: [string, string][] };
 
 /** Output is compared line by line, ignoring spaces at line ends and blank lines at the end. */
@@ -74,11 +86,14 @@ export class CodeService {
     return t ?? null;
   }
 
-  /** What the student practises in a course. Without a choice only the database course has practice (SQL). */
+  /** What the student practises in a course: their choice, otherwise what the course name says. */
   async setting(uid: string, task?: string, course?: string) {
     const courseId = (await this.taskOf(uid, task))?.course_id ?? (course || 'csdl');
     const [row] = await this.db.query<{ language: PracticeLanguage }>('SELECT language FROM course_practice WHERE user_id = $1 AND course_id = $2', [uid, courseId]);
-    return { courseId, language: row?.language ?? (courseId === 'csdl' ? 'sql' : 'none') };
+    if (row) return { courseId, language: row.language };
+    if (courseId === 'csdl') return { courseId, language: 'sql' as const };
+    const [c] = await this.db.query<{ name: string }>('SELECT name FROM course WHERE id = $1 AND (owner_id IS NULL OR owner_id = $2)', [courseId, uid]);
+    return { courseId, language: languageOfName(c?.name ?? '') };
   }
 
   async setSetting(uid: string, body: { courseId?: unknown; language?: unknown }) {

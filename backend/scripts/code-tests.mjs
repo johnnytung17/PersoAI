@@ -40,6 +40,13 @@ async function main() {
     check('Ngôn ngữ lạ bị từ chối', (await call('PUT', '/practice/setting', { courseId: 'csdl', language: 'ruby' })).status === 400);
     check('Môn không tồn tại → 404', (await call('PUT', '/practice/setting', { courseId: 'nope', language: 'python' })).status === 404);
 
+    for (const [name, language] of [['Python cơ bản', 'python'], ['Lập trình C++', 'cpp'], ['Java nâng cao', 'java'], ['Hệ quản trị cơ sở dữ liệu', 'sql'], ['JavaScript', 'none'], ['Toán rời rạc', 'none']]) {
+      const made = await call('POST', '/courses', { name });
+      const id = made.json?.id ?? made.json?.course?.id;
+      const got = (await call('GET', `/practice/setting?course=${id}`)).json.language;
+      check(`Tên môn "${name}" → ${language}`, !!id && got === language, `${made.status} ${id} ${got}`);
+    }
+
     const goal = psql(`INSERT INTO goal (user_id, course_id, output, deadline, priority) VALUES ('${uid}', 'csdl', 'Thử', '2026-12-31', 'high') RETURNING id`);
     const plan = psql(`INSERT INTO plan (goal_id, version, status, week_start, budget_minutes) VALUES (${goal}, 1, 'active', '2026-11-16', 120) RETURNING id`);
     const task = Number(psql(`INSERT INTO task (plan_id, date, minutes, title, output, done_criterion) VALUES (${plan}, '2026-11-16', 45, 'Luyện vòng lặp', 'Nộp bài', 'Đạt') RETURNING id`));
