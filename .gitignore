@@ -49,6 +49,8 @@ data/corpus/source-register.csv
 experiments/golden/pool-v3.json
 experiments/results/rq2-*/answers.jsonl
 experiments/results/rq2-*/blind-sheet.csv
+experiments/results/rq2-*/blind-sheet.blank.csv
+experiments/results/rq2-*/cham-mu-RQ2.xlsx
 
 # course content summarised from the lecturer's slides (the repo is public)
 backend/content/
