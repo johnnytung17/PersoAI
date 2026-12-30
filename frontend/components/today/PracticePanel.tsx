@@ -171,20 +171,20 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <ExercisePills list={list} currentId={currentId} onPick={select} label={review ? tr("Bài SQL cần làm lại", "SQL exercises to redo") : tr("Bài thực hành của nhiệm vụ", "This task's exercises")} />
-        <p className="text-sm text-ink-500">
-          {!review && tr(`Hoàn thành khi đạt ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} bài · `, `Done at ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} passed · `)}
-          <span className="font-semibold text-ink-900">
-            {tr("đang đạt", "passed")} {passed}/{list.length}
-          </span>
-        </p>
-      </div>
-
-      <Workspace
+    <Workspace
         view={view}
         onView={setView}
+        header={
+          <>
+            <ExercisePills list={list} currentId={currentId} onPick={select} label={review ? tr("Bài SQL cần làm lại", "SQL exercises to redo") : tr("Bài thực hành của nhiệm vụ", "This task's exercises")} />
+            <p className="text-sm text-ink-500">
+              {!review && tr(`Hoàn thành khi đạt ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} bài · `, `Done at ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} passed · `)}
+              <span className="font-semibold text-ink-900">
+                {tr("đang đạt", "passed")} {passed}/{list.length}
+              </span>
+            </p>
+          </>
+        }
         problem={
           <>
             <div className="flex flex-wrap items-center gap-2">
@@ -227,17 +227,6 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
         code={
           <>
             <CodeEditor language="sql" value={sql} onChange={setSql} label={tr("Câu SQL của bạn", "Your SQL")} hint={ex.kind === "sql_dml" ? tr("INSERT, UPDATE hoặc DELETE", "INSERT, UPDATE or DELETE") : "SELECT …"} />
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn-secondary" onClick={() => void run("run")} disabled={busy !== null || !sql.trim()}>
-                {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-                {tr("Chạy", "Run")}
-              </button>
-              <button type="button" className="btn-primary" onClick={() => void run("submit")} disabled={busy !== null || !sql.trim() || ex.status === "Đạt"}>
-                {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
-                {tr("Nộp", "Submit")}
-              </button>
-              <span className="ml-auto text-xs text-ink-400">{tr("1 lệnh · tối đa 2 giây, 200 dòng · luôn ROLLBACK", "1 statement · max 2 s, 200 rows · always ROLLBACK")}</span>
-            </div>
           </>
         }
         result={
@@ -327,7 +316,19 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
             )}
           </>
         }
+        actions={
+          <>
+            <span className="mr-auto text-xs text-ink-400">{tr("1 lệnh · tối đa 2 giây, 200 dòng · luôn ROLLBACK", "1 statement · max 2 s, 200 rows · always ROLLBACK")}</span>
+            <button type="button" className="btn-secondary" onClick={() => void run("run")} disabled={busy !== null || !sql.trim()}>
+              {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+              {tr("Chạy", "Run")}
+            </button>
+            <button type="button" className="btn-primary" onClick={() => void run("submit")} disabled={busy !== null || !sql.trim() || ex.status === "Đạt"}>
+              {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
+              {tr("Nộp", "Submit")}
+            </button>
+          </>
+        }
       />
-    </div>
   );
 }

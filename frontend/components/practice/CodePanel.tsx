@@ -19,6 +19,8 @@ type Result =
   | { kind: "submit"; passed: boolean; compileError: string | null; tests: TestRes[] }
   | { kind: "error"; message: string };
 
+const FILE_NAME: Record<CodeLanguage, string> = { python: "main.py", java: "Main.java", cpp: "main.cpp" };
+
 const STARTER: Record<CodeLanguage, string> = {
   python: "# Đọc dữ liệu bằng input(), in kết quả bằng print()\n",
   java: "import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner in = new Scanner(System.in);\n        \n    }\n}\n",
@@ -154,16 +156,17 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <ExercisePills list={list} currentId={currentId} onPick={(id) => { setCurrentId(id); setView("problem"); }} label={tr("Bài thực hành của nhiệm vụ", "This task's exercises")} />
-        <p className="text-sm text-ink-500">
-          {tr("Đang đạt", "Passed")} <span className="font-semibold text-ink-900">{passed}/{list.length}</span>
-        </p>
-      </div>
-      <Workspace
+    <Workspace
         view={view}
         onView={setView}
+        header={
+          <>
+            <ExercisePills list={list} currentId={currentId} onPick={(id) => { setCurrentId(id); setView("problem"); }} label={tr("Bài thực hành của nhiệm vụ", "This task's exercises")} />
+            <p className="text-sm text-ink-500">
+              {tr("Đang đạt", "Passed")} <span className="font-semibold text-ink-900">{passed}/{list.length}</span>
+            </p>
+          </>
+        }
         problem={
           <>
             <h3 className="text-lg font-semibold text-ink-900">{ex.title}</h3>
@@ -180,6 +183,8 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
         }
         code={
           <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[13px] text-ink-500">{FILE_NAME[language]}</span>
             <label className="flex items-center gap-2 text-sm font-semibold text-ink-700">
               {tr("Ngôn ngữ", "Language")}
               <select className="focus-ring rounded-lg border border-line-strong bg-white px-2 py-1.5 text-sm" value={language} onChange={(e) => onLanguage(e.target.value as CodeLanguage)} disabled={busy !== null}>
@@ -191,29 +196,12 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
               </select>
               {language === "java" && <span className="text-xs font-normal text-ink-500">{tr("Lớp chính phải tên Main", "The main class must be Main")}</span>}
             </label>
+            </div>
             <CodeEditor key={language} language={language} value={source} onChange={edit} label={tr("Code của bạn", "Your code")} />
             <label className="block text-xs font-semibold text-ink-500">
               {tr("Dữ liệu vào khi chạy thử", "Input for a test run")}
               <textarea value={stdin} onChange={(e) => setStdin(e.target.value)} rows={2} spellCheck={false} className="focus-ring mt-1 w-full resize-y rounded-lg border border-line-strong px-3 py-2 font-mono text-[13px] font-normal text-ink-900" />
             </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn-secondary" onClick={() => void send("run")} disabled={busy !== null || !source.trim()}>
-                {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-                {tr("Chạy thử", "Run")}
-              </button>
-              <button type="button" className="btn-primary" onClick={() => void send("submit")} disabled={busy !== null || !source.trim()}>
-                {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
-                {tr("Nộp", "Submit")}
-              </button>
-              <button type="button" className="btn-ghost ml-auto px-2 py-1.5 text-sm" onClick={() => void ask("hint")} disabled={busy !== null}>
-                <Lightbulb className="h-4 w-4" aria-hidden />
-                {tr("Gợi ý", "Hint")}
-              </button>
-              <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => void ask("review")} disabled={busy !== null || !source.trim()}>
-                {busy === "review" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <MessageSquare className="h-4 w-4" aria-hidden />}
-                {tr("AI nhận xét", "AI review")}
-              </button>
-            </div>
           </>
         }
         result={
@@ -276,7 +264,26 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
             )}
           </>
         }
+        actions={
+          <>
+            <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => void ask("hint")} disabled={busy !== null}>
+              <Lightbulb className="h-4 w-4" aria-hidden />
+              {tr("Gợi ý", "Hint")}
+            </button>
+            <button type="button" className="btn-ghost mr-auto px-2 py-1.5 text-sm" onClick={() => void ask("review")} disabled={busy !== null || !source.trim()}>
+              {busy === "review" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <MessageSquare className="h-4 w-4" aria-hidden />}
+              {tr("AI nhận xét", "AI review")}
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => void send("run")} disabled={busy !== null || !source.trim()}>
+              {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+              {tr("Chạy thử", "Run")}
+            </button>
+            <button type="button" className="btn-primary" onClick={() => void send("submit")} disabled={busy !== null || !source.trim()}>
+              {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
+              {tr("Nộp", "Submit")}
+            </button>
+          </>
+        }
       />
-    </div>
   );
 }
