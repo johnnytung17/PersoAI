@@ -1,5 +1,5 @@
 import { CallHandler, ExecutionContext, HttpException, Injectable, Logger, NestInterceptor, StreamableFile } from '@nestjs/common';
-import { from, Observable, throwError } from 'rxjs';
+import { from, Observable, of, throwError } from 'rxjs';
 import { catchError, mergeMap } from 'rxjs/operators';
 import { AuthedRequest } from '../auth/auth.guard';
 import { DataService } from '../data/data.service';
@@ -9,6 +9,8 @@ import { TranslateService } from './translate.service';
 // Left as they are: sign-in (no user yet, the pages translate those messages), the assistant chat (answers in the language
 // already), the mentor chat and the study log (private, never sent to the model), data export and the public email pages.
 const UNTOUCHED = /^\/api\/(auth|qa|chat|account|logs|q|health)(\/|$)|\/page\/\d+$/;
+// The lesson content is shown as written (it has code and SQL in it); only its error messages are translated.
+const VERBATIM = /^\/api\/lessons(\/|$)/;
 // Under /mentor, "name" is a person.
 const PEOPLE = /^\/api\/mentor(\/|$)/;
 
@@ -30,7 +32,7 @@ export class TranslateInterceptor implements NestInterceptor {
     const lang = await this.data.userLang(uid);
     await this.restoreRequest(uid, lang, req).catch((e: Error) => this.logger.warn(`restore: ${e.message}`));
     return next.handle().pipe(
-      mergeMap((body) => from(this.translateBody(uid, lang, path, body))),
+      mergeMap((body) => (VERBATIM.test(path) ? of(body) : from(this.translateBody(uid, lang, path, body)))),
       catchError((e: unknown) => from(this.translateError(uid, lang, e)).pipe(mergeMap((err) => throwError(() => err)))),
     );
   }

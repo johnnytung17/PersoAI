@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, API_URL } from "@/lib/api";
 import { onGotoPage, reportViewing } from "@/lib/assistant";
 import { keyPoints, slideDeck } from "@/lib/mock";
+import { LessonView, type Lesson } from "./LessonView";
 import { TaskBrief, type Task } from "./TaskCard";
 import { useLang } from "@/lib/i18n";
 
@@ -175,17 +176,63 @@ export function StudyCorner() {
 }
 
 type DocItem = { id: string; name: string };
+type Mode = "slide" | "lesson";
+const MODE_KEY = "persoai.studyMode";
+
+function storedMode(): Mode {
+  try {
+    return window.localStorage.getItem(MODE_KEY) === "lesson" ? "lesson" : "slide";
+  } catch {
+    return "slide";
+  }
+}
 
 /**
  * Study Corner of a real task: shows the pages of the task's PDF as slides (rendered by ai-service from the student's own file).
  * When the task has no document, or the original PDF is not available (an older upload, or a .docx/.txt), it falls back to the task summary.
+ * A document with a condensed lesson also offers it (Slides | Condensed); the last choice is remembered in this browser.
  */
 export function TaskStudyCorner({ task, courseId }: { task: Task; courseId?: string | null }) {
   const { tr } = useLang();
   const [doc, setDoc] = useState<{ id: string; name: string; total: number } | null | "loading">("loading");
 
+  const [lessons, setLessons] = useState<{ doc: string; list: Lesson[] } | null>(null);
+  const [mode, setMode] = useState<Mode>("slide");
+  const [startPage, setStartPage] = useState(1);
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => setMode(storedMode()), []);
+
+  function choose(next: Mode) {
+    setMode(next);
+    setStartPage(1);
+    try {
+      window.localStorage.setItem(MODE_KEY, next);
+    } catch {
+      /* browser blocks storage: the choice lasts until the page is left */
+    }
+  }
+  /** "See slide page X" in a lesson: a look at the slides, the remembered choice stays. */
+  function openSlide(page: number) {
+    setStartPage(page);
+    setMode("slide");
+    requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start" }));
+  }
+
   useEffect(() => {
     let alive = true;
+    const material = task.material;
+    setLessons(null);
+    if (!material) return;
+    const query = `doc=${encodeURIComponent(material)}${courseId ? `&course=${encodeURIComponent(courseId)}` : ""}`;
+    void api<{ lessons: Lesson[] }>(`/lessons?${query}`).then((r) => alive && setLessons({ doc: material, list: r?.lessons ?? [] }));
+    return () => {
+      alive = false;
+    };
+  }, [task.material, courseId]);
+
+  useEffect(() => {
+    let alive = true;
+    setStartPage(1);
     setDoc("loading");
     (async () => {
       if (!task.material) return alive && setDoc(null);
@@ -200,25 +247,53 @@ export function TaskStudyCorner({ task, courseId }: { task: Task; courseId?: str
     };
   }, [task.material, courseId]);
 
-  if (doc === "loading") return <p className="text-sm text-ink-500">{tr("Đang tải tài liệu…", "Loading the document…")}</p>;
-  if (!doc) return <TaskBrief task={task} />;
+  const list = lessons && lessons.doc === task.material ? lessons.list : [];
+  if (doc === "loading" || (task.material && lessons?.doc !== task.material)) return <p className="text-sm text-ink-500">{tr("Đang tải tài liệu…", "Loading the document…")}</p>;
+  if (!doc && !list.length) return <TaskBrief task={task} />;
+  const showLesson = list.length > 0 && (!doc || mode === "lesson");
   return (
-    <SlideViewer
-      key={doc.id}
-      file={doc.name}
-      total={doc.total}
-      startPage={1}
-      image
-      slide={(page, full) => (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          key={page}
-          src={`${API_URL}/api/documents/${doc.id}/page/${page}?width=${full ? 1600 : 1100}`}
-          alt={tr(`Trang ${page} của ${doc.name}`, `Page ${page} of ${doc.name}`)}
-          className={full ? "block h-auto max-h-[calc(100vh-140px)] w-auto max-w-full object-contain" : "block h-auto w-full"}
+    <div ref={top} className="scroll-mt-24 space-y-5">
+      {doc && list.length > 0 && (
+        <div role="group" aria-label={tr("Cách học", "Study format")} className="inline-flex rounded-lg border border-line-strong p-0.5">
+          {(["slide", "lesson"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => choose(m)}
+              className={`focus-ring rounded-md px-4 py-1.5 text-sm font-semibold ${mode === m ? "bg-indigo-600 text-white" : "text-indigo-600 hover:bg-indigo-50"}`}
+            >
+              {m === "slide" ? "Slide" : tr("Tinh gọn", "Condensed")}
+            </button>
+          ))}
+        </div>
+      )}
+      {doc && !showLesson && (
+        <SlideViewer
+          key={`${doc.id}:${startPage}`}
+          file={doc.name}
+          total={doc.total}
+          startPage={Math.min(startPage, doc.total)}
+          image
+          slide={(page, full) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={page}
+              src={`${API_URL}/api/documents/${doc.id}/page/${page}?width=${full ? 1600 : 1100}`}
+              alt={tr(`Trang ${page} của ${doc.name}`, `Page ${page} of ${doc.name}`)}
+              className={full ? "block h-auto max-h-[calc(100vh-140px)] w-auto max-w-full object-contain" : "block h-auto w-full"}
+            />
+          )}
+          aside={<TaskBrief task={task} />}
         />
       )}
-      aside={<TaskBrief task={task} />}
-    />
+      {/* Kept mounted while the slides are shown, so a half-written answer is not lost. */}
+      {list.length > 0 && (
+        <div className={showLesson ? "space-y-5" : "hidden"}>
+          <LessonView key={task.material} lessons={list} onSlide={doc ? openSlide : undefined} />
+          <TaskBrief task={task} />
+        </div>
+      )}
+    </div>
   );
 }

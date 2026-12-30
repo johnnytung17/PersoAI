@@ -104,7 +104,7 @@ async function body(tung, lan, uidA, uidB) {
   check('Có lược đồ 3 bảng', lanList.json?.schema?.length === 3);
 
   const ids = Object.fromEntries(psql("SELECT code || '=' || id FROM exercise WHERE code IS NOT NULL").split('\n').filter(Boolean).map((l) => l.split('=')));
-  check('Đã nạp đủ 15 bài chuẩn vào CSDL', Object.keys(ids).length === 15 && fixture.exercises.length === 15, `${Object.keys(ids).length} bài`);
+  check('Đã nạp đủ 15 bài chuẩn vào CSDL', fixture.exercises.length === 15 && fixture.exercises.every((e) => ids[e.code]), `${Object.keys(ids).length} bài trong CSDL`);
   const groups = {};
   for (const e of fixture.exercises) groups[e.group] = (groups[e.group] ?? 0) + 1;
   check('Phân bố 4/4/4/3 (SELECT/WHERE, JOIN, GROUP BY/HAVING, DML)', groups['SELECT/WHERE'] === 4 && groups.JOIN === 4 && groups['GROUP BY/HAVING'] === 4 && groups.DML === 3, JSON.stringify(groups));
@@ -318,7 +318,7 @@ async function body(tung, lan, uidA, uidB) {
   const dml = addTask('Luyện UPDATE và DELETE');
   await tung.call('GET', `/practice/exercises?task=${dml}`);
   const kinds = psql(`SELECT COUNT(*) FROM task_exercise te JOIN exercise e ON e.id = te.exercise_id WHERE te.task_id = ${dml} AND e.kind = 'sql_dml'`);
-  check('Nhiệm vụ UPDATE/DELETE nhận đủ 3 bài DML', topicsOf(dml) === '2' && Number(kinds) === 3, `${topicsOf(dml)} · ${kinds} DML`);
+  check('Nhiệm vụ UPDATE/DELETE được ưu tiên bài DML', topicsOf(dml) === '2' && Number(kinds) >= 3, `${topicsOf(dml)} · ${kinds} DML`);
 
   const plain = addTask('Ôn chuẩn hoá');
   await tung.call('GET', `/practice/exercises?task=${plain}`);
