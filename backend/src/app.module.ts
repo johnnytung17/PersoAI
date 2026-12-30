@@ -18,6 +18,8 @@ import { DbService } from './db/db.service';
 import { DataController } from './data/data.controller';
 import { DataService } from './data/data.service';
 import { SharedDocsService } from './data/shared-docs.service';
+import { LessonController } from './lessons/lesson.controller';
+import { LessonService } from './lessons/lesson.service';
 import { LlmClient } from './llm/llm-client.service';
 import { ProfileExtractService } from './profile/profile-extract.service';
 import { RoadmapController } from './roadmap/roadmap.controller';
@@ -78,6 +80,7 @@ import { TeachService } from './study/teach.service';
     StreakController,
     AchievementsController,
     TeachController,
+    LessonController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AccessGuard },
@@ -115,6 +118,7 @@ import { TeachService } from './study/teach.service';
     StreakService,
     AchievementsService,
     TeachService,
+    LessonService,
   ],
 })
 export class AppModule {}

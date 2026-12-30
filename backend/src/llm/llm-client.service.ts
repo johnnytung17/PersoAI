@@ -14,7 +14,7 @@ export class LlmClient {
 
   constructor(private readonly data: DataService) {}
 
-  async json(userId: string, purpose: string, system: string, user: string, maxTokens = 1500): Promise<LlmJsonResult> {
+  async json(userId: string, purpose: string, system: string, user: string, maxTokens = 1500, task: 'qa' | 'feedback' = 'qa'): Promise<LlmJsonResult> {
     // The survey prompt sets the language field by field (the time fields stay in the form profile-checks.ts reads), and a
     // translation call names its own target language, so neither is wrapped.
     const lang = purpose === 'profile_extract' || purpose === 'translate' ? 'vi' : await this.data.userLang(userId);
@@ -23,7 +23,7 @@ export class LlmClient {
       res = await fetch(`${this.pyUrl}/llm/json`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task: 'qa', system, user, max_tokens: maxTokens, lang }),
+        body: JSON.stringify({ task, system, user, max_tokens: maxTokens, lang }),
         signal: AbortSignal.timeout(90000),
       });
     } catch (e) {

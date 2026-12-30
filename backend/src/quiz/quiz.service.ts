@@ -121,12 +121,15 @@ export class QuizService {
    * Questions for one task. When the task's topics are known (task_topic, found by retrieval over its title and output), they follow
    * the lesson: about 70% on today's topics and 30% reviewing topics of earlier finished tasks of the week (all of it on today's topics
    * when there is nothing to review), the ones last answered wrong first. Whatever is missing is filled from the rest of the course.
+   * Questions of the course content (content_ref) count as today's lesson when they come from the task's document, and are left
+   * out of a task about another document.
    * Within each part the student's own uploaded questions come first, then reviewed ones, then AI-generated ones; stable for a given task.
    * Questions waiting in the redo queue are left out.
    */
   private async pickItems(userId: string, taskId: number, course: string, count: number): Promise<{ rows: Picked[]; topics: string[] }> {
     const [t] = await this.db.query<{ plan_id: number; date: string; doc: number | null }>(
-      `SELECT t.plan_id, t.date::text AS date, (SELECT document_id FROM task_document WHERE task_id = t.id ORDER BY document_id LIMIT 1) AS doc FROM task t WHERE t.id = $1`,
+      `SELECT t.plan_id, t.date::text AS date, COALESCE((SELECT document_id FROM task_document WHERE task_id = t.id ORDER BY document_id LIMIT 1),
+              (SELECT id FROM document WHERE owner_id IS NULL AND name = t.material ORDER BY id LIMIT 1)) AS doc FROM task t WHERE t.id = $1`,
       [taskId],
     );
     const todayTopics = await this.db.query<{ id: number; name: string }>(`SELECT tp.id, tp.name FROM task_topic tt JOIN topic tp ON tp.id = tt.topic_id WHERE tt.task_id = $1 ORDER BY tp.id`, [taskId]);
@@ -147,11 +150,13 @@ export class QuizService {
             AND (q.origin = 'provided' OR q.lang = (SELECT lang FROM app_user WHERE id = $1))
             AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
             AND NOT (q.id = ANY($4::int[]))
-            AND ($5::int[] IS NULL OR (CASE WHEN q.origin = 'provided' THEN q.doc_topic_id ELSE q.topic_id END) = ANY($5::int[]))
+            AND ($5::int[] IS NULL OR (CASE WHEN q.origin = 'provided' THEN q.doc_topic_id ELSE q.topic_id END) = ANY($5::int[])
+                 OR ($7 AND q.content_ref IS NOT NULL AND q.place->>'documentId' = $6::text))
+            AND (q.content_ref IS NULL OR $6::text IS NULL OR q.place->>'documentId' = $6::text) -- course content: only the lesson of the task's document
           ORDER BY ${wrongFirst ? `((SELECT a.correct FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id WHERE a.item_id = q.id AND s.user_id = $1 ORDER BY a.created_at DESC LIMIT 1) IS FALSE) DESC,` : ''}
                    (COALESCE(q.place->>'documentId', q.source->>'documentId') = $6::text) DESC NULLS LAST,
                    CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END, md5(q.id::text || $2::text) LIMIT ${limit}`,
-        [userId, String(taskId), course, picked.map((p) => p.id), topics, t?.doc == null ? null : String(t.doc)],
+        [userId, String(taskId), course, picked.map((p) => p.id), topics, t?.doc == null ? null : String(t.doc), bucket === 'today'],
       );
       for (const r of rows) picked.push({ ...r, bucket });
     };

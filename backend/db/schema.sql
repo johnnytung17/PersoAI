@@ -772,3 +772,7 @@ CREATE TABLE IF NOT EXISTS code_attempt (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS code_attempt_user ON code_attempt (user_id, exercise_id);
+
+-- Questions of the course content files (backend/content, loaded by scripts/content-load.mjs), matched by ref when loaded again.
+ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS content_ref TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS quiz_item_content_ref_uq ON quiz_item (content_ref);
