@@ -157,13 +157,13 @@ export class PracticeService {
   }
 
   /**
-   * Gives a database-course task its exercises the first time they are asked for, so attempts have a task to belong to.
+   * Gives a task of an SQL course its exercises the first time they are asked for, so attempts have a task to belong to.
    * Exercises not passed yet come first, taken in turn from each topic the task mentions.
    */
   private async linkExercises(uid: string, taskId: number): Promise<void> {
     const [t] = await this.db.query<{ text: string }>(
       `SELECT t.title || ' ' || COALESCE(t.output, '') AS text FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
-       WHERE t.id = $1 AND g.user_id = $2 AND g.course_id = 'csdl' AND NOT EXISTS (SELECT 1 FROM task_exercise te WHERE te.task_id = t.id)`,
+       WHERE t.id = $1 AND g.user_id = $2 AND NOT EXISTS (SELECT 1 FROM task_exercise te WHERE te.task_id = t.id)`,
       [taskId, uid],
     );
     if (!t) return;
@@ -210,7 +210,7 @@ export class PracticeService {
       );
     }
     if (!rows.length) {
-      // No task to link exercises to (no plan yet, or another course's task): five standard JOIN exercises.
+      // No task to link exercises to (no plan yet): five standard JOIN exercises.
       taskId = null;
       rows = await this.db.query<ExerciseRow>(
         `${EXERCISE_SELECT} WHERE e.owner_id IS NULL AND e.status = 'active' AND e.kind IN ('sql_select', 'sql_dml') AND e.topic_id = 3 ORDER BY e.id LIMIT 5`,

@@ -22,6 +22,9 @@ import { LlmClient } from './llm/llm-client.service';
 import { ProfileExtractService } from './profile/profile-extract.service';
 import { RoadmapController } from './roadmap/roadmap.controller';
 import { RoadmapService } from './roadmap/roadmap.service';
+import { CodeController } from './practice/code.controller';
+import { CodeRunnerService } from './practice/code-runner.service';
+import { CodeService } from './practice/code.service';
 import { PracticeController } from './practice/practice.controller';
 import { QuizController } from './quiz/quiz.controller';
 import { QuizService } from './quiz/quiz.service';
@@ -63,6 +66,7 @@ import { TeachService } from './study/teach.service';
     DataController,
     RoadmapController,
     PracticeController,
+    CodeController,
     QuizController,
     InsightsController,
     MentorController,
@@ -93,6 +97,8 @@ import { TeachService } from './study/teach.service';
     PlanGeneratorService,
     SandboxService,
     PracticeService,
+    CodeRunnerService,
+    CodeService,
     QuizService,
     InsightsService,
     MailerService,

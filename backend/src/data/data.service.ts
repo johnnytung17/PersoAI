@@ -363,6 +363,12 @@ export class DataService {
          JOIN task_exercise e ON e.task_id = o.id WHERE n.plan_id = $2 ON CONFLICT DO NOTHING`,
       [source.id, created.id, source.status],
     );
+    await q(
+      `INSERT INTO task_code_exercise (task_id, exercise_id, position)
+       SELECT n.id, e.exercise_id, e.position FROM task n JOIN task o ON o.plan_id = $1 AND n.copied_from = CASE WHEN $3 = 'draft' THEN COALESCE(o.copied_from, o.id) ELSE o.id END
+         JOIN task_code_exercise e ON e.task_id = o.id WHERE n.plan_id = $2 ON CONFLICT DO NOTHING`,
+      [source.id, created.id, source.status],
+    );
     return created.id;
   }
 

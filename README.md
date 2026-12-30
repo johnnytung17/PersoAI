@@ -20,6 +20,14 @@ cd frontend; npm install; cd ..
 
 BGE-M3 (about 2.3 GB) downloads into `data/models/` on first run.
 
+Programming practice (Python, Java, C++) runs student code in throwaway containers. Pull the images once (set `CODE_RUNNER=off` to disable):
+
+```
+docker pull python:3.13-alpine
+docker pull eclipse-temurin:21-jdk-alpine
+docker pull gcc:14
+```
+
 ## Run
 
 ```powershell

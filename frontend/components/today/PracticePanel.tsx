@@ -1,10 +1,13 @@
 "use client";
 
-import { CheckCircle2, ChevronDown, Circle, Database, Eye, Lightbulb, Loader2, Play, RotateCw, Send, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, Database, Eye, Lightbulb, Loader2, Play, RotateCw, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
 import { serverText } from "@/lib/serverText";
+import { CodeEditor } from "@/components/practice/CodeEditor";
+import { ExercisePills } from "@/components/practice/ExercisePills";
+import { Workspace, type WorkView } from "@/components/practice/Workspace";
 
 type Status = "Đạt" | "Chưa đạt" | "Chưa làm";
 type Ex = { id: number; title: string; topic: string; level: string | null; kind: "sql_select" | "sql_dml"; prompt: string; attempts: number; status: Status };
@@ -64,6 +67,7 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
   const [hint, setHint] = useState<string | null>(null);
   const [solution, setSolution] = useState<string | null>(null);
   const [schemaOpen, setSchemaOpen] = useState(true);
+  const [view, setView] = useState<WorkView>("problem");
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -124,6 +128,7 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
     setResult(null);
     setHint(null);
     setSolution(null);
+    setView("problem");
   }
 
   function bump(id: number, status: Status) {
@@ -134,6 +139,7 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
     setBusy(action);
     const res = await apiOrError<Result>(`/practice/${action}`, { method: "POST", body: { exerciseId: ex!.id, taskId, sql, hintLevel: hint ? 2 : 0 } });
     setBusy(null);
+    setView("result");
     if (!res.data) {
       setResult({ kind: "error", message: res.error ?? tr("Không chạy được câu lệnh.", "Could not run the statement.") });
       return;
@@ -165,31 +171,9 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <ol className="flex flex-wrap gap-2" aria-label={review ? tr("Bài SQL cần làm lại", "SQL exercises to redo") : tr("Bài thực hành của nhiệm vụ", "This task's exercises")}>
-          {list.map((e) => (
-            <li key={e.id}>
-              <button
-                type="button"
-                onClick={() => select(e.id)}
-                aria-current={e.id === currentId ? "step" : undefined}
-                className={`focus-ring inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition-colors ${
-                  e.id === currentId ? "border-indigo-600 bg-indigo-600 text-white" : "border-line-strong text-ink-700 hover:border-ink-500"
-                }`}
-              >
-                {e.status === "Đạt" ? (
-                  <CheckCircle2 className={`h-4 w-4 ${e.id === currentId ? "text-white" : "text-emerald-600"}`} aria-label={tr("Đạt", "Passed")} />
-                ) : e.status === "Chưa đạt" ? (
-                  <XCircle className={`h-4 w-4 ${e.id === currentId ? "text-white" : "text-rose-600"}`} aria-label={tr("Chưa đạt", "Not passed")} />
-                ) : (
-                  <Circle className="h-4 w-4" aria-label={tr("Chưa làm", "Not started")} />
-                )}
-                {e.title}
-              </button>
-            </li>
-          ))}
-        </ol>
+        <ExercisePills list={list} currentId={currentId} onPick={select} label={review ? tr("Bài SQL cần làm lại", "SQL exercises to redo") : tr("Bài thực hành của nhiệm vụ", "This task's exercises")} />
         <p className="text-sm text-ink-500">
           {!review && tr(`Hoàn thành khi đạt ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} bài · `, `Done at ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} passed · `)}
           <span className="font-semibold text-ink-900">
@@ -198,32 +182,52 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
         </p>
       </div>
 
-      <div className="space-y-5">
-        <div className="min-w-0 space-y-4">
-          <div>
+      <Workspace
+        view={view}
+        onView={setView}
+        problem={
+          <>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-lg font-semibold text-ink-900">
-                {ex.title} · {ex.topic}
-              </h3>
+              <h3 className="text-lg font-semibold text-ink-900">{ex.topic}</h3>
               {ex.attempts > 0 && <span className="text-xs text-ink-500">{tr(`${ex.attempts} lần nộp`, `${ex.attempts} submissions`)}</span>}
             </div>
-            <p className="mt-1 text-[15px] text-ink-700">{ex.prompt}</p>
-          </div>
-
-          <div>
-            <label htmlFor="sql-editor" className="text-sm font-semibold text-ink-700">
-              {tr("Câu SQL của bạn", "Your SQL")}
-            </label>
-            <textarea
-              id="sql-editor"
-              value={sql}
-              onChange={(e) => setSql(e.target.value)}
-              spellCheck={false}
-              rows={6}
-              placeholder={ex.kind === "sql_dml" ? tr("INSERT, UPDATE hoặc DELETE", "INSERT, UPDATE or DELETE") : "SELECT …"}
-              className="focus-ring mt-1.5 w-full resize-y rounded-lg border border-line-strong bg-muted px-3 py-2.5 font-mono text-[13px] leading-6 text-ink-900"
-            />
-            <div className="mt-2 flex flex-wrap items-center gap-2">
+            <p className="text-[15px] text-ink-700">{ex.prompt}</p>
+        <aside className="rounded-lg border border-line" aria-labelledby="schema-heading">
+          <button
+            type="button"
+            onClick={() => setSchemaOpen((v) => !v)}
+            aria-expanded={schemaOpen}
+            className="focus-ring flex w-full items-center gap-2 px-4 py-3 text-left"
+          >
+            <Database className="h-4 w-4 text-indigo-600" aria-hidden />
+            <span id="schema-heading" className="flex-1 text-sm font-semibold text-ink-900">
+              {tr("Lược đồ CSDL mẫu", "Sample database schema")}
+            </span>
+            <ChevronDown className={`h-4 w-4 text-ink-500 transition-transform ${schemaOpen ? "rotate-180" : ""}`} aria-hidden />
+          </button>
+          {schemaOpen && (
+            <ul className="space-y-3 border-t border-line px-4 py-3">
+              {data.schema.map((t) => (
+                <li key={t.name}>
+                  <p className="font-mono text-sm font-semibold text-ink-900">{t.name}</p>
+                  <ul className="mt-1 space-y-0.5">
+                    {t.columns.map((c) => (
+                      <li key={c} className="font-mono text-xs text-ink-500">
+                        {c}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+          </>
+        }
+        code={
+          <>
+            <CodeEditor language="sql" value={sql} onChange={setSql} label={tr("Câu SQL của bạn", "Your SQL")} hint={ex.kind === "sql_dml" ? tr("INSERT, UPDATE hoặc DELETE", "INSERT, UPDATE or DELETE") : "SELECT …"} />
+            <div className="flex flex-wrap items-center gap-2">
               <button type="button" className="btn-secondary" onClick={() => void run("run")} disabled={busy !== null || !sql.trim()}>
                 {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
                 {tr("Chạy", "Run")}
@@ -234,9 +238,10 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
               </button>
               <span className="ml-auto text-xs text-ink-400">{tr("1 lệnh · tối đa 2 giây, 200 dòng · luôn ROLLBACK", "1 statement · max 2 s, 200 rows · always ROLLBACK")}</span>
             </div>
-          </div>
-
-          <div aria-live="polite" className="space-y-3">
+          </>
+        }
+        result={
+          <>
             {result?.kind === "rows" && (
               <>
                 <p className="text-xs text-ink-500">
@@ -320,40 +325,9 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
                 <p className="mt-2 text-xs text-ink-500">{tr("Bài xem lời giải khi chưa làm đúng được tính chưa đạt và sẽ hỏi lại từ ngày mai.", "Viewing the solution before solving counts as not passed; it comes back from tomorrow.")}</p>
               </div>
             )}
-          </div>
-        </div>
-
-        <aside className="rounded-lg border border-line" aria-labelledby="schema-heading">
-          <button
-            type="button"
-            onClick={() => setSchemaOpen((v) => !v)}
-            aria-expanded={schemaOpen}
-            className="focus-ring flex w-full items-center gap-2 px-4 py-3 text-left"
-          >
-            <Database className="h-4 w-4 text-indigo-600" aria-hidden />
-            <span id="schema-heading" className="flex-1 text-sm font-semibold text-ink-900">
-              {tr("Lược đồ CSDL mẫu", "Sample database schema")}
-            </span>
-            <ChevronDown className={`h-4 w-4 text-ink-500 transition-transform ${schemaOpen ? "rotate-180" : ""}`} aria-hidden />
-          </button>
-          {schemaOpen && (
-            <ul className="space-y-3 border-t border-line px-4 py-3">
-              {data.schema.map((t) => (
-                <li key={t.name}>
-                  <p className="font-mono text-sm font-semibold text-ink-900">{t.name}</p>
-                  <ul className="mt-1 space-y-0.5">
-                    {t.columns.map((c) => (
-                      <li key={c} className="font-mono text-xs text-ink-500">
-                        {c}
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          )}
-        </aside>
-      </div>
+          </>
+        }
+      />
     </div>
   );
 }

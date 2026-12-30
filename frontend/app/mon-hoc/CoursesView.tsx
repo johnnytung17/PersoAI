@@ -29,6 +29,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { OfflineState } from "@/components/ui/OfflineState";
 import { useToast } from "@/components/ui/Toast";
 import { PageTextModal } from "@/components/courses/PageTextModal";
+import { PracticeLanguageSelect } from "@/components/practice/PracticeLanguageSelect";
 import { serverText } from "@/lib/serverText";
 import { DEFAULT_COURSE, onCourseChange, pickCourse, readStoredCourse, storeCourse, type CourseInfo } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
@@ -597,6 +598,7 @@ function CoursesBody({
               <span className="pill bg-indigo-50 text-indigo-700">{tr(`${docs.length} tài liệu`, `${docs.length} documents`)}</span>
               <span className="pill bg-emerald-50 text-emerald-700">{indexed} {tr("đã lập chỉ mục", "indexed")}</span>
             </div>
+            {live && current && <PracticeLanguageSelect courseId={courseId} />}
 
             <div className="mt-6 flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-ink-900">{tr("Mục tiêu", "Goal")}</h3>

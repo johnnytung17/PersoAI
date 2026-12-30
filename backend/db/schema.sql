@@ -732,3 +732,43 @@ ALTER TABLE document ADD COLUMN IF NOT EXISTS ocr_pages INT;
 
 -- The app's day of the call (DEMO_TODAY aware); created_at stays real time for the 24-hour quotas. NULL = written before 30/12.
 ALTER TABLE llm_call_log ADD COLUMN IF NOT EXISTS app_day DATE;
+
+-- Programming practice. What a student practises in a course; no row = SQL for the database course, nothing otherwise.
+CREATE TABLE IF NOT EXISTS course_practice (
+  user_id   TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  course_id TEXT NOT NULL REFERENCES course(id) ON DELETE CASCADE,
+  language  TEXT NOT NULL CHECK (language IN ('none', 'sql', 'python', 'java', 'cpp')),
+  PRIMARY KEY (user_id, course_id)
+);
+
+-- Shared bank loaded from tests/fixtures/code-exercises.json; tests = [[stdin, expected stdout], …], the same for every language.
+CREATE TABLE IF NOT EXISTS code_exercise (
+  id     SERIAL PRIMARY KEY,
+  code   TEXT NOT NULL UNIQUE,
+  topic  TEXT NOT NULL,
+  level  TEXT,
+  title  TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  hint   TEXT,
+  tests  JSONB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS task_code_exercise (
+  task_id     INT NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+  exercise_id INT NOT NULL REFERENCES code_exercise(id) ON DELETE CASCADE,
+  position    INT NOT NULL,
+  PRIMARY KEY (task_id, exercise_id)
+);
+
+CREATE TABLE IF NOT EXISTS code_attempt (
+  id          SERIAL PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  task_id     INT REFERENCES task(id) ON DELETE SET NULL,
+  exercise_id INT NOT NULL REFERENCES code_exercise(id) ON DELETE CASCADE,
+  action      TEXT NOT NULL CHECK (action IN ('run', 'submit')),
+  language    TEXT NOT NULL CHECK (language IN ('python', 'java', 'cpp')),
+  content     TEXT NOT NULL,
+  passed      BOOLEAN,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS code_attempt_user ON code_attempt (user_id, exercise_id);

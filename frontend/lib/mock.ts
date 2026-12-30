@@ -407,6 +407,7 @@ export const privacySent: Pair[] = [
   ["Báo cáo tuần: tên nhiệm vụ, số phút học và kết quả làm bài.", "Weekly report: task names, minutes studied and quiz results."],
   ["Tạo câu hỏi luyện tập: các đoạn chữ trong tài liệu bạn chọn; câu hỏi bạn tải lên khi tìm dẫn chứng; ảnh hoặc trang quét khi bạn dùng tính năng đọc ảnh.", "Practice questions: text passages of the documents you choose; your uploaded questions when looking for evidence; images or scanned pages when you use image reading."],
   ["Giảng lại cho AI: bài giảng bạn viết và các đoạn tài liệu của chủ đề đã chọn. PersoAI không lưu bài giảng này.", "Teach it back: the explanation you write and the document passages of the chosen topic. PersoAI does not store the explanation."],
+  ["AI nhận xét code: đề bài và code bạn viết, chỉ khi bạn bấm nút.", "AI code review: the exercise and the code you wrote, only when you press the button."],
   ["Chuyển ngôn ngữ VI | EN: chữ trên màn hình và trong email đang viết bằng ngôn ngữ kia (mục tiêu, lộ trình, kế hoạch, báo cáo, câu hỏi, thông báo, lời nhắc của mentor) được gửi để dịch; tên của bạn và của mentor được thay bằng ký hiệu.", "VI | EN switch: text on screen and in emails written in the other language (goals, roadmaps, plans, reports, questions, notifications, mentor nudges) is sent to be translated; your name and your mentor's are replaced by placeholders."],
 ];
 
@@ -423,7 +424,7 @@ export type SessionStepKey = "retest" | "study" | "practice" | "log" | "quiz";
 export const sessionSteps: { key: SessionStepKey; label: Pair; hint: Pair }[] = [
   { key: "retest", label: ["Làm lại câu sai", "Redo wrong answers"], hint: ["Trước nội dung mới", "Before new content"] },
   { key: "study", label: ["Góc học tập", "Study Corner"], hint: ["Slide và ý chính", "Slides and key points"] },
-  { key: "practice", label: ["Thực hành SQL", "SQL practice"], hint: ["Chạy thật, chấm tự động", "Runs for real, auto-graded"] },
+  { key: "practice", label: ["Thực hành", "Practice"], hint: ["Chạy thật, chấm tự động", "Runs for real, auto-graded"] },
   { key: "log", label: ["Ghi nhật ký", "Study log"], hint: ["Trạng thái, số phút", "Status, minutes"] },
   { key: "quiz", label: ["Bài luyện cuối buổi", "End-of-session quiz"], hint: ["10–20 câu · tuỳ độ dài nhiệm vụ", "10–20 questions · depends on task length"] },
 ];

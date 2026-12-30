@@ -16,6 +16,7 @@ export const STUDIED = `
   UNION SELECT day FROM quiz_check WHERE user_id = $1
   UNION SELECT ${VN_DAY('a.created_at')} FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id WHERE s.user_id = $1
   UNION SELECT ${VN_DAY('created_at')} FROM exercise_attempt WHERE user_id = $1 AND content <> '-- đã xem lời giải'
+  UNION SELECT ${VN_DAY('created_at')} FROM code_attempt WHERE user_id = $1
   UNION SELECT COALESCE(app_day, ${VN_DAY('created_at')}) FROM llm_call_log WHERE user_id = $1 AND purpose = 'teach_back'`;
 
 /** Days of tasks the student marked as missed because they were busy or sick (app or email button). */
