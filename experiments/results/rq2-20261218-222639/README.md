@@ -3,7 +3,7 @@
 Sinh ngày 18/12/2026 bằng `experiments/gen_answers.py` trên `golden/questions-test.jsonl` (prompt answer-v2 đã khoá; mọi file trong `locked-config.json` khớp sha256).
 
 ## Cách chấm (Johnny)
-Có thể chấm trong Excel: `python experiments/rq2_sheet.py to-xlsx <thư mục>` tạo `cham-mu-RQ2.xlsx` (ô chọn giá trị, ô không cần chấm điền sẵn theo quy tắc dưới), chấm xong chạy `to-csv` rồi `score_rq2.py`. Đã chấm 30/12, kết quả ở `scores.json`.
+Có thể chấm trong Excel: `python experiments/rq2_sheet.py to-xlsx <thư mục>` tạo `cham-mu-RQ2.xlsx` (ô chọn giá trị, ô không cần chấm điền sẵn theo quy tắc dưới), chấm xong chạy `to-csv` rồi `score_rq2.py`. Đã chấm 30/12 **có công cụ AI điền giúp**, kết quả ở `scores.json`; chưa có người chấm độc lập.
 
 1. **Không mở `key.json` và `answers.jsonl`** trước khi chấm xong (hai file này cho biết câu nào là A, câu nào là B).
 2. Mở `blind-sheet.csv` bằng Excel. Thứ tự câu hỏi và thứ tự "trả lời 1/2" đã được xáo ngẫu nhiên (seed 2026).
@@ -28,4 +28,4 @@ Có thể chấm trong Excel: `python experiments/rq2_sheet.py to-xlsx <thư m�
 - B từ chối 6 câu có trong tài liệu: t25 do điểm re-rank dưới ngưỡng (giống RQ1); t27, t28, t41, t43, t58 do hậu kiểm loại câu trả lời 2 lần liên tiếp.
 - t38 "cursor" (bị trả lời nhầm ở mức truy hồi trong RQ1) lần này được LLM từ chối đúng.
 - A gọi LLM ít hơn hẳn vì từ chối nhiều, nên chênh lệch độ trễ không chỉ do re-rank.
-- Chi phí: $0,021. Người chấm duy nhất là tác giả, không có người chấm thứ hai.
+- Chi phí: $0,021. Điểm có công cụ AI điền giúp, chưa có người chấm độc lập.
