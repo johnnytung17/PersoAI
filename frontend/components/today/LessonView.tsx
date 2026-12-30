@@ -1,9 +1,8 @@
 "use client";
 
-import { FileText, TriangleAlert } from "lucide-react";
+import { FileText, PencilLine, TriangleAlert } from "lucide-react";
 import { useLang } from "@/lib/i18n";
 import { Rich } from "./Rich";
-import { WrittenPanel } from "./WrittenPanel";
 
 // Condensed lesson of a document (GET /lessons). The content is written in Vietnamese; only the interface is bilingual.
 
@@ -29,7 +28,7 @@ const anchor = (id: string) => `lesson-${id}`;
 const jumpTo = (id: string) => document.getElementById(anchor(id))?.scrollIntoView({ behavior: "smooth", block: "start" });
 
 /** `onSlide` is absent when the document has no page images. */
-export function LessonView({ lessons, onSlide }: { lessons: Lesson[]; onSlide?: (page: number) => void }) {
+export function LessonView({ lessons, onSlide, onPractise }: { lessons: Lesson[]; onSlide?: (page: number) => void; onPractise: () => void }) {
   const { tr } = useLang();
   return (
     <div className="space-y-8">
@@ -155,7 +154,10 @@ export function LessonView({ lessons, onSlide }: { lessons: Lesson[]; onSlide?: 
           {lesson.exercises.length > 0 && (
             <section id={anchor(`${lesson.id}-written`)} className="scroll-mt-24 space-y-4 border-t border-line pt-4">
               <h4 className="text-base font-semibold text-ink-900">{tr("Bài tập viết", "Written exercises")}</h4>
-              <WrittenPanel exercises={lesson.exercises} sections={lesson.sections} />
+              <button type="button" className="btn-secondary" onClick={onPractise}>
+                <PencilLine className="h-4 w-4" aria-hidden />
+                {tr(`Làm bài tập (${lesson.exercises.length} câu)`, `Do the exercises (${lesson.exercises.length})`)}
+              </button>
             </section>
           )}
         </article>

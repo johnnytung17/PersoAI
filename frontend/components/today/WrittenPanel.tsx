@@ -63,6 +63,7 @@ export function WrittenPanel({ exercises, sections }: { exercises: Lesson["exerc
 
   return (
     <Workspace
+      fill
       view={view}
       onView={setView}
       names={{ code: tr("Bài viết", "Answer"), result: tr("Nhận xét", "Comments") }}
@@ -129,7 +130,7 @@ export function WrittenPanel({ exercises, sections }: { exercises: Lesson["exerc
       }
       code={
         <>
-          <div>
+          <div className="flex flex-1 flex-col">
             <div className="mb-1.5 flex justify-between gap-2 text-xs text-ink-500">
               <span>{tr("Bài viết của bạn", "Your answer")}</span>
               <span>
@@ -137,7 +138,7 @@ export function WrittenPanel({ exercises, sections }: { exercises: Lesson["exerc
               </span>
             </div>
             <textarea
-              className="field min-h-[220px]"
+              className="field min-h-[220px] flex-1 resize-none"
               aria-labelledby={promptId}
               placeholder={tr("Viết câu trả lời của bạn…", "Write your answer…")}
               maxLength={MAX_ANSWER}
