@@ -313,7 +313,7 @@ function WeekCalendar({ days, clashIds, selectedId, onSelect }: { days: PlanDay[
               <div
                 key={d.key}
                 className={`relative min-w-0 border-l border-line ${d.iso === todayIso ? "bg-indigo-50/30" : ""}`}
-                style={{ height: hours.length * HOUR_PX, backgroundImage: `repeating-linear-gradient(to bottom, #DAE1ED 0 1px, transparent 1px ${HOUR_PX}px)` }}
+                style={{ height: hours.length * HOUR_PX, backgroundImage: `repeating-linear-gradient(to bottom, rgb(var(--border-line-DEFAULT, 218 225 237)) 0 1px, transparent 1px ${HOUR_PX}px)` }}
               >
                 {d.busy.filter((b) => !b.allDay && b.start && b.end).map((b) => (
                   <div
@@ -482,12 +482,12 @@ function MonthCalendar({
                               title={`${t.title} · ${t.minutes} ${tr("phút", "min")}`}
                               className={`focus-ring block w-full rounded px-1.5 py-0.5 text-left text-[11px] font-semibold leading-snug [overflow-wrap:anywhere] ${selectedId === t.id ? "bg-indigo-600 text-white" : clashIds.has(t.id) ? "bg-rose-100 text-rose-800" : "bg-indigo-100 text-indigo-900"}`}
                             >
-                              {t.time && <span className="opacity-80">{t.time} </span>}
+                              {t.time && <span className="opacity-90">{t.time} </span>}
                               {t.title}
                             </button>
                           ) : (
                             <div key={t.id} title={`${t.title} · ${t.minutes} ${tr("phút", "min")}${t.output ? ` · ${tr("Đầu ra", "Output")}: ${t.output}` : ""}`} className="rounded bg-indigo-100 px-1.5 py-0.5 text-[11px] font-semibold leading-snug text-indigo-900 [overflow-wrap:anywhere]">
-                              {t.time && <span className="opacity-80">{t.time} </span>}
+                              {t.time && <span className="opacity-90">{t.time} </span>}
                               {t.title}
                             </div>
                           ),

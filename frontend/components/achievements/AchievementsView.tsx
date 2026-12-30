@@ -20,9 +20,9 @@ const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const ddmmyyyy = (d: string) => d.split("-").reverse().join("/");
 
 const KINDS: Record<Kind, { color: string; name: Pair }> = {
-  study: { color: "bg-emerald-300", name: ["có học", "studied"] },
-  long: { color: "bg-emerald-600", name: ["ghi từ 60 phút", "60+ minutes logged"] },
-  rest: { color: "bg-amber-300", name: ["nghỉ có báo (bận, ốm)", "reported busy or sick"] },
+  study: { color: "bg-emerald-300 dark:bg-emerald-800", name: ["có học", "studied"] },
+  long: { color: "bg-emerald-600 dark:bg-emerald-400", name: ["ghi từ 60 phút", "60+ minutes logged"] },
+  rest: { color: "bg-amber-300 dark:bg-amber-600", name: ["nghỉ có báo (bận, ốm)", "reported busy or sick"] },
   none: { color: "bg-slate-200", name: ["chưa học", "no study"] },
 };
 

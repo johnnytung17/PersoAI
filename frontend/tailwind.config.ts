@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import { darkTheme, themedColors } from "./tailwind.dark";
 
 // Tokens in Coursera style: blue #0056D2, text #0D0F12, border #C1CBDB, light background #F0F6FF, 8px radius.
 // indigo/violet/cyan are mapped to the same blue scale so older screens switch to a single brand color automatically.
@@ -16,9 +17,11 @@ const blue = {
 };
 
 const config: Config = {
+  darkMode: "class",
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./lib/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      ...themedColors,
       fontFamily: {
         sans: ['"Source Sans 3"', '"Source Sans Pro"', '"Be Vietnam Pro"', "Arial", "sans-serif"],
       },
@@ -61,7 +64,7 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [darkTheme],
 };
 
 export default config;
