@@ -1,0 +1,113 @@
+{
+ "run": "20261218-215841-1a494edb6e1f",
+ "changed_labels": [
+  [
+   "d03",
+   "u-tung.csdl.chapter2-session1-5f4957.003"
+  ],
+  [
+   "d03",
+   "u-tung.csdl.chapter2-session2-a92a8b.006"
+  ],
+  [
+   "d04",
+   "u-tung.csdl.chapter2-session2-a92a8b.006"
+  ],
+  [
+   "d05",
+   "u-tung.csdl.chapter4-session3-20294c.006"
+  ],
+  [
+   "d08",
+   "u-tung.csdl.chapter3-session2-9ecd3d.003"
+  ],
+  [
+   "t21",
+   "u-tung.csdl.chapter1-introduction-b452a0.003"
+  ],
+  [
+   "t45",
+   "u-tung.csdl.chapter2-session1-5f4957.012"
+  ],
+  [
+   "t52",
+   "u-tung.csdl.chapter4-session1-395070.001"
+  ]
+ ],
+ "grade_counts": {
+  "locked": {
+   "2": 87,
+   "1": 134
+  },
+  "reviewed": {
+   "2": 79,
+   "1": 142
+  }
+ },
+ "questions_without_grade2": [],
+ "variants": {
+  "hybrid": {
+   "ndcg@5_locked": 0.8335251030557904,
+   "ndcg@5_reviewed": 0.831475081910928,
+   "strict_recall@5_locked": 0.89375,
+   "strict_mrr@5_locked": 0.90625,
+   "strict_recall@5_reviewed": 0.909375,
+   "strict_mrr@5_reviewed": 0.890625
+  },
+  "hybrid_rerank": {
+   "ndcg@5_locked": 0.8583780051547371,
+   "ndcg@5_reviewed": 0.8511683304454561,
+   "strict_recall@5_locked": 0.90625,
+   "strict_mrr@5_locked": 0.865625,
+   "strict_recall@5_reviewed": 0.921875,
+   "strict_mrr@5_reviewed": 0.834375
+  },
+  "dense": {
+   "ndcg@5_locked": 0.8047153380667253,
+   "ndcg@5_reviewed": 0.8098694783723516,
+   "strict_recall@5_locked": 0.9302083333333333,
+   "strict_mrr@5_locked": 0.828125,
+   "strict_recall@5_reviewed": 0.9458333333333333,
+   "strict_mrr@5_reviewed": 0.828125
+  }
+ },
+ "B_minus_A": {
+  "ndcg@5_locked": {
+   "n": 32,
+   "delta": 0.024852902098946632,
+   "ci95_low": -0.03658839687083973,
+   "ci95_high": 0.09392469271137138
+  },
+  "ndcg@5_reviewed": {
+   "n": 32,
+   "delta": 0.019693248534528175,
+   "ci95_low": -0.04338563802767548,
+   "ci95_high": 0.08875413321299075
+  },
+  "strict_recall@5_locked": {
+   "n": 32,
+   "delta": 0.012500000000000002,
+   "ci95_low": -0.078125,
+   "ci95_high": 0.09270833333333334
+  },
+  "strict_mrr@5_locked": {
+   "n": 32,
+   "delta": -0.040624999999999994,
+   "ci95_low": -0.13958333333333334,
+   "ci95_high": 0.05729166666666667
+  },
+  "strict_recall@5_reviewed": {
+   "n": 32,
+   "delta": 0.012500000000000002,
+   "ci95_low": -0.078125,
+   "ci95_high": 0.09270833333333334
+  },
+  "strict_mrr@5_reviewed": {
+   "n": 32,
+   "delta": -0.056249999999999994,
+   "ci95_low": -0.15729166666666666,
+   "ci95_high": 0.04687500000000001
+  }
+ },
+ "note": "Labels changed after the test results were known. MRR@10, Recall@5, Recall@20, refusals and latency are those of the run."
+}
