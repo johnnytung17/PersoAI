@@ -18,7 +18,8 @@ const TOTALS = `
        WHERE g.user_id = $1 AND t.status = 'done' AND p.status IN ('active', 'superseded')) x)::int AS "tasksDone",
     (SELECT COUNT(*) FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id WHERE s.user_id = $1)::int AS questions,
     (SELECT COUNT(*) FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id WHERE s.user_id = $1 AND a.correct)::int AS correct,
-    (SELECT COUNT(DISTINCT exercise_id) FROM exercise_attempt WHERE user_id = $1 AND action = 'submit' AND passed)::int AS exercises,
+    ((SELECT COUNT(DISTINCT exercise_id) FROM exercise_attempt WHERE user_id = $1 AND action = 'submit' AND passed)
+     + (SELECT COUNT(DISTINCT exercise_id) FROM code_attempt WHERE user_id = $1 AND action = 'submit' AND passed))::int AS exercises,
     (SELECT COUNT(*) FROM llm_call_log WHERE user_id = $1 AND purpose = 'teach_back')::int AS "teachBacks",
     (SELECT COUNT(*) FROM (SELECT s.id FROM quiz_session s JOIN quiz_attempt a ON a.session_id = s.id
        WHERE s.user_id = $1 GROUP BY s.id HAVING bool_and(a.correct)) y)::int AS "perfectQuizzes"`;

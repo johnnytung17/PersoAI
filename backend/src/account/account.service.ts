@@ -31,6 +31,8 @@ const EXPORT: Record<string, string> = {
                  WHERE s.user_id = $1 ORDER BY a.id`,
   uploadedQuestions: `SELECT course_id, stem, options, key FROM quiz_item WHERE user_id = $1 AND origin = 'provided' ORDER BY id`,
   sqlExercises: `SELECT exercise_id, action, content, passed, created_at FROM exercise_attempt WHERE user_id = $1 ORDER BY id`,
+  codeExercises: `SELECT exercise_id, action, language, content, passed, created_at FROM code_attempt WHERE user_id = $1 ORDER BY id`,
+  practiceSettings: 'SELECT course_id, language FROM course_practice WHERE user_id = $1',
   weeklyReports: 'SELECT id, course_id, period_start, period_end, version, narrative, snapshot, created_at FROM report WHERE user_id = $1 ORDER BY id',
   suggestions: 'SELECT s.report_id, s.title, s.reason, s.diff, s.status FROM suggestion s JOIN report r ON r.id = s.report_id WHERE r.user_id = $1 ORDER BY s.id',
   mentorLinks: `SELECT CASE WHEN l.mentor_id = $1 THEN 'mentor' ELSE 'student' END AS my_role, u.display_name AS with_person, l.status, l.created_at

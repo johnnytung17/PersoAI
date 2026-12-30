@@ -12,6 +12,8 @@ import { OfflineState } from "@/components/ui/OfflineState";
 import { course, quizItems, sessionSteps, todayLabel, type QuizItem, type SessionStepKey } from "@/lib/mock";
 import { CoachHints, useCoach } from "./CoachPanel";
 import { PracticePanel } from "./PracticePanel";
+import { CodePanel, type CodeLanguage } from "@/components/practice/CodePanel";
+import type { PracticeLanguage } from "@/components/practice/PracticeLanguageSelect";
 import { goalState, QuizRunner, QuizSummary, type QuizGoal, type QuizResult } from "./QuizRunner";
 import { StudyCorner, TaskStudyCorner } from "./StudyCorner";
 import { LogStep, TaskHeader, TodayCourses, useToday, WeekPanel } from "./TaskCard";
@@ -60,8 +62,25 @@ export function TodayView() {
   const openTask = useRef(task.id); // a quiz written for a task that is no longer open is not shown
   openTask.current = task.id;
   const hasRetest = real && (retestLive?.length ?? 0) > 0;
-  // The SQL exercises belong to the database course; other courses go straight from studying to the log.
-  const hasPractice = !real || today.courseId === DEFAULT_COURSE;
+  // What this course practises: chosen per course; until the answer arrives only the database course has the step.
+  const [setting, setSetting] = useState<{ courseId: string; language: PracticeLanguage } | null>(null);
+  const known = setting && setting.courseId === today.courseId ? setting : null;
+  const practiceLanguage: PracticeLanguage = !real ? "sql" : known ? known.language : today.courseId === DEFAULT_COURSE ? "sql" : "none";
+  const hasPractice = practiceLanguage !== "none";
+  useEffect(() => {
+    if (!real || !today.hasTask) return;
+    let alive = true;
+    api<{ courseId: string; language: PracticeLanguage }>(`/practice/setting?task=${task.id}`).then((r) => alive && r && setSetting(r));
+    return () => {
+      alive = false;
+    };
+  }, [real, today.hasTask, task.id]);
+  async function changeLanguage(language: CodeLanguage) {
+    if (!known) return;
+    const res = await apiOrError<{ courseId: string; language: PracticeLanguage }>("/practice/setting", { method: "PUT", body: { courseId: known.courseId, language } });
+    if (res.data) setSetting(res.data);
+    else toast.show(res.error ?? tr("Chưa đổi được ngôn ngữ.", "Could not change the language."));
+  }
   const steps = sessionSteps.filter((s) => (s.key !== "retest" || hasRetest) && (s.key !== "practice" || hasPractice));
   const weekLabel = firstWeek && !real ? "Tuần 1 · 0/5 nhiệm vụ xong" : today.weekLabel;
   const [current, setCurrent] = useState<SessionStepKey>(steps[0].key);
@@ -111,8 +130,9 @@ export function TodayView() {
 
   // The step list changes when the real data arrives; make sure the open step still exists in it.
   useEffect(() => {
+    if (current === "practice" && real && !known) return; // the course setting has not arrived yet
     if (!steps.some((s) => s.key === current)) setCurrent(steps[0].key);
-  }, [steps, current]);
+  }, [steps, current, real, known]);
 
   // Another course's session: start its steps from the beginning (the step progress belongs to the previous course's task).
   const shownCourse = today.courseId;
@@ -215,7 +235,8 @@ export function TodayView() {
   const scored = quizResults?.filter((r) => !r.flagged);
   const quizPending = !quizResults && quizCount > 0;
   const folded = task.status === "Xong" && !quizPending && reviewTask !== task.id;
-  const focus = (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
+  const coding = current === "practice" && hasPractice && !retestPending; // the editor needs the whole width
+  const focus = coding || (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
   // Answers given today are kept per task, so switching steps or reloading does not lose them.
   const quizKey = (kind: string) => (storeKey ? `${storeKey}.${kind}.${today.dateLabel}` : undefined);
 
@@ -268,7 +289,7 @@ export function TodayView() {
 
   return (
     <div className={focus ? "" : columns}>
-      <div className={`min-w-0 max-w-[800px] ${focus ? "mx-auto" : ""}`}>
+      <div className={`min-w-0 ${coding ? "max-w-[1200px]" : "max-w-[800px]"} ${focus ? "mx-auto" : ""}`}>
       {focus ? (
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line pb-3">
           <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => (current === "retest" ? setRedoing(false) : goTo(retestPending ? "retest" : "study"))}>
@@ -382,7 +403,11 @@ export function TodayView() {
 
           {current === "practice" && (
             <div className="space-y-5">
-              <PracticePanel key={task.id} task={real ? task.id : undefined} onPassedChange={(passed, total) => setPractice({ passed, total })} />
+              {practiceLanguage === "sql" || practiceLanguage === "none" ? (
+                <PracticePanel key={task.id} task={real ? task.id : undefined} onPassedChange={(passed, total) => setPractice({ passed, total })} />
+              ) : (
+                <CodePanel key={task.id} task={task.id} language={practiceLanguage} onLanguage={(l) => void changeLanguage(l)} onPassedChange={(passed, total) => setPractice({ passed, total })} />
+              )}
               <div className="border-t border-line pt-4">
                 <button type="button" className="btn-primary" onClick={() => complete("practice")}>
                   {tr("Kết thúc thực hành", "Finish practice")}
