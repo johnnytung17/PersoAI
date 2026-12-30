@@ -8,8 +8,8 @@ export class PracticeController {
   constructor(private readonly practice: PracticeService) {}
 
   @Get('exercises')
-  list(@CurrentUser() uid: string, @Query('task') task?: string, @Query('review') review?: string) {
-    return review ? this.practice.reviews(uid) : this.practice.list(uid, task);
+  list(@CurrentUser() uid: string, @Query('task') task?: string, @Query('review') review?: string, @Query('extra') extra?: string, @Query('redo') redo?: string) {
+    return review ? this.practice.reviews(uid) : this.practice.list(uid, task, { extra: !!extra, redo: !!redo });
   }
 
   @Post('run')

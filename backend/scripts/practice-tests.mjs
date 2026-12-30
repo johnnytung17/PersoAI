@@ -322,7 +322,21 @@ async function body(tung, lan, uidA, uidB) {
 
   const plain = addTask('Ôn chuẩn hoá');
   await tung.call('GET', `/practice/exercises?task=${plain}`);
-  check('Không nhận ra chủ đề → bài JOIN, vẫn được gắn', topicsOf(plain) === '3', topicsOf(plain));
+  check('Nhiệm vụ chưa tới SQL → không gắn bài nào', linksOf(plain) === '', linksOf(plain));
+  const none = (await tung.call('GET', `/practice/exercises?task=${plain}`)).json;
+  check('Nhiệm vụ chưa tới SQL: danh sách rỗng, không báo "đã làm hết"', none.exercises.length === 0 && none.finished === false);
+  check('setting báo nhiệm vụ chưa dùng SQL', (await tung.call('GET', `/practice/setting?task=${plain}`)).json.usesSql === false);
+  check('setting báo nhiệm vụ JOIN có dùng SQL', (await tung.call('GET', `/practice/setting?task=${mixed}`)).json.usesSql === true);
+  const extra = (await tung.call('GET', `/practice/exercises?task=${plain}&extra=1`)).json;
+  check('Luyện thêm: có bài chưa đạt, không gắn vào nhiệm vụ', extra.exercises.length === 5 && extra.exercises.every((e) => e.status !== 'Đạt') && linksOf(plain) === '', `${extra.exercises.length} · ${linksOf(plain)}`);
+  // Mark every JOIN exercise as passed, then open a new JOIN task.
+  psql(`INSERT INTO exercise_attempt (user_id, task_id, exercise_id, action, content, passed, created_at)
+        SELECT '${uidA}', ${mixed}, id, 'submit', 'x', TRUE, now() FROM exercise WHERE owner_id IS NULL AND topic_id = 3`);
+  const spent = addTask('Ôn phép JOIN');
+  const done = (await tung.call('GET', `/practice/exercises?task=${spent}`)).json;
+  check('Đã đạt hết chủ đề: không giao lại, báo đã làm hết', done.exercises.length === 0 && done.finished === true && linksOf(spent) === '', `${done.exercises.length} · ${done.finished}`);
+  const redo = (await tung.call('GET', `/practice/exercises?task=${spent}&redo=1`)).json;
+  check('Bấm làm lại: trả bài đã đạt của chủ đề, không gắn vào nhiệm vụ', redo.exercises.length === 5 && redo.exercises.every((e) => e.status === 'Đạt') && linksOf(spent) === '');
 
   const before5 = linksOf(mixed);
   const edit = await tung.call('PUT', `/tasks/${mixed}`, { title: 'Làm bài LEFT JOIN và GROUP BY', minutes: 35, date: '2026-11-16' });

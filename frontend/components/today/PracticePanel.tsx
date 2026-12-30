@@ -12,7 +12,7 @@ import { Workspace, type WorkView } from "@/components/practice/Workspace";
 type Status = "Đạt" | "Chưa đạt" | "Chưa làm";
 type Ex = { id: number; title: string; topic: string; level: string | null; kind: "sql_select" | "sql_dml"; prompt: string; attempts: number; status: Status };
 type Table = { columns: string[]; rows: string[][]; truncated?: boolean };
-type ListRes = { taskId: number | null; schema: { name: string; columns: string[] }[]; exercises: Ex[] };
+type ListRes = { taskId: number | null; finished?: boolean; schema: { name: string; columns: string[] }[]; exercises: Ex[] };
 type Result =
   | ({ kind: "rows"; ms: number } & Table)
   | { kind: "changed"; rowCount: number; ms: number; after: Table | null }
@@ -55,7 +55,9 @@ function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] })
 // comparing result sets, not by AI (BR-13). Nothing here is simulated: when the server is unreachable the panel says so.
 // `task`: the open task, whose exercises are listed and whose attempts are recorded.
 // `review`: the exercises due for review today instead of those of a task.
-export function PracticePanel({ task, onPassedChange, review }: { task?: string; onPassedChange?: (passed: number, total: number) => void; review?: boolean }) {
+// `extra`: optional practice on a task that has not reached SQL; it has no pass mark.
+// A passed exercise is not set again; the student can still ask to redo it.
+export function PracticePanel({ task, onPassedChange, review, extra }: { task?: string; onPassedChange?: (passed: number, total: number) => void; review?: boolean; extra?: boolean }) {
   const { lang, tr } = useLang();
   const [data, setData] = useState<ListRes | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -68,12 +70,15 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
   const [solution, setSolution] = useState<string | null>(null);
   const [schemaOpen, setSchemaOpen] = useState(true);
   const [view, setView] = useState<WorkView>("problem");
+  const [again, setAgain] = useState<number | null>(null); // the passed exercise being solved again
+  const [redo, setRedo] = useState(false); // everything passed, and the student asked for it back
 
   const load = useCallback(async () => {
     setLoadError(null);
-    const res = await apiOrError<ListRes>(`/practice/exercises${review ? "?review=1" : task ? `?task=${encodeURIComponent(task)}` : ""}`);
+    const query = new URLSearchParams(review ? { review: "1" } : { ...(task ? { task } : {}), ...(extra ? { extra: "1" } : {}), ...(redo ? { redo: "1" } : {}) }).toString();
+    const res = await apiOrError<ListRes>(`/practice/exercises${query ? `?${query}` : ""}`);
     if (!res.data) {
-      setLoadError(res.error ?? tr("Không tải được bài thực hành.", "Could not load the exercises."));
+      setLoadError(res.error ?? tr("Không tải được bài Lab.", "Could not load the Lab exercises."));
       return;
     }
     setData(res.data);
@@ -81,7 +86,8 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
     const first = res.data.exercises.find((e) => e.status !== "Đạt") ?? res.data.exercises[0];
     setCurrentId(first?.id ?? null);
     setSql(first?.kind === "sql_dml" ? "" : "SELECT ");
-  }, [review, task]);
+    setAgain(redo ? (first?.id ?? null) : null);
+  }, [review, task, extra, redo]);
 
   useEffect(() => {
     void load();
@@ -98,7 +104,7 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
   if (loadError) {
     return (
       <div role="alert" className="rounded-lg border-l-4 border-rose-600 bg-rose-50 px-4 py-3 text-sm text-rose-900">
-        <p className="font-semibold">{tr("Chưa mở được phần thực hành SQL", "SQL practice could not be opened")}</p>
+        <p className="font-semibold">{tr("Chưa mở được phần Lab SQL", "The SQL Lab could not be opened")}</p>
         <p className="mt-1">{loadError}</p>
         <button type="button" className="btn-secondary mt-3" onClick={() => void load()}>
           <RotateCw className="h-4 w-4" aria-hidden />
@@ -108,18 +114,33 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
     );
   }
   const ex = list.find((e) => e.id === currentId);
+  if (data?.finished && !list.length) {
+    return (
+      <div className="rounded-lg border border-line p-4">
+        <p className="flex items-center gap-2 text-sm font-semibold text-ink-900">
+          <CheckCircle2 className="h-5 w-5 text-emerald-600" aria-hidden />
+          {extra ? tr("Bạn đã làm hết bài SQL.", "You have passed every SQL exercise.") : tr("Bạn đã làm hết bài SQL của chủ đề này.", "You have passed every SQL exercise of this topic.")}
+        </p>
+        <button type="button" className="btn-secondary mt-3" onClick={() => setRedo(true)}>
+          <RotateCw className="h-4 w-4" aria-hidden />
+          {tr("Làm lại", "Redo")}
+        </button>
+      </div>
+    );
+  }
   if (data && !list.length) return <p className="text-sm text-ink-700">{tr("Hôm nay không còn bài SQL nào cần làm lại.", "No SQL exercise left to redo today.")}</p>;
   if (!data || !ex) {
     return (
       <p className="flex items-center gap-2 text-sm text-ink-500" role="status">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-        {tr("Đang tải bài thực hành…", "Loading exercises…")}
+        {tr("Đang tải bài Lab…", "Loading the Lab…")}
       </p>
     );
   }
 
   const taskId = data.taskId ?? undefined;
   const failedSubmits = ex.status === "Chưa đạt" ? ex.attempts : 0;
+  const locked = ex.status === "Đạt" && again !== ex.id;
 
   function select(id: number) {
     const e = list.find((x) => x.id === id)!;
@@ -129,6 +150,13 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
     setHint(null);
     setSolution(null);
     setView("problem");
+    setAgain(null);
+  }
+
+  function startAgain() {
+    select(ex!.id);
+    setAgain(ex!.id);
+    setView("code");
   }
 
   function bump(id: number, status: Status) {
@@ -176,9 +204,9 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
         onView={setView}
         header={
           <>
-            <ExercisePills list={list} currentId={currentId} onPick={select} label={review ? tr("Bài SQL cần làm lại", "SQL exercises to redo") : tr("Bài thực hành của nhiệm vụ", "This task's exercises")} />
+            <ExercisePills list={list} currentId={currentId} onPick={select} label={review ? tr("Bài SQL cần làm lại", "SQL exercises to redo") : tr("Bài Lab của nhiệm vụ", "This task's Lab exercises")} />
             <p className="text-sm text-ink-500">
-              {!review && tr(`Hoàn thành khi đạt ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} bài · `, `Done at ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} passed · `)}
+              {!review && !extra && !redo && tr(`Hoàn thành khi đạt ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} bài · `, `Done at ≥ ${Math.ceil(list.length * PASS_RATE)}/${list.length} passed · `)}
               <span className="font-semibold text-ink-900">
                 {tr("đang đạt", "passed")} {passed}/{list.length}
               </span>
@@ -319,11 +347,17 @@ export function PracticePanel({ task, onPassedChange, review }: { task?: string;
         actions={
           <>
             <span className="mr-auto text-xs text-ink-400">{tr("1 lệnh · tối đa 2 giây, 200 dòng · luôn ROLLBACK", "1 statement · max 2 s, 200 rows · always ROLLBACK")}</span>
+            {locked && (
+              <button type="button" className="btn-secondary" onClick={startAgain}>
+                <RotateCw className="h-4 w-4" aria-hidden />
+                {tr("Làm lại", "Redo")}
+              </button>
+            )}
             <button type="button" className="btn-secondary" onClick={() => void run("run")} disabled={busy !== null || !sql.trim()}>
               {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
               {tr("Chạy", "Run")}
             </button>
-            <button type="button" className="btn-primary" onClick={() => void run("submit")} disabled={busy !== null || !sql.trim() || ex.status === "Đạt"}>
+            <button type="button" className="btn-primary" onClick={() => void run("submit")} disabled={busy !== null || !sql.trim() || locked}>
               {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
               {tr("Nộp", "Submit")}
             </button>

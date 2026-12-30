@@ -424,7 +424,7 @@ export type SessionStepKey = "retest" | "study" | "practice" | "log" | "quiz";
 export const sessionSteps: { key: SessionStepKey; label: Pair; hint: Pair }[] = [
   { key: "retest", label: ["Làm lại câu sai", "Redo wrong answers"], hint: ["Trước nội dung mới", "Before new content"] },
   { key: "study", label: ["Góc học tập", "Study Corner"], hint: ["Slide và ý chính", "Slides and key points"] },
-  { key: "practice", label: ["Thực hành", "Practice"], hint: ["Chạy thật, chấm tự động", "Runs for real, auto-graded"] },
+  { key: "practice", label: ["Lab", "Lab"], hint: ["Chạy thật, chấm tự động", "Runs for real, auto-graded"] },
   { key: "log", label: ["Ghi nhật ký", "Study log"], hint: ["Trạng thái, số phút", "Status, minutes"] },
   { key: "quiz", label: ["Bài luyện cuối buổi", "End-of-session quiz"], hint: ["10–20 câu · tuỳ độ dài nhiệm vụ", "10–20 questions · depends on task length"] },
 ];
@@ -650,15 +650,15 @@ export type Milestone = {
 
 export const milestones: Milestone[] = [
   { week: 1, range: "26/10 – 01/11", topic: "Khóa và WHERE", minutes: 180, output: "10 truy vấn lọc", check: "Bài luyện ≥ 2/3", state: "done" },
-  { week: 2, range: "02/11 – 08/11", topic: "JOIN", minutes: 180, output: "5 bài SQL JOIN đạt", check: "Thực hành ≥ 4/5", state: "current" },
-  { week: 3, range: "09/11 – 15/11", topic: "GROUP BY, HAVING", minutes: 160, output: "4 bài gom nhóm đạt", check: "Thực hành ≥ 3/4", state: "next" },
+  { week: 2, range: "02/11 – 08/11", topic: "JOIN", minutes: 180, output: "5 bài SQL JOIN đạt", check: "Lab ≥ 4/5", state: "current" },
+  { week: 3, range: "09/11 – 15/11", topic: "GROUP BY, HAVING", minutes: 160, output: "4 bài gom nhóm đạt", check: "Lab ≥ 3/4", state: "next" },
   { week: 4, range: "16/11 – 20/11", topic: "Ôn đề 2025", minutes: 150, output: "1 đề thi thử", check: "Tự chấm theo đáp án", state: "next" },
 ];
 
 // Roadmap of the new user (Lan): starts the week of 02/11, deadline in 3 weeks on 20/11; week 1 matches the week 02/11 – 08/11 plan.
 export const lanMilestones: Milestone[] = [
-  { week: 1, range: "02/11 – 08/11", topic: "Khóa, WHERE và JOIN", minutes: 180, output: "5 bài SQL JOIN đạt", check: "Thực hành ≥ 4/5", state: "current" },
-  { week: 2, range: "09/11 – 15/11", topic: "GROUP BY, HAVING", minutes: 160, output: "4 bài gom nhóm đạt", check: "Thực hành ≥ 3/4", state: "next" },
+  { week: 1, range: "02/11 – 08/11", topic: "Khóa, WHERE và JOIN", minutes: 180, output: "5 bài SQL JOIN đạt", check: "Lab ≥ 4/5", state: "current" },
+  { week: 2, range: "09/11 – 15/11", topic: "GROUP BY, HAVING", minutes: 160, output: "4 bài gom nhóm đạt", check: "Lab ≥ 3/4", state: "next" },
   { week: 3, range: "16/11 – 20/11", topic: "Ôn đề 2025", minutes: 150, output: "1 đề thi thử", check: "Tự chấm theo đáp án", state: "next" },
 ];
 

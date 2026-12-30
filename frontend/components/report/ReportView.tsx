@@ -30,13 +30,13 @@ function TopicTable({ rows, retest }: { rows: TopicRow[]; retest?: { pending: nu
   return (
     <section aria-labelledby="week-topic-heading" className="card overflow-hidden">
       <h2 id="week-topic-heading" className="px-5 pt-5 text-base font-semibold text-ink-900 sm:px-6">
-        {tr("Bài luyện và thực hành trong tuần", "Practice and exercises this week")}
+        {tr("Bài luyện và Lab trong tuần", "Practice and Lab this week")}
       </h2>
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[420px] text-left text-sm">
           <thead className="bg-muted text-ink-500">
             <tr>
-              {[tr("Chủ đề", "Topic"), tr("Bài luyện", "Practice"), tr("Thực hành SQL", "SQL practice")].map((h) => (
+              {[tr("Chủ đề", "Topic"), tr("Bài luyện", "Practice"), "Lab SQL"].map((h) => (
                 <th key={h} scope="col" className="px-5 py-2.5 font-semibold sm:px-6">
                   {h}
                 </th>

@@ -5,6 +5,7 @@ import { appNow } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { LlmClient } from '../llm/llm-client.service';
 import { CODE_LANGUAGES, CodeLanguage, CodeRunnerService, ExecResult } from './code-runner.service';
+import { sqlTopics } from './practice.service';
 
 export type PracticeLanguage = 'none' | 'sql' | CodeLanguage;
 const PRACTICE_LANGUAGES: PracticeLanguage[] = ['none', 'sql', ...CODE_LANGUAGES];
@@ -88,12 +89,18 @@ export class CodeService {
 
   /** What the student practises in a course: their choice, otherwise what the course name says. */
   async setting(uid: string, task?: string, course?: string) {
-    const courseId = (await this.taskOf(uid, task))?.course_id ?? (course || 'csdl');
+    const found = await this.taskOf(uid, task);
+    const courseId = found?.course_id ?? (course || 'csdl');
+    // Has this task reached SQL: its text says so, or exercises set for it earlier have already been worked on.
+    const usesSql =
+      !found ||
+      sqlTopics(found.text).length > 0 ||
+      (await this.db.query('SELECT 1 FROM task_exercise te JOIN exercise_attempt a ON a.task_id = te.task_id AND a.exercise_id = te.exercise_id WHERE te.task_id = $1 LIMIT 1', [found.id])).length > 0;
     const [row] = await this.db.query<{ language: PracticeLanguage }>('SELECT language FROM course_practice WHERE user_id = $1 AND course_id = $2', [uid, courseId]);
-    if (row) return { courseId, language: row.language };
-    if (courseId === 'csdl') return { courseId, language: 'sql' as const };
+    if (row) return { courseId, language: row.language, usesSql };
+    if (courseId === 'csdl') return { courseId, language: 'sql' as const, usesSql };
     const [c] = await this.db.query<{ name: string }>('SELECT name FROM course WHERE id = $1 AND (owner_id IS NULL OR owner_id = $2)', [courseId, uid]);
-    return { courseId, language: languageOfName(c?.name ?? '') };
+    return { courseId, language: languageOfName(c?.name ?? ''), usesSql };
   }
 
   async setSetting(uid: string, body: { courseId?: unknown; language?: unknown }) {
