@@ -3,6 +3,8 @@
 Sinh ngày 18/12/2026 bằng `experiments/gen_answers.py` trên `golden/questions-test.jsonl` (prompt answer-v2 đã khoá; mọi file trong `locked-config.json` khớp sha256).
 
 ## Cách chấm (Johnny)
+Có thể chấm trong Excel: `python experiments/rq2_sheet.py to-xlsx <thư mục>` tạo `cham-mu-RQ2.xlsx` (ô chọn giá trị, ô không cần chấm điền sẵn theo quy tắc dưới), chấm xong chạy `to-csv` rồi `score_rq2.py`. Đã chấm 30/12, kết quả ở `scores.json`.
+
 1. **Không mở `key.json` và `answers.jsonl`** trước khi chấm xong (hai file này cho biết câu nào là A, câu nào là B).
 2. Mở `blind-sheet.csv` bằng Excel. Thứ tự câu hỏi và thứ tự "trả lời 1/2" đã được xáo ngẫu nhiên (seed 2026).
 3. Với mỗi câu trả lời, điền:
