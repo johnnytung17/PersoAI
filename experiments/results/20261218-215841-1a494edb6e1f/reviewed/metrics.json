@@ -1,88 +1,168 @@
 {
  "run": "20261218-215841-1a494edb6e1f",
+ "reviewed_labels": 221,
+ "all_labels": 221,
  "changed_labels": [
-  [
-   "d03",
-   "u-tung.csdl.chapter2-session1-5f4957.003"
-  ],
-  [
-   "d03",
-   "u-tung.csdl.chapter2-session2-a92a8b.006"
-  ],
-  [
-   "d04",
-   "u-tung.csdl.chapter2-session2-a92a8b.006"
-  ],
-  [
-   "d05",
-   "u-tung.csdl.chapter4-session3-20294c.006"
-  ],
-  [
-   "d08",
-   "u-tung.csdl.chapter3-session2-9ecd3d.003"
-  ],
-  [
-   "t21",
-   "u-tung.csdl.chapter1-introduction-b452a0.003"
-  ],
-  [
-   "t45",
-   "u-tung.csdl.chapter2-session1-5f4957.012"
-  ],
-  [
-   "t52",
-   "u-tung.csdl.chapter4-session1-395070.001"
-  ]
+  {
+   "question": "d03",
+   "chunk": "u-tung.csdl.chapter2-session1-5f4957.003",
+   "from": 2,
+   "to": 1
+  },
+  {
+   "question": "d03",
+   "chunk": "u-tung.csdl.chapter2-session2-a92a8b.006",
+   "from": 2,
+   "to": 1
+  },
+  {
+   "question": "d04",
+   "chunk": "u-tung.csdl.chapter2-session2-a92a8b.006",
+   "from": 2,
+   "to": 1
+  },
+  {
+   "question": "d05",
+   "chunk": "u-tung.csdl.chapter4-session3-20294c.006",
+   "from": 2,
+   "to": 1
+  },
+  {
+   "question": "d08",
+   "chunk": "u-tung.csdl.chapter3-session2-9ecd3d.003",
+   "from": 2,
+   "to": 1
+  },
+  {
+   "question": "d10",
+   "chunk": "u-tung.csdl.chapter4-session1-395070.013",
+   "from": 1,
+   "to": 2
+  },
+  {
+   "question": "d11",
+   "chunk": "u-tung.csdl.chapter4-session2-949ca6.002",
+   "from": 1,
+   "to": 2
+  },
+  {
+   "question": "t21",
+   "chunk": "u-tung.csdl.chapter1-introduction-b452a0.003",
+   "from": 2,
+   "to": 1
+  },
+  {
+   "question": "t41",
+   "chunk": "u-tung.csdl.chapter4-session2-949ca6.006",
+   "from": 1,
+   "to": 0
+  },
+  {
+   "question": "t43",
+   "chunk": "u-tung.csdl.chapter4-session1-395070.004",
+   "from": 1,
+   "to": 0
+  },
+  {
+   "question": "t45",
+   "chunk": "u-tung.csdl.chapter2-session1-5f4957.012",
+   "from": 2,
+   "to": 1
+  },
+  {
+   "question": "t48",
+   "chunk": "u-tung.csdl.chapter2-session3-643857.001",
+   "from": 1,
+   "to": 0
+  },
+  {
+   "question": "t52",
+   "chunk": "u-tung.csdl.chapter4-session1-395070.001",
+   "from": 2,
+   "to": 1
+  }
  ],
  "grade_counts": {
   "locked": {
    "2": 87,
-   "1": 134
+   "1": 134,
+   "0": 0
   },
   "reviewed": {
-   "2": 79,
-   "1": 142
+   "2": 81,
+   "1": 137,
+   "0": 3
   }
  },
  "questions_without_grade2": [],
  "variants": {
   "hybrid": {
+   "mrr@10_locked": 0.9583333333333334,
    "ndcg@5_locked": 0.8335251030557904,
-   "ndcg@5_reviewed": 0.831475081910928,
+   "recall@5_locked": 0.7673363095238095,
+   "recall@20_locked": 1.0,
    "strict_recall@5_locked": 0.89375,
    "strict_mrr@5_locked": 0.90625,
+   "mrr@10_reviewed": 0.9583333333333334,
+   "ndcg@5_reviewed": 0.8363944156601286,
+   "recall@5_reviewed": 0.7787946428571428,
+   "recall@20_reviewed": 1.0,
    "strict_recall@5_reviewed": 0.909375,
    "strict_mrr@5_reviewed": 0.890625
   },
   "hybrid_rerank": {
+   "mrr@10_locked": 0.953125,
    "ndcg@5_locked": 0.8583780051547371,
-   "ndcg@5_reviewed": 0.8511683304454561,
+   "recall@5_locked": 0.8254464285714286,
+   "recall@20_locked": 1.0,
    "strict_recall@5_locked": 0.90625,
    "strict_mrr@5_locked": 0.865625,
+   "mrr@10_reviewed": 0.953125,
+   "ndcg@5_reviewed": 0.8533870857937685,
+   "recall@5_reviewed": 0.8301339285714285,
+   "recall@20_reviewed": 1.0,
    "strict_recall@5_reviewed": 0.921875,
    "strict_mrr@5_reviewed": 0.834375
   },
   "dense": {
+   "mrr@10_locked": 0.9375,
    "ndcg@5_locked": 0.8047153380667253,
-   "ndcg@5_reviewed": 0.8098694783723516,
+   "recall@5_locked": 0.7678571428571429,
+   "recall@20_locked": 0.951040625,
    "strict_recall@5_locked": 0.9302083333333333,
    "strict_mrr@5_locked": 0.828125,
+   "mrr@10_reviewed": 0.9375,
+   "ndcg@5_reviewed": 0.814027955930164,
+   "recall@5_reviewed": 0.7767113095238095,
+   "recall@20_reviewed": 0.9624989583333333,
    "strict_recall@5_reviewed": 0.9458333333333333,
    "strict_mrr@5_reviewed": 0.828125
   }
  },
  "B_minus_A": {
+  "mrr@10_locked": {
+   "n": 32,
+   "delta": -0.0052083333333333304,
+   "ci95_low": -0.0625,
+   "ci95_high": 0.05729166666666667
+  },
   "ndcg@5_locked": {
    "n": 32,
    "delta": 0.024852902098946632,
    "ci95_low": -0.03658839687083973,
    "ci95_high": 0.09392469271137138
   },
-  "ndcg@5_reviewed": {
+  "recall@5_locked": {
    "n": 32,
-   "delta": 0.019693248534528175,
-   "ci95_low": -0.04338563802767548,
-   "ci95_high": 0.08875413321299075
+   "delta": 0.05811011904761905,
+   "ci95_low": -0.023437500000000007,
+   "ci95_high": 0.14955357142857142
+  },
+  "recall@20_locked": {
+   "n": 32,
+   "delta": 0.0,
+   "ci95_low": 0.0,
+   "ci95_high": 0.0
   },
   "strict_recall@5_locked": {
    "n": 32,
@@ -95,6 +175,30 @@
    "delta": -0.040624999999999994,
    "ci95_low": -0.13958333333333334,
    "ci95_high": 0.05729166666666667
+  },
+  "mrr@10_reviewed": {
+   "n": 32,
+   "delta": -0.0052083333333333304,
+   "ci95_low": -0.0625,
+   "ci95_high": 0.05729166666666667
+  },
+  "ndcg@5_reviewed": {
+   "n": 32,
+   "delta": 0.016992670133639975,
+   "ci95_low": -0.04507251982179768,
+   "ci95_high": 0.08639228507939417
+  },
+  "recall@5_reviewed": {
+   "n": 32,
+   "delta": 0.05133928571428572,
+   "ci95_low": -0.02886904761904762,
+   "ci95_high": 0.140625
+  },
+  "recall@20_reviewed": {
+   "n": 32,
+   "delta": 0.0,
+   "ci95_low": 0.0,
+   "ci95_high": 0.0
   },
   "strict_recall@5_reviewed": {
    "n": 32,
@@ -109,5 +213,37 @@
    "ci95_high": 0.04687500000000001
   }
  },
- "note": "Labels changed after the test results were known. MRR@10, Recall@5, Recall@20, refusals and latency are those of the run."
+ "B_better_worse_equal": {
+  "mrr@10_reviewed": [
+   2,
+   2,
+   28
+  ],
+  "ndcg@5_reviewed": [
+   11,
+   10,
+   11
+  ],
+  "recall@5_reviewed": [
+   9,
+   7,
+   16
+  ],
+  "recall@20_reviewed": [
+   0,
+   0,
+   32
+  ],
+  "strict_recall@5_reviewed": [
+   4,
+   2,
+   26
+  ],
+  "strict_mrr@5_reviewed": [
+   3,
+   7,
+   22
+  ]
+ },
+ "note": "Labels changed after the test results were known. Refusals and latency are those of the run."
 }

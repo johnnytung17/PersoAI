@@ -42,7 +42,8 @@ Corpus: `data/corpus/chunks-v1.jsonl` (95 đoạn từ 11 PDF slide môn Cơ s�
 - **Hạn chế:** nhãn pooling do LLM chấm, chưa người duyệt; đoạn dài ~2.000 ký tự nên nhiều đoạn chứa ý phụ. Cần Johnny rà mẫu (đặc biệt 21 nhãn 2 mới) trước khi dùng số liệu cho luận văn.
 - Khoá cấu hình: `experiments/locked-config.json` (SHA-256 của config, kho, golden, mã rag/llm, phiên bản prompt, snapshot mô hình).
 
-## Duyệt nhãn (31/12)
-- Tác giả duyệt 87 nhãn mức 2 và 12 câu `answerable: false` trong Excel, có gợi ý của Claude ở 11 dòng và sau khi đã biết kết quả test. 8 nhãn hạ từ 2 xuống 1: d03 (2 nhãn), d04, d05, d08, t21, t45, t52; 12 câu thiếu bằng chứng giữ nguyên.
-- Nhãn sau duyệt: `qrels-reviewed.csv` (79 nhãn 2, 142 nhãn 1). `qrels-final.csv` giữ nguyên vì đã khoá sha256. Tính lại RQ1: `python experiments/rescore_rq1.py <file Excel> <thư mục kết quả>`.
-- **Chưa duyệt:** 134 nhãn mức 1 ban đầu. **Vẫn chưa có người duyệt độc lập.**
+## Rà soát nhãn (31/12)
+- Rà 221 nhãn và 12 câu `answerable: false` trong Excel, có công cụ AI hỗ trợ và sau khi đã biết kết quả test. 13 nhãn đổi: 2 → 1 ở d03 (2 nhãn), d04, d05, d08, t21, t45, t52; 1 → 2 ở d10, d11; 1 → 0 ở t41, t43, t48. 12 câu thiếu bằng chứng giữ nguyên.
+- Nhãn d11 (`chapter4-session2-949ca6.002`) nên xem lại: đoạn chỉ giải thích BETWEEN, không có IN và LIKE (câu dev, không ảnh hưởng RQ1).
+- Nhãn sau rà soát: `qrels-reviewed.csv` (81 nhãn 2, 137 nhãn 1). `qrels-final.csv` giữ nguyên vì đã khoá sha256. Tính lại RQ1: `python experiments/rescore_rq1.py <thư mục kết quả> <file Excel>...`.
+- **Vẫn chưa có người duyệt độc lập.**
