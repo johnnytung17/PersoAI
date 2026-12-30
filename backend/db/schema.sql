@@ -522,7 +522,7 @@ ALTER TABLE quiz_item ADD CONSTRAINT quiz_item_topic_id_fkey FOREIGN KEY (topic_
 ALTER TABLE quiz_item DROP CONSTRAINT IF EXISTS quiz_item_origin_check;
 ALTER TABLE quiz_item ADD CONSTRAINT quiz_item_origin_check CHECK (origin IN ('generated', 'reviewed', 'provided'));
 ALTER TABLE quiz_session DROP CONSTRAINT IF EXISTS quiz_session_planned_items_check;
-ALTER TABLE quiz_session ADD CONSTRAINT quiz_session_planned_items_check CHECK (planned_items BETWEEN 1 AND 20);
+ALTER TABLE quiz_session ADD CONSTRAINT quiz_session_planned_items_check CHECK (planned_items BETWEEN 1 AND 40);
 
 -- 'practice' = a quiz taken on the Practice page, not tied to a task.
 ALTER TABLE quiz_session ALTER COLUMN task_id DROP NOT NULL;

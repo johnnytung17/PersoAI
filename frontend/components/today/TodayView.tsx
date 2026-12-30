@@ -23,6 +23,20 @@ import { useLang, dayText } from "@/lib/i18n";
 import { serverText } from "@/lib/serverText";
 
 type StepState = "todo" | "done";
+/** What /quiz/session answers. */
+type Quiz = {
+  items: QuizItem[];
+  canGenerate: boolean;
+  want?: number;
+  queued?: number;
+  goal?: QuizGoal | null;
+  focus?: { topics: string[]; today: number; earlier: number; other: number } | null;
+  /** A task over several chapters: their documents, and for a test each chapter's share. */
+  chapters?: { list: { n: number; id: number; name: string; quota: number; have: number }[]; missing: number[]; test: boolean } | null;
+  finished?: QuizResult[] | null;
+  /** Answers of a chapter test submitted before all its questions were written. */
+  earlier?: QuizResult[] | null;
+};
 type Saved = { state?: Partial<Record<SessionStepKey, StepState>>; current?: SessionStepKey; retestResults?: QuizResult[] | null; quizResults?: QuizResult[] | null };
 
 // Step progress of a task is kept in this browser (per user and task), so reloading the page does not start the session over.
@@ -57,7 +71,7 @@ export function TodayView() {
   // Wrong quiz answers from an earlier day (real data only): the student must redo them before any new content, so a Redo step
   // comes first and the other steps stay locked until it is done. Otherwise the 4 steps of the Figma design: study, practice, log, quiz.
   const [retestLive, setRetestLive] = useState<QuizItem[] | null>(null); // null = not loaded yet
-  const [quizLive, setQuizLive] = useState<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; goal?: QuizGoal | null; focus?: { topics: string[]; today: number; earlier: number; other: number } | null } | null>(null);
+  const [quizLive, setQuizLive] = useState<Quiz | null>(null);
   const [making, setMaking] = useState(false);
   const openTask = useRef(task.id); // a quiz written for a task that is no longer open is not shown
   openTask.current = task.id;
@@ -128,7 +142,7 @@ export function TodayView() {
       // Wrong answers stay queued after a redo, so only jump back to Redo when it was not already done in this session.
       if (r?.items.length && readSaved(storeKey)?.state?.retest !== "done") setCurrent("retest");
     });
-    api<{ items: QuizItem[]; canGenerate: boolean; want?: number; queued?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null; goal?: QuizGoal | null; finished?: QuizResult[] | null }>(`/quiz/session?task=${task.id}`).then((s) => {
+    api<Quiz>(`/quiz/session?task=${task.id}`).then((s) => {
       if (!alive) return;
       setQuizLive(s ?? { items: [], canGenerate: false });
       // Already finished (on another device, or the browser data was cleared): show the saved result, not a new quiz.
@@ -232,9 +246,23 @@ export function TodayView() {
     setMaking(false);
     if (!res.data) return toast.show(res.error ?? tr("Chưa tạo được câu hỏi.", "Could not create questions."));
     // The new questions join the ones already in the bank, so ask the server for the whole set.
-    const all = await apiOrError<{ items: QuizItem[]; canGenerate: boolean; want?: number; focus?: { topics: string[]; today: number; earlier: number; other: number } | null }>(`/quiz/session?task=${id}`);
-    if (openTask.current === id) setQuizLive({ items: all.data?.items ?? res.data.items, canGenerate: false, want: all.data?.want, focus: all.data?.focus, goal: quizLive?.goal });
+    const all = await apiOrError<Quiz>(`/quiz/session?task=${id}`);
+    if (openTask.current !== id) return;
+    // A chapter test can still be short after one round; its card then offers the rest again.
+    if (all.data) setQuizLive(all.data.chapters?.test ? all.data : { ...all.data, canGenerate: false });
+    else setQuizLive({ items: res.data.items, canGenerate: false });
   }
+
+  // Several chapters: one tab per document in the Study Corner; a test also shares its questions between them.
+  const chapters = real ? quizLive?.chapters ?? null : null;
+  const [chapterTab, setChapterTab] = useState<number | null>(null);
+  const chapterDoc = chapters?.list.find((c) => c.id === chapterTab) ?? chapters?.list[0];
+  const earlier = (real && quizLive?.earlier) || null;
+  // Results that are only the earlier part of the test do not close it.
+  const results = earlier && quizResults && quizResults.length <= earlier.length ? null : quizResults;
+  const inHand = (earlier?.length ?? 0) + (quizLive?.items.length ?? 0);
+  // "Start with what there is": the card is not shown again for this task.
+  const [asIs, setAsIs] = useState<string | null>(null);
 
   const stepMeta = steps[stepIndex];
   // A redo opens by itself, so the page only narrows to the questions once the student has started answering.
@@ -246,16 +274,18 @@ export function TodayView() {
   // "Xem lại" on a finished task's card; until then the card is folded and the lesson stays out of the way.
   const [reviewTask, setReviewTask] = useState<string | null>(null);
   const quizCount = (real ? quizLive?.items.length : quizItems.length) ?? 0;
+  // A chapter test short of questions first says so and offers to write the rest.
+  const chapterShort = !!chapters?.test && !!quizLive?.canGenerate && inHand < (quizLive.want ?? 0) && startedTask !== task.id && asIs !== task.id;
   // Once done, wrong answers move to the redo queue, so the loaded set no longer says how many questions the quiz had.
-  const quizSize = quizResults?.length ?? quizCount;
-  const scored = quizResults?.filter((r) => !r.flagged);
-  const quizPending = !quizResults && quizCount > 0;
+  const quizSize = results?.length ?? (chapters?.test ? quizLive?.want ?? quizCount : quizCount);
+  const scored = results?.filter((r) => !r.flagged);
+  const quizPending = !results && (quizCount > 0 || chapterShort);
   const folded = task.status === "Xong" && !quizPending && reviewTask !== task.id;
   const coding = current === "practice" && hasPractice && !retestPending; // the editor needs the whole width
   const writing = practising && current === "study";
   const extraOpen = extraLab && current === "study";
   const wide = coding || writing || extraOpen;
-  const focus = wide || (current === "quiz" && !quizResults && quizCount > 0) || (current === "retest" && redoing && state.retest === "todo");
+  const focus = wide || (current === "quiz" && !results && quizCount > 0 && !chapterShort) || (current === "retest" && redoing && state.retest === "todo");
   // Answers given today are kept per task, so switching steps or reloading does not lose them.
   const quizKey = (kind: string) => (storeKey ? `${storeKey}.${kind}.${today.dateLabel}` : undefined);
 
@@ -332,7 +362,7 @@ export function TodayView() {
             review={reviewTask === task.id}
             onReview={(open) => setReviewTask(open ? task.id : null)}
             goal={quizLive?.goal}
-            goalMet={quizLive?.goal && quizResults && goalState(quizResults, quizLive.goal) !== "short" ? goalState(quizResults, quizLive.goal) === "met" : null}
+            goalMet={quizLive?.goal && results && goalState(results, quizLive.goal) !== "short" ? goalState(results, quizLive.goal) === "met" : null}
             score={scored ? `${scored.filter((r) => r.correct).length}/${scored.length}` : null}
             onPick={(key) => goTo(key as SessionStepKey)}
             steps={steps.map((s) => ({
@@ -411,7 +441,22 @@ export function TodayView() {
             <div className="space-y-5">
               {/* Hidden, not removed, under the extra practice, so the slide page and the written answers stay. */}
               <div className={extraOpen ? "hidden" : ""}>
-                {real ? <TaskStudyCorner task={task} courseId={today.courseId} practising={writing} onPractise={() => setPractising(true)} /> : <StudyCorner />}
+                {chapters && !writing && (
+                  <div role="group" aria-label={tr("Chương", "Chapters")} className="mb-3 flex flex-wrap border-b border-line">
+                    {chapters.list.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        aria-pressed={c.id === chapterDoc?.id}
+                        onClick={() => setChapterTab(c.id)}
+                        className={`focus-ring -mb-px max-w-full truncate border-b-2 px-3 py-2 text-sm text-indigo-600 ${c.id === chapterDoc?.id ? "border-indigo-600 font-semibold" : "border-transparent hover:bg-indigo-50"}`}
+                      >
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {real ? <TaskStudyCorner task={chapterDoc ? { ...task, material: chapterDoc.name } : task} courseId={today.courseId} practising={writing} onPractise={() => setPractising(true)} /> : <StudyCorner />}
               </div>
               {extraOpen && <PracticePanel key={task.id} task={task.id} extra />}
               {sqlLater && !writing && !extraOpen && (
@@ -471,10 +516,10 @@ export function TodayView() {
           )}
 
           {current === "quiz" &&
-            (quizResults ? (
+            (results ? (
               <div className="max-w-2xl space-y-4">
                 <QuizSummary
-                  results={quizResults}
+                  results={results}
                   goal={quizLive?.goal}
                   onReread={() => {
                     setReviewTask(task.id); // a finished card hides the lesson until asked
@@ -495,7 +540,32 @@ export function TodayView() {
               </div>
             ) : (
               <div>
-                {(real ? quizLive?.items ?? [] : quizItems).length === 0 ? (
+                {chapterShort && quizLive && chapters ? (
+                  <div className="card p-5">
+                    <p className="font-semibold text-ink-900">{tr(`Đề thi thử ${quizLive.want} câu`, `Mock test: ${quizLive.want} questions`)}</p>
+                    <ChapterLine chapters={chapters} />
+                    <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-ink-900">
+                      {tr(
+                        `Có ${inHand}/${quizLive.want} câu. AI cần soạn thêm ${(quizLive.want ?? 0) - inHand} câu từ slide (tốn phí gọi AI, có thể phải chờ vài phút). Câu AI soạn chưa có người duyệt.`,
+                        `${inHand}/${quizLive.want} questions ready. AI has to write ${(quizLive.want ?? 0) - inHand} more from the slides (uses paid AI and may take a few minutes). Nobody has reviewed AI questions.`,
+                      )}
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                      <button type="button" className="btn-primary" disabled={making} onClick={() => void makeQuiz()}>
+                        {making ? tr("Đang soạn câu hỏi…", "Writing questions…") : tr(`Soạn thêm ${(quizLive.want ?? 0) - inHand} câu`, `Write ${(quizLive.want ?? 0) - inHand} more`)}
+                      </button>
+                      {quizCount > 0 && !making && (
+                        <button type="button" className="btn-ghost text-sm" onClick={() => setAsIs(task.id)}>
+                          {tr(`Làm ${quizCount} câu đang có`, `Start with ${quizCount}`)}
+                        </button>
+                      )}
+                    </div>
+                    <p className="mt-2 text-xs text-ink-500">
+                      {quizLive.goal && tr(`Đạt từ ${quizLive.goal.need}/${quizLive.goal.total}. `, `Pass mark ${quizLive.goal.need}/${quizLive.goal.total}. `)}
+                      {tr("Câu của các chương được trộn lẫn.", "Questions of all chapters are mixed.")}
+                    </p>
+                  </div>
+                ) : (real ? quizLive?.items ?? [] : quizItems).length === 0 ? (
                   <div>
                     <p className="text-sm text-ink-700">
                       {real && quizLive === null
@@ -514,7 +584,8 @@ export function TodayView() {
                   </div>
                 ) : (
                   <>
-                    {real && startedTask !== task.id && quizLive?.canGenerate && quizLive.want !== undefined && quizLive.items.length < quizLive.want && (
+                    {chapters?.test && startedTask !== task.id && <div className="mb-3"><ChapterLine chapters={chapters} /></div>}
+                    {real && !chapters?.test && startedTask !== task.id && quizLive?.canGenerate && quizLive.want !== undefined && quizLive.items.length < quizLive.want && (
                       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-slate-50 px-4 py-3 text-sm text-ink-700">
                         <span>
                           {tr(`Mới có ${quizLive.items.length}/${quizLive.want} câu cho nhiệm vụ này. AI có thể soạn thêm ${quizLive.want - quizLive.items.length} câu từ tài liệu (nên bấm trước khi bắt đầu làm).`, `Only ${quizLive.items.length}/${quizLive.want} questions for this task so far. AI can write ${quizLive.want - quizLive.items.length} more from the materials (best before you start).`)}
@@ -532,11 +603,11 @@ export function TodayView() {
                       </p>
                     )}
                     <QuizRunner
-                      saveKey={quizKey("quiz")}
+                      saveKey={quizKey(earlier ? "quiz.more" : "quiz")}
                       onStart={() => setStartedTask(task.id)}
                       items={real ? quizLive?.items ?? [] : quizItems}
                       onFinish={async (r) => {
-                        setQuizResults(r);
+                        setQuizResults(earlier ? [...earlier, ...r] : r);
                         setState((s) => ({ ...s, quiz: "done" }));
                         await saveQuiz("end_of_session", r);
                       }}
@@ -551,6 +622,25 @@ export function TodayView() {
       </div>
       {!focus && aside}
     </div>
+  );
+}
+
+/** "Chương 1: 10 · Chương 2: 10", and the chapters that have no document. */
+function ChapterLine({ chapters }: { chapters: NonNullable<Quiz["chapters"]> }) {
+  const { tr } = useLang();
+  return (
+    <p className="mt-1 text-sm text-ink-500">
+      {chapters.list.map((c) => `${tr("Chương", "Chapter")} ${c.n}: ${c.quota}`).join(" · ")}
+      {chapters.missing.length > 0 && (
+        <>
+          {" · "}
+          {tr(`Chương ${chapters.missing.join(", ")} chưa có tài liệu`, `No document for chapter ${chapters.missing.join(", ")}`)}{" "}
+          <Link href="/mon-hoc" className="font-semibold text-indigo-600 hover:underline">
+            {tr("Tải lên", "Upload")}
+          </Link>
+        </>
+      )}
+    </p>
   );
 }
 

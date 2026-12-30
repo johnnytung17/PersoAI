@@ -555,7 +555,11 @@ export class StudyService {
    * New questions written from the student's documents.
    * body: { course } or { taskId } (the task decides course, document and number of questions), documentIds?, topicIds?, count?
    */
-  async generate(uid: string, body: { course?: unknown; taskId?: unknown; documentIds?: unknown; topicIds?: unknown; count?: unknown; skill?: unknown }): Promise<{ items: QuizItemOut[]; requested: number }> {
+  async generate(
+    uid: string,
+    body: { course?: unknown; taskId?: unknown; documentIds?: unknown; topicIds?: unknown; count?: unknown; skill?: unknown },
+    chapter?: { documentId: number; count: number },
+  ): Promise<{ items: QuizItemOut[]; requested: number }> {
     const ids = (v: unknown, what: string): number[] => {
       if (v === undefined || v === null) return [];
       if (!Array.isArray(v) || v.some((x) => !Number.isInteger(x)) || v.length > 40) throw new BadRequestException(`Danh sách ${what} không hợp lệ.`);
@@ -571,14 +575,16 @@ export class StudyService {
     let docs: Doc[];
     if (body.taskId !== undefined) {
       const task = await this.quiz.taskInfo(uid, Number(body.taskId));
+      // A test over several chapters: each chapter short of questions gets its own, written from its own document.
+      if (task.chapters && !chapter) return this.generateChapters(uid, body, task.chapters);
       course = task.course;
       // Questions already in the bank (provided or reviewed) come first; only the missing ones are written.
-      count = task.count - task.have;
+      count = chapter ? chapter.count : Math.min(20, task.count - task.have);
       if (count < 1) throw new BadRequestException('Nhiệm vụ này đã đủ câu hỏi.');
       docs = await this.docs(uid, course);
       const material = docs.find((d) => d.name === task.material);
-      docIds = (material ? [material] : docs.slice(0, 1)).map((d) => d.id);
-      if (task.topicIds.length && !topicIds.length) topicIds = task.topicIds; // the missing questions follow today's lesson too
+      docIds = chapter ? [chapter.documentId] : (material ? [material] : docs.slice(0, 1)).map((d) => d.id);
+      if (!chapter && task.topicIds.length && !topicIds.length) topicIds = task.topicIds; // the missing questions follow today's lesson too
     } else {
       course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
       docs = await this.docs(uid, course);
@@ -651,6 +657,26 @@ export class StudyService {
       return got;
     });
     return { items: await this.quiz.itemsById(uid, newIds), requested: count };
+  }
+
+  /** One call per chapter still short of questions; what was written is kept when a later chapter fails. */
+  private async generateChapters(uid: string, body: { taskId?: unknown }, chapters: { id: number; quota: number; have: number }[]) {
+    const short = chapters.filter((c) => c.have < c.quota);
+    if (!short.length) throw new BadRequestException('Nhiệm vụ này đã đủ câu hỏi.');
+    const items: QuizItemOut[] = [];
+    let requested = 0;
+    for (const c of short) {
+      const count = Math.min(20, c.quota - c.have);
+      requested += count;
+      try {
+        items.push(...(await this.generate(uid, { taskId: body.taskId }, { documentId: c.id, count })).items);
+      } catch (e) {
+        if (!items.length) throw e;
+        this.logger.warn(`quiz chapter ${c.id}: ${(e as Error).message}`);
+        break;
+      }
+    }
+    return { items, requested };
   }
 
   async courseName(course: string): Promise<string> {

@@ -1,8 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { today, appNow } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { nextCard } from './review';
 import { quizGoal, type QuizGoal } from './goal';
+import { chapterDocs, chaptersOf, isTest, namedCount, shares, type ChapterDoc } from './chapters';
 
 type ItemRow = {
   id: number;
@@ -24,6 +26,10 @@ type Bucket = 'today' | 'earlier' | 'other';
 type Picked = ItemRow & { bucket: Bucket };
 /** How the end-of-session questions relate to the task's lesson; null when the task's topic is not known. */
 export type QuizFocus = { topics: string[]; today: number; earlier: number; other: number } | null;
+/** A task over several chapters: each chapter's document, its share of the quiz and how many of that share are there. */
+export type QuizChapter = ChapterDoc & { quota: number; have: number };
+type Chapters = { list: QuizChapter[]; missing: number[]; test: boolean };
+type TaskRow = { course: string; minutes: number; material: string | null; goal: QuizGoal | null; chapters: number[]; test: boolean; named: number | null };
 /** Share of an end-of-session quiz taken from the lesson of the day when earlier lessons of the week can be reviewed. */
 const TODAY_SHARE = 0.7;
 
@@ -89,14 +95,69 @@ export class QuizService {
   constructor(private readonly db: DbService) {}
 
   /** Course of a task the student owns (404 for anyone else's task). */
-  private async courseOfTask(userId: string, taskId: number): Promise<{ course: string; minutes: number; material: string | null; goal: QuizGoal | null }> {
+  private async courseOfTask(userId: string, taskId: number): Promise<TaskRow> {
     const [t] = await this.db.query<{ course_id: string; minutes: number; material: string | null; title: string; output: string | null; done_criterion: string | null }>(
       `SELECT g.course_id, t.minutes, t.material, t.title, t.output, t.done_criterion FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
       [taskId, userId],
     );
     if (!t) throw new NotFoundException('Không tìm thấy nhiệm vụ.');
     const goal = quizGoal({ title: t.title, output: t.output ?? '', criterion: t.done_criterion ?? '' });
-    return { course: t.course_id, minutes: t.minutes, material: t.material, goal };
+    const text = `${t.title} ${t.output ?? ''}`;
+    const test = isTest(text);
+    return { course: t.course_id, minutes: t.minutes, material: t.material, goal, chapters: chaptersOf(text), test, named: test ? namedCount({ title: t.title, output: t.output ?? '' }) : null };
+  }
+
+  /** How many questions the task's quiz should have: the score or number it names, else by its length. */
+  private wantFor(t: TaskRow): number {
+    return t.goal?.total ?? t.named ?? this.countFor(t.minutes);
+  }
+
+  /** The documents of a task's chapters; null for a task about one document (or none of the chapters has a file). */
+  private async chapterList(userId: string, t: TaskRow): Promise<{ found: ChapterDoc[]; missing: number[] } | null> {
+    if (!t.chapters.length) return null;
+    const docs = await this.db.query<{ id: number; name: string }>(
+      `SELECT id, name FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL)
+        ORDER BY owner_id NULLS LAST, id DESC`,
+      [userId, t.course],
+    );
+    const out = chapterDocs(t.chapters, docs);
+    return out.found.length ? out : null;
+  }
+
+  /**
+   * A test over several chapters: the same number of questions from each chapter's document, the student's own first, then
+   * reviewed, then AI-generated, all mixed together. A chapter short of questions is not made up from another one: the missing
+   * ones are written. Questions already answered for this task keep their place in the share and are not asked again.
+   */
+  private async pickByChapter(userId: string, taskId: number, t: TaskRow, docs: ChapterDoc[]): Promise<{ rows: ItemRow[]; chapters: QuizChapter[] }> {
+    const answered = await this.db.query<{ id: number; doc: string | null; name: string | null }>(
+      `SELECT DISTINCT q.id, COALESCE(q.place->>'documentId', q.source->>'documentId') AS doc, COALESCE(q.place->>'doc', q.source->>'doc') AS name
+         FROM quiz_session s JOIN quiz_attempt a ON a.session_id = s.id JOIN quiz_item q ON q.id = a.item_id
+        WHERE s.user_id = $1 AND s.task_id = $2 AND s.kind = 'end_of_session'`,
+      [userId, taskId],
+    );
+    const rows: ItemRow[] = [];
+    const chapters: QuizChapter[] = [];
+    const quotas = shares(this.wantFor(t), docs.length);
+    for (const [i, d] of docs.entries()) {
+      const done = answered.filter((a) => (a.doc ? a.doc === String(d.id) : a.name === d.name)).length;
+      const got = await this.db.query<ItemRow>(
+        `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
+          WHERE q.status = 'active' AND q.course_id = $2 AND (q.user_id IS NULL OR q.user_id = $1)
+            AND (q.origin = 'provided' OR q.lang = (SELECT lang FROM app_user WHERE id = $1))
+            AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
+            AND NOT (q.id = ANY($3::int[]))
+            AND (COALESCE(q.place->>'documentId', q.source->>'documentId') = $4::text
+                 OR (COALESCE(q.place->>'documentId', q.source->>'documentId') IS NULL AND COALESCE(q.place->>'doc', q.source->>'doc') = $5::text))
+          ORDER BY CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END, md5(q.id::text || $6::text) LIMIT ${Math.max(0, quotas[i] - done)}`,
+        [userId, t.course, [...answered.map((a) => a.id), ...rows.map((r) => r.id)], String(d.id), d.name, String(taskId)],
+      );
+      rows.push(...got);
+      chapters.push({ ...d, quota: quotas[i], have: done + got.length });
+    }
+    const order = (r: ItemRow) => createHash('md5').update(`${r.id}:${taskId}`).digest('hex');
+    rows.sort((a, b) => order(a).localeCompare(order(b)));
+    return { rows, chapters };
   }
 
   /**
@@ -108,13 +169,15 @@ export class QuizService {
   }
 
   /** `have` = questions of this task's course already usable now (the provided bank first), so only the rest is generated. */
-  async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; topicIds: number[]; count: number; have: number }> {
+  async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; topicIds: number[]; count: number; have: number; chapters: QuizChapter[] | null }> {
     if (!Number.isInteger(taskId)) throw new BadRequestException('Thiếu nhiệm vụ.');
     const t = await this.courseOfTask(userId, taskId);
-    const count = t.goal?.total ?? this.countFor(t.minutes);
-    const have = (await this.pickItems(userId, taskId, t.course, count)).rows.length;
+    const count = this.wantFor(t);
+    const found = t.test ? await this.chapterList(userId, t) : null;
+    const chapters = found ? (await this.pickByChapter(userId, taskId, t, found.found)).chapters : null;
+    const have = chapters ? chapters.reduce((n, c) => n + c.have, 0) : (await this.pickItems(userId, taskId, t.course, count)).rows.length;
     const topics = await this.db.query<{ topic_id: number }>('SELECT topic_id FROM task_topic WHERE task_id = $1 ORDER BY topic_id', [taskId]);
-    return { course: t.course, material: t.material, topicIds: topics.map((r) => r.topic_id), count, have };
+    return { course: t.course, material: t.material, topicIds: topics.map((r) => r.topic_id), count, have, chapters };
   }
 
   /**
@@ -293,26 +356,38 @@ export class QuizService {
    * another course are never shown instead. `finished` is the saved result when this task's quiz was already done, and
    * `queued` counts the course's questions held back in the redo queue (so an empty list can be explained).
    */
-  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; queued: number; focus: QuizFocus; goal: QuizGoal | null }> {
-    const { course, minutes, goal } = await this.courseOfTask(userId, taskId);
-    const want = goal?.total ?? this.countFor(minutes);
-    const { rows, topics } = await this.pickItems(userId, taskId, course, want);
+  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; earlier: FinishedResult[] | null; chapters: Chapters | null; queued: number; focus: QuizFocus; goal: QuizGoal | null }> {
+    const task = await this.courseOfTask(userId, taskId);
+    const { course, goal } = task;
+    const want = this.wantFor(task);
+    const found = await this.chapterList(userId, task);
+    const byChapter = found && task.test ? await this.pickByChapter(userId, taskId, task, found.found) : null;
+    // The chapters' documents are also listed for a task that only reads them (no share, nothing to write).
+    const chapters: Chapters | null = found ? { list: byChapter?.chapters ?? found.found.map((d) => ({ ...d, quota: 0, have: 0 })), missing: found.missing, test: !!byChapter } : null;
+    const { rows, topics } = byChapter ? { rows: byChapter.rows.map((r): Picked => ({ ...r, bucket: 'today' })), topics: [] as string[] } : await this.pickItems(userId, taskId, course, want);
     const inBucket = (b: Bucket) => rows.filter((r) => r.bucket === b).length;
     const focus: QuizFocus = topics.length ? { topics: topics.slice(0, 4), today: inBucket('today'), earlier: inBucket('earlier'), other: inBucket('other') } : null;
     // Fewer than wanted: the screen offers to write the missing ones from the task's document.
-    const docs = rows.length >= want
+    const done = await this.finishedResults(userId, taskId, !!byChapter);
+    const short = byChapter ? byChapter.chapters.some((c) => c.have < c.quota) : rows.length < want;
+    // A chapter test submitted before all its questions were written goes on with the missing ones.
+    const unfinished = !!byChapter && !!done && done.length < want && (rows.length > 0 || short);
+    const docs = !short
       ? []
       : await this.db.query(`SELECT 1 FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) LIMIT 1`, [userId, course]);
     const [held] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM retest_item WHERE user_id = $1 AND course_id = $2 AND kind = 'quiz' AND status = 'pending'`, [userId, course]);
-    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: await this.finishedResults(userId, taskId), queued: Number(held.n), focus, goal };
+    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: unfinished ? null : done, earlier: unfinished ? done : null, chapters, queued: Number(held.n), focus, goal };
   }
 
-  /** Results of the last finished end-of-session quiz of a task, or null. The keys are safe to send: every question was answered. */
-  private async finishedResults(userId: string, taskId: number): Promise<FinishedResult[] | null> {
+  /**
+   * Results of the last finished end-of-session quiz of a task (`all`: of every part of it), or null.
+   * The keys are safe to send: every question was answered.
+   */
+  private async finishedResults(userId: string, taskId: number, all: boolean): Promise<FinishedResult[] | null> {
     const rows = await this.db.query<ItemRow & { choice: number; correct: boolean; hint_used: boolean }>(
       `${ITEM_SELECT}, a.choice, a.correct, a.hint_used FROM quiz_attempt a
          JOIN quiz_item q ON q.id = a.item_id LEFT JOIN topic t ON t.id = q.topic_id
-        WHERE a.session_id = (SELECT id FROM quiz_session WHERE user_id = $1 AND task_id = $2 AND kind = 'end_of_session' ORDER BY id DESC LIMIT 1)
+        WHERE a.session_id IN (SELECT id FROM quiz_session WHERE user_id = $1 AND task_id = $2 AND kind = 'end_of_session' ORDER BY id DESC ${all ? '' : 'LIMIT 1'})
         ORDER BY a.id`,
       [userId, taskId],
     );
