@@ -7,12 +7,12 @@ export type WorkView = "problem" | "code" | "result";
 
 // One framed window: a bar with the exercises, the problem beside the dark code window, and a bar with the actions.
 // Wide screens show both columns; narrower ones show one of three tabs at a time.
-export function Workspace({ view, onView, header, problem, code, result, actions }: { view: WorkView; onView: (v: WorkView) => void; header: ReactNode; problem: ReactNode; code: ReactNode; result: ReactNode; actions: ReactNode }) {
+export function Workspace({ view, onView, header, problem, code, result, actions, names }: { view: WorkView; onView: (v: WorkView) => void; header: ReactNode; problem: ReactNode; code: ReactNode; result: ReactNode; actions: ReactNode; names?: { code: string; result: string } }) {
   const { tr } = useLang();
   const tabs: [WorkView, string][] = [
     ["problem", tr("Đề", "Problem")],
-    ["code", "Code"],
-    ["result", tr("Kết quả", "Result")],
+    ["code", names?.code ?? "Code"],
+    ["result", names?.result ?? tr("Kết quả", "Result")],
   ];
   const shown = (v: WorkView) => (view === v ? "" : "hidden lg:block");
   return (

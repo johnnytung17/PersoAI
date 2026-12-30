@@ -1,9 +1,9 @@
 "use client";
 
-import { FileText, Loader2, MessageSquare, TriangleAlert } from "lucide-react";
-import { useState } from "react";
-import { apiOrError } from "@/lib/api";
+import { FileText, TriangleAlert } from "lucide-react";
 import { useLang } from "@/lib/i18n";
+import { Rich } from "./Rich";
+import { WrittenPanel } from "./WrittenPanel";
 
 // Condensed lesson of a document (GET /lessons). The content is written in Vietnamese; only the interface is bilingual.
 
@@ -24,26 +24,6 @@ export type Lesson = {
   }[];
   exercises: { ref: string; section: string; level: string; prompt: string; conceptHint: string; criteria: string[] }[];
 };
-
-const MIN_ANSWER = 20;
-const MAX_ANSWER = 4000;
-
-/** Plain text with `code` between backticks. */
-function Rich({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/`([^`]+)`/).map((part, i) =>
-        i % 2 ? (
-          <code key={i} className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.9em]">
-            {part}
-          </code>
-        ) : (
-          part
-        ),
-      )}
-    </>
-  );
-}
 
 const anchor = (id: string) => `lesson-${id}`;
 const jumpTo = (id: string) => document.getElementById(anchor(id))?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -175,88 +155,11 @@ export function LessonView({ lessons, onSlide }: { lessons: Lesson[]; onSlide?: 
           {lesson.exercises.length > 0 && (
             <section id={anchor(`${lesson.id}-written`)} className="scroll-mt-24 space-y-4 border-t border-line pt-4">
               <h4 className="text-base font-semibold text-ink-900">{tr("Bài tập viết", "Written exercises")}</h4>
-              {lesson.exercises.map((x, i) => (
-                <WrittenBox key={x.ref} number={i + 1} exercise={x} />
-              ))}
+              <WrittenPanel exercises={lesson.exercises} sections={lesson.sections} />
             </section>
           )}
         </article>
       ))}
-    </div>
-  );
-}
-
-type Feedback = { summary: string; criteria: { criterion: string; met: "yes" | "partly" | "no"; comment: string }[]; modelAnswer: string; left: number };
-
-const MET = {
-  yes: { vi: "Đạt", en: "Met", style: "bg-emerald-100 text-emerald-800" },
-  partly: { vi: "Một phần", en: "Partly", style: "bg-amber-100 text-amber-800" },
-  no: { vi: "Chưa đạt", en: "Not yet", style: "bg-rose-100 text-rose-800" },
-};
-
-function WrittenBox({ number, exercise }: { number: number; exercise: Lesson["exercises"][number] }) {
-  const { tr } = useLang();
-  const [answer, setAnswer] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<Feedback | null>(null);
-  const length = answer.trim().length;
-
-  async function send() {
-    setBusy(true);
-    setError(null);
-    const res = await apiOrError<Feedback>("/lessons/feedback", { method: "POST", body: { ref: exercise.ref, answer } });
-    setBusy(false);
-    if (res.data) setResult(res.data);
-    else setError(res.error);
-  }
-
-  return (
-    <div className="space-y-2 rounded-lg border border-line p-3 sm:p-4">
-      <p id={`${exercise.ref}-prompt`} className="whitespace-pre-line text-sm font-semibold text-ink-900">
-        {tr(`Câu ${number}.`, `Question ${number}.`)} <Rich text={exercise.prompt} />
-      </p>
-      {exercise.conceptHint && <p className="text-xs text-ink-500">{tr("Gợi ý", "Hint")}: <Rich text={exercise.conceptHint} /></p>}
-      <textarea
-        className="field min-h-[120px]"
-        aria-labelledby={`${exercise.ref}-prompt`}
-        placeholder={tr("Viết câu trả lời của bạn…", "Write your answer…")}
-        maxLength={MAX_ANSWER}
-        value={answer}
-        onChange={(e) => setAnswer(e.target.value)}
-      />
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <button type="button" className="btn-primary" onClick={() => void send()} disabled={busy || length < MIN_ANSWER}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <MessageSquare className="h-4 w-4" aria-hidden />}
-          {busy ? tr("AI đang đọc…", "AI is reading…") : tr("Gửi để AI nhận xét", "Get AI comments")}
-        </button>
-        <span className="text-xs text-ink-500">
-          {length < MIN_ANSWER ? tr(`Viết ít nhất ${MIN_ANSWER} ký tự.`, `Write at least ${MIN_ANSWER} characters.`) : `${answer.length}/${MAX_ANSWER}`}
-          {result && ` · ${tr(`Còn ${result.left} lượt trong 24 giờ`, `${result.left} left in 24 hours`)}`}
-        </span>
-      </div>
-      {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p>}
-      {result && (
-        <div className="space-y-3 border-t border-line pt-3 text-sm" aria-live="polite">
-          <div>
-            <p className="font-semibold text-ink-900">{tr("AI nhận xét (không chấm điểm)", "AI comments (not a grade)")}</p>
-            {result.summary && <p className="mt-1 text-ink-700"><Rich text={result.summary} /></p>}
-          </div>
-          <ul className="space-y-2">
-            {result.criteria.map((c, i) => (
-              <li key={i}>
-                <span className={`pill mr-2 ${MET[c.met].style}`}>{tr(MET[c.met].vi, MET[c.met].en)}</span>
-                <span className="font-semibold text-ink-900"><Rich text={c.criterion} /></span>
-                {c.comment && <p className="mt-0.5 text-ink-700"><Rich text={c.comment} /></p>}
-              </li>
-            ))}
-          </ul>
-          <div className="rounded-lg bg-slate-50 p-3">
-            <p className="font-semibold text-ink-900">{tr("Lời giải mẫu", "Model answer")}</p>
-            <p className="mt-1 whitespace-pre-line text-ink-700"><Rich text={result.modelAnswer} /></p>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
