@@ -164,7 +164,7 @@ export function CoursesView() {
   if (!setup.survey)
     return (
       <>
-      <PageHeader title={tr(...TITLE)} description={tr(...SUBTITLE)} />
+      <PageHeader title={tr(...TITLE)} description={tr(...SUBTITLE)} hideTitle="desktop" />
       <EmptyState
         icon={<Target className="h-8 w-8" />}
         title={tr("Làm khảo sát trước khi thêm môn", "Take the survey before adding a course")}
@@ -474,7 +474,7 @@ function CoursesBody({
   if (failed)
     return (
       <>
-        <PageHeader title={tr(...TITLE)} description={tr(...SUBTITLE)} />
+        <PageHeader title={tr(...TITLE)} description={tr(...SUBTITLE)} hideTitle="desktop" />
         <OfflineState
           onRetry={() => {
             setFailed(false);
@@ -493,7 +493,7 @@ function CoursesBody({
     <section aria-label={tr("Môn học", "Courses")} className="mb-5 rounded-lg border border-line bg-white p-4 shadow-lift sm:px-6 sm:py-5">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <header className="min-w-0 flex-1 basis-72">
-          <h1 className="page-title">{tr(...TITLE)}</h1>
+          <h1 className="page-title lg:sr-only">{tr(...TITLE)}</h1>
           <p className="mt-0.5 text-sm text-ink-500">
             {hasList && tr(`${courses.length} môn · `, `${courses.length} courses · `)}{tr("PersoAI chỉ trả lời từ tài liệu đã lập chỉ mục.", "PersoAI answers only from indexed materials.")}
           </p>

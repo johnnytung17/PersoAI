@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Lộ trình · PersoAI" };
 export default function RoadmapPage() {
   return (
     <>
-      <PageHeader title={["Lộ trình", "Roadmap"]} />
+      <PageHeader title={["Lộ trình", "Roadmap"]} hideTitle="desktop" />
       <RoadmapView />
     </>
   );

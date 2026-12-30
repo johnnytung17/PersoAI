@@ -219,28 +219,29 @@ function toWeekly(r: ApiReport, courseName: string): WeeklyReport {
   };
 }
 
-// Page title; the explanation of where the figures come from opens from the info button.
+// The controls of the page and, on request, where the figures come from. The menu already names the page on wide screens;
+// below lg it sits under "More" and the course picker is hidden there too, so title and course stay visible.
 function ReportHeading({ courseName, children }: { courseName?: string; children?: React.ReactNode }) {
   const { tr } = useLang();
   const [open, setOpen] = useState(false);
   return (
-    <div>
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="page-title min-w-0">{tr("Báo cáo tuần", "Weekly report")}</h1>
-            <button
-              type="button"
-              className="focus-ring grid h-8 w-8 shrink-0 place-items-center rounded-full text-ink-500 hover:bg-indigo-50 hover:text-indigo-600"
-              aria-label={tr("Số liệu này từ đâu", "Where these figures come from")}
-              aria-expanded={open}
-              onClick={() => setOpen((o) => !o)}
-            >
-              <Info className="h-[18px] w-[18px]" aria-hidden />
-            </button>
-          </div>
+    <div className={children ? undefined : "lg:sr-only"}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-4">
+        <div className="min-w-0 flex-1 lg:sr-only">
+          <h1 className="page-title">{tr("Báo cáo tuần", "Weekly report")}</h1>
           {courseName && <p className="mt-0.5 text-sm text-ink-500 sm:text-[15px]">{courseName}</p>}
         </div>
+        {children && (
+          <button
+            type="button"
+            className="focus-ring grid h-8 w-8 shrink-0 place-items-center self-start rounded-full lg:order-last lg:self-center text-ink-500 hover:bg-indigo-50 hover:text-indigo-600"
+            aria-label={tr("Số liệu này từ đâu", "Where these figures come from")}
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+          >
+            <Info className="h-[18px] w-[18px]" aria-hidden />
+          </button>
+        )}
         {children}
       </div>
       {open && (
@@ -388,8 +389,7 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
   return (
     <div className="space-y-5">
       <ReportHeading courseName={courseName}>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
-        {shown && <Segmented label={tr("Phần báo cáo", "Report section")} value={view} onChange={setView} options={[["summary", tr("Tổng quan", "Summary")], ["detail", tr("Chi tiết", "Details")]]} />}
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:gap-3 lg:w-auto lg:flex-1">
             <div role="group" aria-label={tr("Chọn tuần", "Choose week")} className="flex min-w-0 flex-1 basis-56 items-center gap-1 rounded-lg border border-line-strong p-1 sm:flex-none sm:basis-auto">
               <button
                 type="button"
@@ -440,6 +440,7 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
               {generating ? tr("Đang tạo…", "Creating…") : tr("Tạo báo cáo", "Create report")}
             </button>
           )}
+          {shown && <Segmented className="sm:ml-auto" label={tr("Phần báo cáo", "Report section")} value={view} onChange={setView} options={[["summary", tr("Tổng quan", "Summary")], ["detail", tr("Chi tiết", "Details")]]} />}
         </div>
       </ReportHeading>
 
