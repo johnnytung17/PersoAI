@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 const API = process.env.API || 'http://localhost:4000';
+const DB_NAME = process.env.DB_NAME || 'persoai'; // to test on a scratch database, set this and the backend's DATABASE_URL
 const PASSWORD = 'matkhau-thu-123';
 const STAMP = Date.now();
 const EMAIL_A = `practice-test-${STAMP}-a@example.test`;
@@ -34,7 +35,7 @@ function section(t) {
 }
 /** Run one SQL statement in the main database through the Docker container; returns the first output line(s). */
 function psql(sql) {
-  return execFileSync('docker', ['exec', 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', 'persoai', '-At', '-c', sql], { encoding: 'utf8' }).trim();
+  return execFileSync('docker', ['exec', 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', DB_NAME, '-At', '-c', sql], { encoding: 'utf8' }).trim();
 }
 
 /** Small client that keeps the session cookie like a browser. */
@@ -293,6 +294,40 @@ async function body(tung, lan, uidA, uidB) {
   const loggedRuns = Number(psql(`SELECT COUNT(*) FROM exercise_attempt WHERE user_id = '${uidA}' AND action = 'run'`));
   await tung.call('POST', '/practice/run', { exerciseId: 4, taskId, sql: 'SELECT 1' });
   check('Mỗi lần Chạy được ghi một dòng', Number(psql(`SELECT COUNT(*) FROM exercise_attempt WHERE user_id = '${uidA}' AND action = 'run'`)) === loggedRuns + 1);
+
+  section('Nhiệm vụ chưa gắn bài được gắn khi mở');
+  const addTask = (title) => Number(psql(`INSERT INTO task (plan_id, date, minutes, title, output, done_criterion) VALUES (${planId}, '2026-11-16', 30, '${title}', 'Nộp bài', 'Đạt 4/5') RETURNING id`).split('\n')[0]);
+  const linksOf = (t) => psql(`SELECT COALESCE(string_agg(exercise_id::text, ',' ORDER BY position), '') FROM task_exercise WHERE task_id = ${t}`);
+  const topicsOf = (t) => psql(`SELECT string_agg(DISTINCT e.topic_id::text, ',' ORDER BY e.topic_id::text) FROM task_exercise te JOIN exercise e ON e.id = te.exercise_id WHERE te.task_id = ${t}`);
+
+  const mixed = addTask('Làm bài LEFT JOIN và GROUP BY');
+  const other = await lan.call('GET', `/practice/exercises?task=${mixed}`);
+  check('Người khác không gắn được bài vào nhiệm vụ này', other.json?.taskId === null && linksOf(mixed) === '');
+  const opened = await tung.call('GET', `/practice/exercises?task=${mixed}`);
+  const ids5 = opened.json?.exercises?.map((e) => e.id).join();
+  check('Mở nhiệm vụ: 5 bài được gắn và trả đúng nhiệm vụ', opened.json?.taskId === mixed && opened.json.exercises.length === 5 && linksOf(mixed) === ids5, `${opened.json?.taskId} · ${ids5} · ${linksOf(mixed)}`);
+  check('Bài theo chủ đề của tên nhiệm vụ (JOIN + GROUP BY)', topicsOf(mixed) === '3,4', topicsOf(mixed));
+  check('Ưu tiên bài chưa đạt', !opened.json.exercises.some((e) => e.status === 'Đạt'));
+  check('Mở lại không đổi danh sách', (await tung.call('GET', `/practice/exercises?task=${mixed}`)).json.exercises.map((e) => e.id).join() === ids5);
+  const picked = opened.json.exercises[0].id;
+  await tung.call('POST', '/practice/submit', { exerciseId: picked, taskId: mixed, sql: 'SELECT MaSV FROM SinhVien' });
+  check('Lần nộp được ghi vào đúng nhiệm vụ', psql(`SELECT COUNT(*) FROM exercise_attempt WHERE task_id = ${mixed} AND action = 'submit'`) === '1');
+  const reload = (await tung.call('GET', `/practice/exercises?task=${mixed}`)).json.exercises.find((e) => e.id === picked);
+  check('Tải lại vẫn còn trạng thái', reload.status !== 'Chưa làm' && reload.attempts >= 1, `${reload.status}/${reload.attempts}`);
+
+  const dml = addTask('Luyện UPDATE và DELETE');
+  await tung.call('GET', `/practice/exercises?task=${dml}`);
+  const kinds = psql(`SELECT COUNT(*) FROM task_exercise te JOIN exercise e ON e.id = te.exercise_id WHERE te.task_id = ${dml} AND e.kind = 'sql_dml'`);
+  check('Nhiệm vụ UPDATE/DELETE nhận đủ 3 bài DML', topicsOf(dml) === '2' && Number(kinds) === 3, `${topicsOf(dml)} · ${kinds} DML`);
+
+  const plain = addTask('Ôn chuẩn hoá');
+  await tung.call('GET', `/practice/exercises?task=${plain}`);
+  check('Không nhận ra chủ đề → bài JOIN, vẫn được gắn', topicsOf(plain) === '3', topicsOf(plain));
+
+  const before5 = linksOf(mixed);
+  const edit = await tung.call('PUT', `/tasks/${mixed}`, { title: 'Làm bài LEFT JOIN và GROUP BY', minutes: 35, date: '2026-11-16' });
+  const copy = psql(`SELECT id FROM task WHERE copied_from = ${mixed}`).split('\n')[0];
+  check('Phiên bản kế hoạch mới giữ nguyên bài đã gắn', !!copy && linksOf(copy) === before5, `status ${edit.status} · ${copy} · ${copy && linksOf(copy)}`);
 }
 
 main()

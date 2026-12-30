@@ -50,8 +50,9 @@ function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] })
 
 // Every run and submission goes to the NestJS sandbox (single statement, 2 s, 200 rows, always rolled back) and is graded there by
 // comparing result sets, not by AI (BR-13). Nothing here is simulated: when the server is unreachable the panel says so.
+// `task`: the open task, whose exercises are listed and whose attempts are recorded.
 // `review`: the exercises due for review today instead of those of a task.
-export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (passed: number, total: number) => void; review?: boolean }) {
+export function PracticePanel({ task, onPassedChange, review }: { task?: string; onPassedChange?: (passed: number, total: number) => void; review?: boolean }) {
   const { lang, tr } = useLang();
   const [data, setData] = useState<ListRes | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -66,7 +67,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
 
   const load = useCallback(async () => {
     setLoadError(null);
-    const res = await apiOrError<ListRes>(`/practice/exercises${review ? "?review=1" : ""}`);
+    const res = await apiOrError<ListRes>(`/practice/exercises${review ? "?review=1" : task ? `?task=${encodeURIComponent(task)}` : ""}`);
     if (!res.data) {
       setLoadError(res.error ?? tr("Không tải được bài thực hành.", "Could not load the exercises."));
       return;
@@ -76,7 +77,7 @@ export function PracticePanel({ onPassedChange, review }: { onPassedChange?: (pa
     const first = res.data.exercises.find((e) => e.status !== "Đạt") ?? res.data.exercises[0];
     setCurrentId(first?.id ?? null);
     setSql(first?.kind === "sql_dml" ? "" : "SELECT ");
-  }, [review]);
+  }, [review, task]);
 
   useEffect(() => {
     void load();

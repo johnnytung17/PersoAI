@@ -355,6 +355,7 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
        SELECT $1, $2, $5, minutes, $3, output, done_criterion, material, 'planned', topic_id, id FROM task WHERE id = $4 RETURNING id`,
       [plan.id, date, title, taskId, slot.time],
     );
+    await this.db.query('INSERT INTO task_exercise (task_id, exercise_id, position) SELECT $1, exercise_id, position FROM task_exercise WHERE task_id = $2', [created.id, taskId]);
     await this.notify(userId, {
       kind: 'makeup',
       title: `Đã xếp buổi làm bù: ${slot.label}`,
