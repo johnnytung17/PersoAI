@@ -484,6 +484,9 @@ export class QuizService {
     const answers = this.parseAnswers(body.answers);
 
     const { course } = await this.courseOfTask(userId, taskId);
+    // "Save again" after a lost reply: the same answers are already stored, so they are returned instead of counted twice.
+    const stored = await this.alreadyStored(userId, taskId, kind, answers);
+    if (stored) return this.finished(userId, course, stored);
     // A new quiz is part of a new session, so it waits for the redo of earlier wrong answers.
     if (kind === 'end_of_session') await this.assertNoBlocking(userId, course);
 
@@ -495,6 +498,10 @@ export class QuizService {
     }
 
     const results = await this.db.tx(async (q) => {
+      // One finish at a time per student, so two saves sent together do not both find nothing stored.
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`session:${userId}`]);
+      const twice = await this.alreadyStored(userId, taskId, kind, answers);
+      if (twice) return twice;
       const [session] = await q<{ id: number }>(
         `INSERT INTO quiz_session (user_id, task_id, kind, planned_items, started_at, finished_at) VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
         [userId, taskId, kind, answers.length, appNow()],
@@ -530,6 +537,24 @@ export class QuizService {
       }
       return res;
     });
+    return this.finished(userId, course, results);
+  }
+
+  /** Results already stored for this task with exactly these questions (a redo: today); null when there are none. */
+  private async alreadyStored(userId: string, taskId: number, kind: string, answers: Answer[]): Promise<{ itemId: string; correct: boolean }[] | null> {
+    const ids = answers.map((a) => a.itemId).sort((a, b) => a - b);
+    const rows = await this.db.query<{ item_id: number; correct: boolean }>(
+      `SELECT a.item_id, a.correct FROM quiz_attempt a WHERE a.session_id = (
+         SELECT s.id FROM quiz_session s JOIN quiz_attempt x ON x.session_id = s.id
+          WHERE s.user_id = $1 AND s.task_id = $2 AND s.kind = $3 AND (s.kind = 'end_of_session' OR (s.finished_at ${VN})::date = $4::date)
+          GROUP BY s.id HAVING array_agg(x.item_id ORDER BY x.item_id) = $5::int[] ORDER BY s.id DESC LIMIT 1)
+       ORDER BY a.id`,
+      [userId, taskId, kind, today(), ids],
+    );
+    return rows.length ? rows.map((r) => ({ itemId: String(r.item_id), correct: r.correct })) : null;
+  }
+
+  private async finished(userId: string, course: string, results: { itemId: string; correct: boolean }[]) {
     const [left] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM retest_item WHERE user_id = $1 AND course_id = $2 AND kind = 'quiz' AND status = 'pending'`, [userId, course]);
     return { results, correct: results.filter((r) => r.correct).length, wrong: results.filter((r) => !r.correct).length, pendingRedo: Number(left.n) };
   }

@@ -148,6 +148,23 @@ try {
     assert.equal(ins.skills.reduce((n, s) => n + s.total, 0), labelled);
   });
 
+  /* ---------------- Saving again after a lost reply ---------------- */
+  await check('lưu lại cùng bài không tính hai lần', async () => {
+    const id = mkTask('Ôn JOIN', 'Chapter4_session2.pdf');
+    const items = (await session(id)).items;
+    const body = { taskId: id, kind: 'end_of_session', answers: items.map((i) => ({ itemId: Number(i.id), choice: 1 })) };
+    const both = await Promise.all([call('POST', '/quiz/finish', body), call('POST', '/quiz/finish', body)]);
+    const redo = () => one(`SELECT COUNT(*) || '/' || SUM(wrong_count) FROM retest_item WHERE user_id = '${uid}'`);
+    const before = redo();
+    const again = await call('POST', '/quiz/finish', body);
+    for (const r of [...both, again]) {
+      assert.ok(r.status < 300, JSON.stringify(r.json));
+      assert.deepEqual(r.json.results, both[0].json.results);
+    }
+    assert.equal(one(`SELECT COUNT(DISTINCT s.id) || '/' || COUNT(a.id) FROM quiz_session s JOIN quiz_attempt a ON a.session_id = s.id WHERE s.task_id = ${id}`), `1/${items.length}`);
+    assert.equal(redo(), before);
+  });
+
   /* ---------------- The backend stays up ---------------- */
   const exerciseId = Number(one(`SELECT id FROM exercise WHERE owner_id IS NULL AND kind = 'sql_select' AND status = 'active' ORDER BY id LIMIT 1`));
   const run = async (sql) => (await call('POST', '/practice/run', { exerciseId, sql })).json;
