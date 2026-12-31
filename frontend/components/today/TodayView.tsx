@@ -37,7 +37,9 @@ type Quiz = {
   /** Answers of a chapter test submitted before all its questions were written. */
   earlier?: QuizResult[] | null;
 };
-type Saved = { state?: Partial<Record<SessionStepKey, StepState>>; current?: SessionStepKey; retestResults?: QuizResult[] | null; quizResults?: QuizResult[] | null };
+/** Finished quizzes the server has not stored yet; kept with the step progress so they survive a reload. */
+type Unsaved = Partial<Record<"retest" | "end_of_session", QuizResult[]>>;
+type Saved = { state?: Partial<Record<SessionStepKey, StepState>>; current?: SessionStepKey; retestResults?: QuizResult[] | null; quizResults?: QuizResult[] | null; unsaved?: Unsaved };
 
 // Step progress of a task is kept in this browser (per user and task), so reloading the page does not start the session over.
 function readSaved(key: string | null): Saved | null {
@@ -46,6 +48,16 @@ function readSaved(key: string | null): Saved | null {
     return JSON.parse(window.localStorage.getItem(key) ?? "null") as Saved | null;
   } catch {
     return null;
+  }
+}
+
+function forgetUnsaved(key: string, kind: keyof Unsaved) {
+  const saved = readSaved(key);
+  if (!saved?.unsaved?.[kind]) return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ ...saved, unsaved: { ...saved.unsaved, [kind]: undefined } } satisfies Saved));
+  } catch {
+    /* storage blocked: nothing was kept either */
   }
 }
 
@@ -117,6 +129,9 @@ export function TodayView() {
   const [state, setState] = useState<Record<SessionStepKey, StepState>>({ retest: "todo", study: "todo", practice: "todo", log: "todo", quiz: "todo" });
   const [retestResults, setRetestResults] = useState<QuizResult[] | null>(null);
   const [quizResults, setQuizResults] = useState<QuizResult[] | null>(null);
+  const [unsaved, setUnsaved] = useState<Unsaved>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [practice, setPractice] = useState({ passed: 0, total: 5 });
 
   const contentRef = useRef<HTMLElement>(null);
@@ -188,6 +203,8 @@ export function TodayView() {
     setState(restored);
     setRetestResults(saved?.retestResults ?? null);
     setQuizResults(saved?.quizResults ?? null);
+    setUnsaved(saved?.unsaved ?? {});
+    setSaveError(null);
     // Another task of the day starts at its own first step, not at the step the previous one was left on.
     setCurrent((c) => saved?.current ?? (c === "retest" ? c : "study"));
     setHydrated(storeKey);
@@ -198,11 +215,11 @@ export function TodayView() {
   useEffect(() => {
     if (!storeKey || hydrated !== storeKey) return;
     try {
-      window.localStorage.setItem(storeKey, JSON.stringify({ state, current, retestResults, quizResults } satisfies Saved));
+      window.localStorage.setItem(storeKey, JSON.stringify({ state, current, retestResults, quizResults, unsaved } satisfies Saved));
     } catch {
       /* storage blocked: progress simply is not remembered */
     }
-  }, [storeKey, hydrated, state, current, retestResults, quizResults]);
+  }, [storeKey, hydrated, state, current, retestResults, quizResults, unsaved]);
 
   // Tell the floating assistant which task is open so its answers come from that task's course.
   const openTaskId = real && today.hasTask ? task.id : null;
@@ -232,12 +249,34 @@ export function TodayView() {
   }
 
   // The server grades from the stored key and updates the redo queue; flagged (faulty) questions are not sent.
-  async function saveQuiz(kind: "retest" | "end_of_session", results: QuizResult[]) {
-    if (!real) return;
+  // False when they are not stored: the results stay in `unsaved` and the page offers to save them again.
+  async function saveQuiz(kind: keyof Unsaved, results: QuizResult[]): Promise<boolean> {
+    if (!real) return true;
     const answers = results.filter((r) => !r.flagged).map((r) => ({ itemId: Number(r.id), choice: r.choice, hintUsed: r.hintUsed }));
-    if (!answers.length) return;
-    const res = await apiOrError("/quiz/finish", { method: "POST", body: { taskId: Number(task.id), kind, answers } });
-    if (res.error) toast.show(res.error);
+    if (!answers.length) return true;
+    const id = task.id;
+    setUnsaved((u) => ({ ...u, [kind]: results })); // before the request: closing the page while it runs must not lose them
+    setSaving(true);
+    const res = await apiOrError("/quiz/finish", { method: "POST", body: { taskId: Number(id), kind, answers } });
+    setSaving(false);
+    if (openTask.current !== id) {
+      // Another task is open now: note the outcome in that task's own saved progress.
+      if (!res.error && storeKey) forgetUnsaved(storeKey, kind);
+      return !res.error;
+    }
+    setSaveError(res.error);
+    if (!res.error) setUnsaved((u) => ({ ...u, [kind]: undefined }));
+    return !res.error;
+  }
+
+  // The redo first: the server refuses a new quiz while earlier wrong answers are still open.
+  async function saveAgain() {
+    for (const kind of ["retest", "end_of_session"] as const) {
+      const results = unsaved[kind];
+      if (results && !(await saveQuiz(kind, results))) return;
+    }
+    toast.show(tr("Đã lưu kết quả", "Results saved"));
+    void reload();
   }
 
   async function makeQuiz() {
@@ -282,6 +321,7 @@ export function TodayView() {
   const scored = results?.filter((r) => !r.flagged);
   const quizPending = !results && (quizCount > 0 || chapterShort);
   const folded = task.status === "Xong" && !quizPending && reviewTask !== task.id;
+  const notSaved = !!(unsaved.retest || unsaved.end_of_session);
   const coding = current === "practice" && hasPractice && !retestPending; // the editor needs the whole width
   const writing = practising && current === "study";
   const extraOpen = extraLab && current === "study";
@@ -385,6 +425,17 @@ export function TodayView() {
           <h2 id="step-heading" className="sr-only">
             {tr(...stepMeta.label)}
           </h2>
+
+          {notSaved && !saving && (
+            <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+              <span className="min-w-[220px] flex-1">
+                {tr("Chưa lưu được kết quả bài làm nên chưa tính vào báo cáo tuần.", "Your quiz results are not saved, so they do not count towards the weekly report yet.")} {saveError}
+              </span>
+              <button type="button" className="btn-secondary px-3 py-1.5" onClick={() => void saveAgain()}>
+                {tr("Lưu lại", "Save again")}
+              </button>
+            </div>
+          )}
 
           {retestPending && current !== "retest" && !writing && !extraOpen && (
             <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm" role="status">
@@ -507,7 +558,7 @@ export function TodayView() {
               {real && state.log !== "todo" ? (
                 <div className="card space-y-2 p-5 text-sm text-ink-700" role="status">
                   <p className="font-semibold text-ink-900">{tr("Đã ghi nhật ký. Buổi học hôm nay đã xong.", "Log saved. Today's session is done.")}</p>
-                  <p>{tr("Kết quả được tính vào báo cáo tuần. Xem các ngày còn lại ở trang Kế hoạch tuần.", "It counts towards the weekly report. See the other days on the Weekly plan page.")}</p>
+                  <p>{!notSaved && tr("Kết quả được tính vào báo cáo tuần.", "It counts towards the weekly report.")} {tr("Xem các ngày còn lại ở trang Kế hoạch tuần.", "See the other days on the Weekly plan page.")}</p>
                 </div>
               ) : (
                 <LogStep
@@ -535,7 +586,7 @@ export function TodayView() {
                   }}
                 />
                 {logged ? (
-                  <p className="text-sm text-ink-500">{tr("Buổi học đã xong. Kết quả được tính vào báo cáo tuần.", "Session done. The result counts towards the weekly report.")}</p>
+                  <p className="text-sm text-ink-500">{saving ? tr("Đang lưu kết quả…", "Saving results…") : notSaved ? tr("Buổi học đã xong, còn kết quả bài luyện chưa lưu.", "Session done, but the quiz results are not saved yet.") : tr("Buổi học đã xong. Kết quả được tính vào báo cáo tuần.", "Session done. The result counts towards the weekly report.")}</p>
                 ) : (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                     <button type="button" className="btn-primary" onClick={() => goTo("log")}>

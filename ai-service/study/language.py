@@ -74,3 +74,11 @@ def has_vietnamese(texts: Iterable[str]) -> bool:
         if words and sum(1 for w in words if accented.search(w)) * 10 > len(words):
             return True
     return False
+
+
+def has_foreign_document(chunks: Iterable[Any]) -> bool:
+    """True when at least one whole document (not just a passage of code) is not in Vietnamese."""
+    docs: Dict[str, list] = {}
+    for c in chunks:
+        docs.setdefault(c.doc, []).append(c.quote)
+    return any(not has_vietnamese([" ".join(quotes)]) for quotes in docs.values())

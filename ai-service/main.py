@@ -36,8 +36,9 @@ from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
 from study.followup import MAX_TURNS, merge_usage, standalone_question
-from study.language import english_answer, has_vietnamese, in_language
-from study.requery import lacks_accents, vietnamese_question
+from study.language import english_answer, has_foreign_document, has_vietnamese, in_language
+from study.requery import english_question, lacks_accents, vietnamese_question
+from study.spelling import one_spelling
 from rag.ingest import MAX_FILE_BYTES, ChunkStore, IngestError, IngestService, NoTextError, UnsupportedFormat, load_bge_counter, tokenizer_counter
 
 logging.basicConfig(level=logging.INFO)
@@ -63,6 +64,9 @@ UPLOADS_PATH = Path(os.environ.get("PERSOAI_UPLOADS", ROOT / "data" / "corpus" /
 PAGES = PageStore(Path(os.environ.get("PERSOAI_UPLOAD_FILES", ROOT / "data" / "uploads" / "files")), ROOT / "data" / "raw")
 PAGE_TEXTS = PageTexts()
 OCR_QUOTA = docscan.Quota()
+# Best re-rank score the search in English needs. Higher than the threshold of the first search (0.01, chosen for Vietnamese
+# questions): English questions score higher on English slides, and below 0.1 "cursor", "OOP inheritance" and "MongoDB" got through (0.02–0.09).
+ENGLISH_MIN_SCORE = 0.1
 state: Dict[str, Any] = {}
 
 
@@ -162,10 +166,11 @@ async def qa(req: AskRequest) -> Dict:
     llm = state.get("llm")
     if req.mode != "answer" and not llm:
         raise HTTPException(status_code=503, detail="Giải thích thêm cần trợ lý AI, hiện chưa bật.")
+    req = req.model_copy(update={"question": one_spelling(req.question)})  # "khoá" and "khóa" must find the same passages
     original, rewrite = req.question, None
     if llm and req.mode == "answer" and req.history:  # before retrieval, which only sees the question text
         question, rewrite = await asyncio.to_thread(standalone_question, llm["qa"], original, [t.model_dump() for t in req.history])
-        req = req.model_copy(update={"question": question})
+        req = req.model_copy(update={"question": one_spelling(question)})
     if not llm:
         out = rag.answer(req.question, req.owner, req.course)
     else:
@@ -193,6 +198,8 @@ async def qa(req: AskRequest) -> Dict:
             searchable = req.lang == "vi" or has_vietnamese(c.quote for c in _readable_chunks(req.owner, req.course))
             if out["refusal"] and searchable and lacks_accents(req.question) and not smalltalk.canned_reply(req.question):
                 out, req = await _search_in_vietnamese(rag, req, provider, cache, out)
+            if _worth_english(out, req, greeting=bool(smalltalk.canned_reply(req.question))):
+                out = await _search_in_english(rag, req, provider, cache, out)
     if out["sources"] and state.get("focus"):  # torch + PyMuPDF: main thread
         try:
             add_focus(out, req.question, state["focus"], lambda doc: _page_texts(req.owner, req.course, doc))
@@ -211,18 +218,50 @@ async def qa(req: AskRequest) -> Dict:
 async def _search_in_vietnamese(rag, req: AskRequest, provider, cache, refused: Dict) -> tuple[Dict, AskRequest]:
     """One more search with the question in accented Vietnamese (study/requery.py); a second refusal keeps the first one."""
     question, usage = await asyncio.to_thread(vietnamese_question, provider, req.question, req.course_name)
+    question = one_spelling(question)
     if question != req.question:
         again = req.model_copy(update={"question": question})
         prep = qa_llm.prepare(rag, question, req.owner, req.course)  # torch: main thread
         out = await asyncio.to_thread(answer_or_explain, rag, prep, again, provider, cache)
-        spent = refused.get("llm") or {}  # the first attempt may have called the model too
-        for key in ("tokensIn", "tokensOut", "costUsd"):
-            if spent.get(key) and isinstance(out.get("llm"), dict):
-                out["llm"][key] = (out["llm"].get(key) or 0) + spent[key]
-        merge_usage(out.get("llm"), usage)
+        _add_spent(out, refused, usage)
         return out, (req if out["refusal"] else again)
     merge_usage(refused.get("llm"), usage)
     return refused, req
+
+
+def _worth_english(out: Dict, req: AskRequest, greeting: bool) -> bool:
+    """A refusal for lack of evidence in a course with documents that are not in Vietnamese."""
+    llm = out.get("llm") or {}
+    if not out["refusal"] or greeting or llm.get("budgetExceeded") or llm.get("modelRefusal"):
+        return False
+    return has_foreign_document(_readable_chunks(req.owner, req.course))
+
+
+async def _search_in_english(rag, req: AskRequest, provider, cache, refused: Dict) -> Dict:
+    """One more search with the question in English; the answer is still written for the question as the student asked it.
+
+    Stricter evidence threshold than the first search, same post-check. Not part of the RQ1/RQ2 measurements.
+    """
+    question, usage = await asyncio.to_thread(english_question, provider, req.question, req.course_name)
+    if question != req.question:
+        prep = qa_llm.prepare(rag, question, req.owner, req.course)  # torch: main thread
+        if prep.retrieval.final and prep.retrieval.final[0][1] >= ENGLISH_MIN_SCORE:
+            out = await asyncio.to_thread(answer_or_explain, rag, prep, req, provider, cache)
+            if not out["refusal"]:
+                out["searchedAs"] = question
+            _add_spent(out, refused, usage)
+            return out
+    merge_usage(refused.get("llm"), usage)
+    return refused
+
+
+def _add_spent(out: Dict, refused: Dict, usage) -> None:
+    """The answer's usage also covers the refused attempt before it and the call that rewrote the question."""
+    spent = refused.get("llm") or {}
+    for key in ("tokensIn", "tokensOut", "costUsd"):
+        if spent.get(key) and isinstance(out.get("llm"), dict):
+            out["llm"][key] = (out["llm"].get(key) or 0) + spent[key]
+    merge_usage(out.get("llm"), usage)
 
 
 def _chat_instead_of_refusal(out: Dict, original: str, req: AskRequest, llm) -> Dict:
