@@ -81,9 +81,10 @@ export class DataService {
   /**
    * Today's session. With several active plans this week (one per course) the page shows one course at a time:
    * the requested course if it has a plan, else the first course that has a task today, else the first plan.
+   * `taskId` opens one of today's tasks (its course comes with it); without it the first one still open today is shown.
    * `courses` lists every course with an active plan so the page can show all of them and how many tasks are due today.
    */
-  async today(userId: string, courseId?: string) {
+  async today(userId: string, courseId?: string, taskId?: number) {
     const now = today();
     const weekStart = this.weekStartOf(now);
     const dateLabel = `${WEEKDAY[isoWeekday(now)]}, ${ddmmyyyy(now)}`;
@@ -97,7 +98,10 @@ export class DataService {
       [userId, weekStart, now],
     );
     const courses = plans.map((p) => ({ courseId: p.course_id, courseName: p.course_name, tasksToday: Number(p.today_tasks), openToday: Number(p.open_today) }));
-    const plan = plans.find((p) => p.course_id === courseId) ?? plans.find((p) => Number(p.today_tasks) > 0) ?? plans[0];
+    const [asked] = Number.isSafeInteger(taskId) && plans.length
+      ? await this.db.query<{ id: number; plan_id: number }>('SELECT id, plan_id FROM task WHERE id::text = $1 AND plan_id = ANY($2) AND date = $3', [String(taskId), plans.map((p) => p.id), now])
+      : [];
+    const plan = plans.find((p) => p.id === asked?.plan_id) ?? plans.find((p) => p.course_id === courseId) ?? plans.find((p) => Number(p.today_tasks) > 0) ?? plans[0];
     if (!plan) return { hasPlan: false, dateLabel, weekLabel: 'Chưa có kế hoạch đang áp dụng', courses, task: null, others: [], week: [] };
     const tasks = await this.db.query<TaskRow>('SELECT * FROM task WHERE plan_id = $1 ORDER BY date, start_time', [plan.id]);
     // Week number of this course's goal (counted per course, not across every goal).
@@ -106,7 +110,8 @@ export class DataService {
       [userId, plan.course_id, weekStart],
     );
     const done = tasks.filter((t) => t.status === 'done').length;
-    const current = tasks.find((t) => t.date === now) ?? null;
+    const due = tasks.filter((t) => t.date === now);
+    const current = due.find((t) => t.id === asked?.id) ?? due.find((t) => t.status !== 'done' && t.status !== 'skipped') ?? due[0] ?? null;
     return {
       hasPlan: true,
       dateLabel,
@@ -131,6 +136,7 @@ export class DataService {
         day: WEEKDAY_SHORT[isoWeekday(t.date)],
         date: ddmm(t.date),
         current: t.id === current?.id,
+        dueToday: t.date === now,
         state: t.status === 'done' ? 'done' : t.status === 'skipped' ? 'skipped' : t.date < now ? 'overdue' : t.date === now ? 'today' : 'next',
       })),
       others: tasks

@@ -999,7 +999,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
       <div className="mt-4 flex flex-wrap gap-2">
         {/* The Today page runs the confirmed plan, so a draft's task cannot be opened there yet. */}
         {confirmed && selected.day.iso === realToday().iso && !selected.task.done && (
-          <Link href="/" className="btn-secondary flex-1">
+          <Link href={`/?task=${selected.task.id}`} className="btn-secondary flex-1">
             {tr("Mở buổi học", "Open session")}
           </Link>
         )}

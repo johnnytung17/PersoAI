@@ -2,6 +2,7 @@ import { BadGatewayException, BadRequestException, Injectable, Logger, NotFoundE
 import { addDays, daysBetween, ddmm, ddmmyyyy, roadmapStartOf, today } from '../common/dates';
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
+import { courseSections, documentTopics } from '../lessons/section-match';
 import { LlmClient } from '../llm/llm-client.service';
 import { fieldNumber, profileIssues } from '../profile/profile-checks';
 import { draftRoadmap, MAX_WEEKS, RoadmapRule } from './roadmap-rules';
@@ -15,6 +16,7 @@ type Ctx = {
   profileId: number;
   profile: Record<string, string | null>;
   docs: string[];
+  topics: Record<string, string[]> | null; // what each document is about, when known
 };
 
 export type Direction = { id: string; name: string; focus: string; prereq: string; load: string; perWeek: number; feasible: boolean; why: string; risk: string };
@@ -36,6 +38,8 @@ Quy tắc:
 - Chỉ dùng thông tin có trong dữ liệu. Không bịa tên chương, số trang hay nội dung tài liệu: chủ đề phải suy ra từ mục tiêu, tên môn và tên file tài liệu.
 - Viết tiếng Việt. ${DATA_NOTE}`;
 
+/** Added by the app only, so the milestone prompt measured in RQ3 stays as it was. */
+const TOPICS_RULE = '\n- "documentTopics" cho biết mỗi tài liệu nói về gì: chọn chủ đề theo nội dung đó, không đoán theo tên file, và không xếp chủ đề mà không tài liệu nào có.';
 
 @Injectable()
 export class RoadmapService {
@@ -78,7 +82,7 @@ export class RoadmapService {
     );
     if (!docs.length) throw new BadRequestException('Hãy tải ít nhất một tài liệu đã lập chỉ mục cho môn này trước.');
     const budget = Math.min(2400, Math.max(30, Math.round(num(profile.values.weekly_budget_min)) || 180));
-    return { goal, budget, ...this.horizon(goal.deadline), profileId: profile.id, profile: profile.values, docs: docs.map((d) => d.name) };
+    return { goal, budget, ...this.horizon(goal.deadline), profileId: profile.id, profile: profile.values, docs: docs.map((d) => d.name), topics: documentTopics(await courseSections(this.db, userId, goal.courseId)) };
   }
 
   private dataBlock(ctx: Ctx, extra: Record<string, unknown> = {}): string {
@@ -96,6 +100,7 @@ export class RoadmapService {
         sessionLengthMin: p.session_length_min,
       },
       documents: ctx.docs,
+      ...(ctx.topics ? { documentTopics: ctx.topics } : {}),
       ...extra,
     })}\n</data>`;
   }
@@ -155,7 +160,7 @@ export class RoadmapService {
     }
     let options: Option[] = [];
     for (let attempt = 0; attempt < 2 && options.length < 2; attempt++) {
-      const res = await this.llm.json(userId, 'roadmap_directions', DIRECTIONS_SYSTEM, this.dataBlock(ctx), 2000);
+      const res = await this.llm.json(userId, 'roadmap_directions', ctx.topics ? DIRECTIONS_SYSTEM + TOPICS_RULE : DIRECTIONS_SYSTEM, this.dataBlock(ctx), 2000);
       const raw = (res.data as { directions?: unknown })?.directions;
       options = (Array.isArray(raw) ? raw : [])
         .slice(0, 3)
@@ -215,7 +220,7 @@ export class RoadmapService {
       validate,
       userBlock: (problems) =>
         this.dataBlock(ctx, { direction: { name: option.name, focus: option.focus, perWeekMinutes: option.perWeek }, weeks: ctx.weeks, maxMinutes: ctx.budget, ...(problems.length ? { problems } : {}) }),
-      callLlm: async (system, user) => (await this.llm.json(userId, 'roadmap_milestones', system, user, 4000)).data,
+      callLlm: async (system, user) => (await this.llm.json(userId, 'roadmap_milestones', ctx.topics ? system + TOPICS_RULE : system, user, 4000)).data,
     });
     const { milestones: ms, attempts, problems } = d;
 

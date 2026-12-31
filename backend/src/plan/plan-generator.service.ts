@@ -3,13 +3,18 @@ import { addDays, appNow, ddmm, isIsoDate, today, weekStartOf, WEEKDAY } from '.
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
 import { LlmClient } from '../llm/llm-client.service';
-import { draftWeek } from './plan-draft';
+import { draftWeek, type DraftTask } from './plan-draft';
 import { PlanValidatorService } from './plan-validator.service';
+import { chapterDocs, chapterNumbers } from '../quiz/chapters';
+import { courseSections, documentTopics, materialFor, type CourseSection } from '../lessons/section-match';
+import { StudyService } from '../study/study.service';
 import { InsightsService } from '../insights/insights.service';
 import { ScheduleService } from '../schedule/schedule.service';
 import { freeRanges, placeTasks, subtract, toMin, toTime, totalMinutes } from '../schedule/slots';
 
 
+/** Added to PLAN_SYSTEM by the app only, so the prompt measured in RQ3 stays as it was. */
+const MATERIAL_RULE = '\n- "documentTopics" cho biết mỗi file trong "documents" nói về gì. Chọn material theo nội dung đó, không đoán theo tên file; không đặt nhiệm vụ về nội dung mà không file nào có.';
 
 @Injectable()
 export class PlanGeneratorService {
@@ -22,6 +27,7 @@ export class PlanGeneratorService {
     private readonly validator: PlanValidatorService,
     private readonly schedule: ScheduleService,
     private readonly insights: InsightsService,
+    private readonly study: StudyService,
   ) {}
 
   /** The course, week and roadmap milestone a new plan would be written for. */
@@ -109,6 +115,8 @@ export class PlanGeneratorService {
     const share = shares.size > 1 && !added ? Math.max(30, shares.get(course) ?? left) : left;
     const target = Math.min(ms.target_minutes, left, share);
     const measured = await this.measuredWeaknesses(userId, course);
+    const sections = await courseSections(this.db, userId, course);
+    const topics = documentTopics(sections);
 
     // PLN-04: the first draft plus at most 2 repairs, then code reduces the scope (plan-draft.ts, shared with the RQ3 harness).
     // With the validator switched off (RQ3 baseline) the first draft is kept as it is; its checks are still logged.
@@ -122,7 +130,7 @@ export class PlanGeneratorService {
       opts: { ...context, strictFields: true, strictFree: true },
       validate,
       // Code has the last word on the hours: every task is moved into free time (the RQ3 harness does not pass this step).
-      place: validate ? (tasks) => placeTasks(baseDays, usable, tasks, { date: now, minute: toMin(appNow().slice(11, 16)) }) : undefined,
+      place: validate ? (tasks) => placeTasks(baseDays, usable, withMaterials(tasks, sections, docs), { date: now, minute: toMin(appNow().slice(11, 16)) }) : undefined,
       payload: {
         course: course,
         goal: { output: goal.output, deadline: goal.deadline },
@@ -134,12 +142,14 @@ export class PlanGeneratorService {
         weaknesses: [profile.values.weaknesses, measured].filter(Boolean).join('; ') || null,
         learningStyle: profile.values.learning_style,
         documents: docs.map((d) => d.name),
+        ...(topics ? { documentTopics: topics } : {}),
         days: dayInfos.filter((d) => d.usable).map((d) => ({ date: d.date, weekday: d.weekday, busy: d.busy })),
       },
-      callLlm: async (system, user) => (await this.llm.json(userId, 'plan_week', system, user, 3500)).data,
+      callLlm: async (system, user) => (await this.llm.json(userId, 'plan_week', topics ? system + MATERIAL_RULE : system, user, 3500)).data,
     });
     const { tasks, attempts, problems, fallbackNote } = draft;
     if (!tasks.length) throw new BadGatewayException('AI chưa xếp được nhiệm vụ hợp lệ. Bạn thử lại nhé.');
+    if (validate) await this.findMaterials(userId, course, tasks, sections, docs);
 
     await this.db.tx(async (q) => {
       await q(`UPDATE plan SET status = 'discarded' WHERE goal_id = $1 AND week_start = $2 AND status = 'draft'`, [goal.id, weekStart]);
@@ -168,9 +178,40 @@ export class PlanGeneratorService {
     return week && week !== thisWeek ? this.data.planWeeks(userId, course) : this.data.currentPlan(userId, course);
   }
 
+  /**
+   * Tasks about documents nobody has split into topics yet (new uploads): the passage closest to the task says which file
+   * it is. Only a clear hit replaces the model's choice. Without ai-service the plan keeps what the model chose.
+   */
+  private async findMaterials(userId: string, course: string, tasks: DraftTask[], sections: CourseSection[], docs: { name: string }[]): Promise<void> {
+    const known = new Set(sections.map((s) => s.doc));
+    if (docs.length < 2 || docs.every((d) => known.has(d.name))) return;
+    try {
+      const hits = await this.study.closestDocuments(userId, course, tasks.map((t) => `${t.title}. ${t.output}`));
+      for (const [i, t] of tasks.entries()) {
+        const hit = hits[i];
+        if (hit && docs.some((d) => d.name === hit.doc) && (!t.material || (hit.score >= CLEAR_HIT && !chapterNumbers(t.title).length))) t.material = hit.doc;
+      }
+    } catch (e) {
+      this.logger.warn(`plan materials: ${(e as Error).message}`);
+    }
+  }
+
   /** Topics the student answers badly (last 28 days), so the plan gives them time. Text for the prompt; null when there is none. */
   private async measuredWeaknesses(userId: string, course: string): Promise<string | null> {
     const weak = (await this.insights.topics(userId, course)).filter((t) => t.level === 'weak').slice(0, 5);
     return weak.length ? `Kết quả làm bài cho thấy cần ôn: ${weak.map((t) => `${t.topic} (đúng ${t.quiz.correct}/${t.quiz.total} câu)`).join(', ')}` : null;
   }
+}
+
+/** Re-rank score from which a passage is clearly about the task. */
+const CLEAR_HIT = 0.5;
+
+/** The file each task really is about, decided by code: the sections its words match, or the chapter its title names. */
+export function withMaterials(tasks: DraftTask[], sections: CourseSection[], docs: { id: number; name: string }[]): DraftTask[] {
+  return tasks.map((t) => {
+    const numbers = chapterNumbers(t.title);
+    const files = numbers.length ? chapterDocs(numbers, docs).found.map((d) => d.name) : [];
+    if (numbers.length > 1) return { ...t, material: files.includes(t.material) || !files.length ? t.material : files[0] };
+    return { ...t, material: materialFor(t, sections, files) };
+  });
 }

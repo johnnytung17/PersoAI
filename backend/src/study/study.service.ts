@@ -351,6 +351,12 @@ export class StudyService {
     return out;
   }
 
+  /** The document whose passage is closest to each text; null when nothing in the course is close (retrieval, no LLM). */
+  async closestDocuments(uid: string, course: string, texts: string[]): Promise<({ doc: string; score: number } | null)[]> {
+    const hits = await this.placeTexts(uid, course, texts.map((t) => ({ text: t.replace(/\s+/g, ' ').trim().slice(0, 500) })), 1);
+    return hits.map((h) => h[0] ?? null);
+  }
+
   /** The topics of a document that contain a passage, the narrowest first. */
   private topicsOfChunk(uid: string, documentId: number, chunk: string): Promise<{ id: number; name: string }[]> {
     return this.db.query<{ id: number; name: string }>(

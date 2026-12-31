@@ -17,8 +17,8 @@ export class DataController {
   ) {}
 
   @Get('today')
-  today(@CurrentUser() uid: string, @Query('course') course?: string) {
-    return this.data.today(uid, course);
+  today(@CurrentUser() uid: string, @Query('course') course?: string, @Query('task') task?: string) {
+    return this.data.today(uid, course, /^\d{1,9}$/.test(task ?? '') ? Number(task) : undefined);
   }
 
   @Post('logs')

@@ -2,7 +2,7 @@
 
 import { Check, CheckCircle2, FileText, Flag, NotebookPen, Target } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { MakeupDialog } from "./MakeupDialog";
 import { useToast } from "@/components/ui/Toast";
@@ -17,7 +17,7 @@ const STATUS_TEXT: Record<LogStatus, Pair> = { Xong: ["Xong", "Done"], "Đang l�
 
 export type Task = typeof mockTask & { id: string };
 /** A task of the open week, in date order. */
-export type WeekTask = { id: string; title: string; minutes: number; day: string; date: string; current: boolean; state: "done" | "skipped" | "overdue" | "today" | "next" };
+export type WeekTask = { id: string; title: string; minutes: number; day: string; date: string; current: boolean; dueToday: boolean; state: "done" | "skipped" | "overdue" | "today" | "next" };
 export type TodayCourse = { courseId: string; courseName: string; tasksToday: number; openToday: number };
 type TodayResponse = {
   hasPlan: boolean;
@@ -49,13 +49,25 @@ export function useToday() {
 
   const [courses, setCourses] = useState<TodayCourse[]>([]);
 
+  // The open task (`/?task=12`, kept in the address): a day can have several, and logging one must not swap it for the
+  // next while its questions are still open. The backend ignores it when it is not one of today's tasks.
+  const open = useRef<string | null>(null);
+  const request = useRef(0);
+
   // The course comes from the header select / the chips below; the backend falls back to a course that has a task today.
   const load = useCallback(async (switching = false) => {
+    const mine = ++request.current;
+    const query = new URLSearchParams();
     const stored = readStoredCourse();
-    const d = await api<TodayResponse>(stored ? `/today?course=${encodeURIComponent(stored)}` : "/today");
+    if (stored) query.set("course", stored);
+    if (open.current) query.set("task", open.current);
+    const d = await api<TodayResponse>(`/today?${query}`);
+    if (mine !== request.current) return; // another task or course was picked meanwhile
     // A failed refresh of the open course keeps the session on screen (answers may not be saved yet).
     if (!d) return setStatus((s) => (s === "live" && !switching ? s : "offline"));
     if (d.task) setTask(d.task);
+    open.current = d.task?.id ?? null;
+    window.history.replaceState(null, "", d.task ? `/?task=${d.task.id}` : "/");
     setWeek(d.week ?? []);
     setWeekLabel(d.weekLabel);
     setCourses(d.courses ?? []);
@@ -64,12 +76,28 @@ export function useToday() {
   }, []);
 
   useEffect(() => {
+    open.current = new URLSearchParams(window.location.search).get("task");
     void load();
-    return onCourseChange(() => void load(true)); // another course was picked: show its session
+    return () => void request.current++; // left the page: the answer must not change another page's address
   }, [load]);
+  useEffect(
+    () =>
+      onCourseChange(() => {
+        open.current = null; // another course was picked: show its session
+        void load(true);
+      }),
+    [load],
+  );
 
   const reload = useCallback(() => load(), [load]);
-  return { task, setTask, week, weekLabel, live: status === "live" && info.hasTask, status, courses, ...info, reload };
+  const openTask = useCallback(
+    (id: string) => {
+      open.current = id;
+      void load();
+    },
+    [load],
+  );
+  return { task, setTask, week, weekLabel, live: status === "live" && info.hasTask, status, courses, ...info, reload, openTask };
 }
 
 /** Every course that has a plan this week, with how many tasks are still open today. Shown only when there are two or more. */
@@ -160,6 +188,8 @@ export function TaskHeader({
   goalMet,
   review,
   onReview,
+  next,
+  onNext,
 }: {
   task: Task;
   dateLabel: string;
@@ -176,6 +206,9 @@ export function TaskHeader({
   /** A finished task's steps were opened again with tr("Xem lại", "Review"). */
   review: boolean;
   onReview: (open: boolean) => void;
+  /** Another task still open today, offered once this one is finished. */
+  next?: WeekTask;
+  onNext: (id: string) => void;
 }) {
   const { tr, lang } = useLang();
   const finished = task.status === "Xong";
@@ -199,6 +232,11 @@ export function TaskHeader({
           {!quizPending && (
             <button type="button" className="btn-ghost px-3 py-1.5" aria-expanded={review} onClick={() => onReview(!review)}>
               {review ? tr("Thu gọn", "Collapse") : tr("Xem lại", "Review")}
+            </button>
+          )}
+          {next && !quizPending && (
+            <button type="button" className="btn-secondary max-w-full px-3 py-1.5 text-left [overflow-wrap:anywhere]" onClick={() => onNext(next.id)}>
+              {tr("Việc tiếp theo hôm nay:", "Next today:")} {next.title}
             </button>
           )}
         </div>
@@ -341,7 +379,7 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
 }
 
 /** The week at a glance beside the session, with late logging and make-up days for overdue tasks. */
-export function WeekPanel({ week, hasFree, reload }: { week: WeekTask[]; hasFree: boolean; reload: () => Promise<void> }) {
+export function WeekPanel({ week, hasFree, reload, onOpen }: { week: WeekTask[]; hasFree: boolean; reload: () => Promise<void>; onOpen: (id: string) => void }) {
   const { tr, lang } = useLang();
   const toast = useToast();
   const [target, setTarget] = useState<WeekTask | null>(null);
@@ -381,7 +419,21 @@ export function WeekPanel({ week, hasFree, reload }: { week: WeekTask[]; hasFree
               {dayText(t.day, lang)}
             </span>
             <span className="min-w-0 flex-1 text-sm">
-              <span className={`block font-semibold [overflow-wrap:anywhere] ${t.state === "done" || t.state === "skipped" ? "text-ink-500" : "text-ink-900"}`}>{t.title}</span>
+              {t.dueToday && !t.current ? (
+                <button
+                  type="button"
+                  className={`focus-ring block w-full rounded text-left font-semibold [overflow-wrap:anywhere] hover:text-indigo-600 hover:underline ${t.state === "today" ? "text-ink-900" : "text-ink-500"}`}
+                  aria-label={tr(`Mở buổi học: ${t.title}`, `Open session: ${t.title}`)}
+                  onClick={() => {
+                    onOpen(t.id);
+                    window.scrollTo({ top: 0 });
+                  }}
+                >
+                  {t.title}
+                </button>
+              ) : (
+                <span className={`block font-semibold [overflow-wrap:anywhere] ${t.state === "done" || t.state === "skipped" ? "text-ink-500" : "text-ink-900"}`}>{t.title}</span>
+              )}
               {t.state === "overdue" ? (
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-3">
                   <span className="text-[13px] font-semibold text-rose-700">{tr("Quá hạn", "Overdue")}</span>
