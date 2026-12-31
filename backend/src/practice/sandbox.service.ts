@@ -1,6 +1,7 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { readFileSync } from 'fs';
 import { randomBytes } from 'crypto';
+import { Socket } from 'net';
 import { join } from 'path';
 import { Pool, PoolClient } from 'pg';
 import { databaseUrl, sandboxPassword } from '../db/db-url';
@@ -10,6 +11,8 @@ export const SANDBOX_ROLE = 'sv_sandbox';
 export const STATEMENT_TIMEOUT_MS = 2000;
 export const DISPLAY_ROWS = 200;
 export const GRADING_ROWS = 1000;
+/** Most bytes one run may send back. The row limit alone lets a single cell be hundreds of MB, more than Node can hold. */
+export const MAX_RESULT_BYTES = 2 * 1024 * 1024;
 
 export type SandboxResult = {
   columns: string[];
@@ -25,6 +28,21 @@ export class SandboxSqlError extends Error {
     readonly timeout = false,
   ) {
     super(message);
+  }
+}
+
+/** Closes itself once the database has sent more than MAX_RESULT_BYTES; every run has a connection of its own. */
+class CappedSocket extends Socket {
+  tooBig = false;
+  constructor() {
+    super();
+    let received = 0;
+    this.on('data', (chunk: Buffer) => {
+      received += chunk.length;
+      if (received <= MAX_RESULT_BYTES || this.tooBig) return;
+      this.tooBig = true;
+      this.destroy(new Error('Kết quả quá lớn'));
+    });
   }
 }
 
@@ -106,6 +124,7 @@ export class SandboxService {
       connectionString: dbUrl(base, { database: SANDBOX_DB, user: SANDBOX_ROLE, password }),
       max: 4,
       connectionTimeoutMillis: 3000,
+      stream: () => new CappedSocket(),
     });
     this.pool.on('error', (e) => this.logger.warn(`Kết nối sandbox lỗi: ${e.message}`));
     this.logger.log('Sandbox sẵn sàng.');
@@ -127,6 +146,8 @@ export class SandboxService {
     await this.ensure();
     const limit = opts.limit ?? DISPLAY_ROWS;
     const client = await (this.pool as Pool).connect();
+    // Dropping mid-query is reported by the query itself; without a listener the event would end the whole process.
+    client.on('error', (e) => this.logger.warn(`Kết nối sandbox lỗi: ${e.message}`));
     let broken = true; // always drop the connection: prepared statement names and session state must not live on
     try {
       await client.query('BEGIN');
@@ -137,6 +158,8 @@ export class SandboxService {
     } catch (err) {
       const e = err as { message?: string; code?: string };
       if (e instanceof SandboxSqlError) throw e;
+      if ((client as unknown as { connection?: { stream?: CappedSocket } }).connection?.stream?.tooBig)
+        throw new SandboxSqlError(`Kết quả lớn hơn ${MAX_RESULT_BYTES / 1024 / 1024} MB nên bị dừng. Hãy chọn ít cột hoặc ít dòng hơn.`);
       if (e.code === '57014') throw new SandboxSqlError(`Câu lệnh chạy quá ${STATEMENT_TIMEOUT_MS / 1000} giây nên bị dừng.`, true);
       if (e.code && /^(22|23|42|40|55|0A|54)/.test(e.code)) throw new SandboxSqlError(e.message ?? 'Lỗi SQL.');
       throw new ServiceUnavailableException('Sandbox gặp lỗi, bạn thử lại sau.');

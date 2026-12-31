@@ -16,6 +16,7 @@ const BLOCKED_WORDS = [
 ];
 const BLOCKED_WORD_RE = new RegExp(`\\b(${BLOCKED_WORDS.join('|')})\\b`);
 const BLOCKED_PREFIX_RE = /\b(pg_\w*|lo_\w+|txid_\w+)/; // pg_sleep, pg_read_file, pg_catalog, pg_user, lo_import…
+const PADDING_RE = /\bformat\s*\(/; // format('%500000000s', 'x') builds a huge text, like repeat and lpad above
 const SQL_RUNNER_RE = /\b\w+_to_xml\w*/; // query_to_xml('select …') runs the string
 const SET_ABUSE_RE = /\bset\s+(role|session|local|constraints|transaction)\b/;
 
@@ -89,8 +90,8 @@ export function checkSql(raw: unknown): GuardResult {
   if (!['select', 'insert', 'update', 'delete', 'with'].includes(first) && !(first === '' && code.startsWith('('))) {
     return fail(first ? `Lệnh “${first.toUpperCase()}” không được phép; sandbox chỉ nhận SELECT, INSERT, UPDATE, DELETE.` : 'Chỉ chấp nhận SELECT, INSERT, UPDATE hoặc DELETE.');
   }
-  const bad = BLOCKED_WORD_RE.exec(code) ?? BLOCKED_PREFIX_RE.exec(code) ?? SQL_RUNNER_RE.exec(code) ?? SET_ABUSE_RE.exec(code);
-  if (bad) return fail(`“${bad[0].toUpperCase()}” không được phép trong sandbox.`);
+  const bad = BLOCKED_WORD_RE.exec(code) ?? BLOCKED_PREFIX_RE.exec(code) ?? PADDING_RE.exec(code) ?? SQL_RUNNER_RE.exec(code) ?? SET_ABUSE_RE.exec(code);
+  if (bad) return fail(`“${bad[0].replace(/\s*\($/, '').toUpperCase()}” không được phép trong sandbox.`);
 
   const isQuery = first === 'select' || first === 'with' || first === '';
   if (isQuery) {

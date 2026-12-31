@@ -188,7 +188,8 @@ export function TodayView() {
     setState(restored);
     setRetestResults(saved?.retestResults ?? null);
     setQuizResults(saved?.quizResults ?? null);
-    if (saved?.current) setCurrent(saved.current);
+    // Another task of the day starts at its own first step, not at the step the previous one was left on.
+    setCurrent((c) => saved?.current ?? (c === "retest" ? c : "study"));
     setHydrated(storeKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storeKey]);
@@ -303,7 +304,7 @@ export function TodayView() {
 
   const aside = (
     <aside className="mt-10 space-y-6 lg:mt-0">
-      <WeekPanel week={today.week} hasFree={coach?.hasFreeSlots ?? true} reload={reload} />
+      <WeekPanel week={today.week} hasFree={coach?.hasFreeSlots ?? true} reload={reload} onOpen={today.openTask} />
       <CoachHints data={coach} courseId={today.courseId} redoShown={hasRetest} />
     </aside>
   );
@@ -361,6 +362,8 @@ export function TodayView() {
             quizPending={quizPending}
             review={reviewTask === task.id}
             onReview={(open) => setReviewTask(open ? task.id : null)}
+            next={today.week.find((t) => t.state === "today" && t.id !== task.id)}
+            onNext={today.openTask}
             goal={quizLive?.goal}
             goalMet={quizLive?.goal && results && goalState(results, quizLive.goal) !== "short" ? goalState(results, quizLive.goal) === "met" : null}
             score={scored ? `${scored.filter((r) => r.correct).length}/${scored.length}` : null}
@@ -441,7 +444,12 @@ export function TodayView() {
             <div className="space-y-5">
               {/* Hidden, not removed, under the extra practice, so the slide page and the written answers stay. */}
               <div className={extraOpen ? "hidden" : ""}>
-                {chapters && !writing && (
+                {chapters && chapters.missing.length > 0 && !writing && (
+                  <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-ink-900" role="status">
+                    <MissingChapters missing={chapters.missing} />
+                  </p>
+                )}
+                {chapters && chapters.list.length > 0 && !writing && (
                   <div role="group" aria-label={tr("Chương", "Chapters")} className="mb-3 flex flex-wrap border-b border-line">
                     {chapters.list.map((c) => (
                       <button
@@ -584,7 +592,7 @@ export function TodayView() {
                   </div>
                 ) : (
                   <>
-                    {chapters?.test && startedTask !== task.id && <div className="mb-3"><ChapterLine chapters={chapters} /></div>}
+                    {chapters && startedTask !== task.id && <div className="mb-3"><ChapterLine chapters={chapters} /></div>}
                     {real && !chapters?.test && startedTask !== task.id && quizLive?.canGenerate && quizLive.want !== undefined && quizLive.items.length < quizLive.want && (
                       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-line bg-slate-50 px-4 py-3 text-sm text-ink-700">
                         <span>
@@ -625,22 +633,31 @@ export function TodayView() {
   );
 }
 
-/** "Chương 1: 10 · Chương 2: 10", and the chapters that have no document. */
+/** "Chương 1: 10 · Chương 2: 10" for a test (a chapter can have several documents), and the chapters that have no document. */
 function ChapterLine({ chapters }: { chapters: NonNullable<Quiz["chapters"]> }) {
   const { tr } = useLang();
+  const quota = new Map<number, number>();
+  if (chapters.test) for (const c of chapters.list) quota.set(c.n, (quota.get(c.n) ?? 0) + c.quota);
+  if (!quota.size && !chapters.missing.length) return null;
   return (
     <p className="mt-1 text-sm text-ink-500">
-      {chapters.list.map((c) => `${tr("Chương", "Chapter")} ${c.n}: ${c.quota}`).join(" · ")}
-      {chapters.missing.length > 0 && (
-        <>
-          {" · "}
-          {tr(`Chương ${chapters.missing.join(", ")} chưa có tài liệu`, `No document for chapter ${chapters.missing.join(", ")}`)}{" "}
-          <Link href="/mon-hoc" className="font-semibold text-indigo-600 hover:underline">
-            {tr("Tải lên", "Upload")}
-          </Link>
-        </>
-      )}
+      {[...quota].map(([n, q]) => `${tr("Chương", "Chapter")} ${n}: ${q}`).join(" · ")}
+      {quota.size > 0 && chapters.missing.length > 0 && " · "}
+      {chapters.missing.length > 0 && <MissingChapters missing={chapters.missing} />}
+      {!chapters.list.length && ` ${tr("Các câu dưới đây lấy từ tài liệu khác của môn.", "The questions below come from the course's other documents.")}`}
     </p>
+  );
+}
+
+function MissingChapters({ missing }: { missing: number[] }) {
+  const { tr } = useLang();
+  return (
+    <>
+      {tr(`Chương ${missing.join(", ")} chưa có tài liệu`, `No document for chapter ${missing.join(", ")}`)}{" "}
+      <Link href="/mon-hoc" className="font-semibold text-indigo-600 hover:underline">
+        {tr("Tải lên", "Upload")}
+      </Link>
+    </>
   );
 }
 
