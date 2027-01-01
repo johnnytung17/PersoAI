@@ -30,6 +30,10 @@ export type AskResult = {
   answer: string;
   /** The question actually searched, when it was rewritten from the conversation. */
   standaloneQuestion?: string;
+  /** The question in English that found the sources; sent back with "expand" / "example". */
+  searchedAs?: string;
+  /** The AI failed (usage limit, failed call): the refusal says nothing about the documents. */
+  aiFailed?: "budget" | "error";
   refusal: boolean;
   /** Small talk (greeting, thanks…): a plain reply with no sources and nothing to expand. */
   chat?: boolean;
@@ -48,12 +52,12 @@ export type AskResult = {
 };
 
 // The app runs a single variant (re-ranking on by default in NestJS); A/B comparison runs separately via experiments/run_ab.py.
-export async function askQuestion(question: string, taskId: string, course?: string, mode: "answer" | "expand" | "example" = "answer", history: ChatTurn[] = []): Promise<AskResult | null> {
+export async function askQuestion(question: string, taskId: string, course?: string, mode: "answer" | "expand" | "example" = "answer", history: ChatTurn[] = [], searchedAs?: string): Promise<AskResult | null> {
   try {
     const res = await fetch(`${API_URL}/api/qa/ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, taskId, course, mode, history }),
+      body: JSON.stringify({ question, taskId, course, mode, history, searchedAs }),
       credentials: CREDENTIALS,
     });
     notifyUnauthorized(res);
@@ -62,6 +66,8 @@ export async function askQuestion(question: string, taskId: string, course?: str
     return {
       answer: data.answer,
       standaloneQuestion: data.standaloneQuestion || undefined,
+      searchedAs: data.searchedAs || undefined,
+      aiFailed: data.aiFailed || undefined,
       refusal: data.refusal,
       chat: data.chat === true,
       general: data.general === true,

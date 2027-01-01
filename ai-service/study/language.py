@@ -27,11 +27,15 @@ _CANNED = (
     (re.compile(r"^Không có gì!"), "You're welcome! Ask me anything else whenever you need."),
 )
 
+# A step of the search failed: nothing is known about what the documents say.
+SEARCH_FAILED = "Trợ lý AI gặp lỗi khi tìm trong tài liệu nên chưa trả lời được câu này. Bạn hỏi lại giúp mình nhé."
+
 FIXED_TEXTS: Dict[str, str] = {
     "Không đủ bằng chứng trong tài liệu để trả lời câu này. Bạn thử hỏi cụ thể hơn về nội dung môn học.":
         "There is not enough evidence in your materials to answer this. Try asking more specifically about the course content.",
     "Trợ lý AI tạm hết hạn mức sử dụng. Bạn thử lại sau hoặc xem trực tiếp các đoạn tài liệu liên quan.":
         "The AI assistant has reached its usage limit for now. Try again later, or read the related passages directly.",
+    SEARCH_FAILED: "The AI assistant failed while searching your materials, so this question has no answer yet. Please ask again.",
 }
 
 

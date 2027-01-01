@@ -25,7 +25,7 @@ export class QaController {
   @Post('ask')
   @HttpCode(200)
   // The app runs a single retrieval config (config/prod.yaml); A/B runs separately in experiments/.
-  ask(@CurrentUser() uid: string, @Body() body: { question?: unknown; taskId?: unknown; course?: unknown; mode?: unknown; history?: unknown }): Promise<QaResponse> {
+  ask(@CurrentUser() uid: string, @Body() body: { question?: unknown; taskId?: unknown; course?: unknown; mode?: unknown; history?: unknown; searchedAs?: unknown }): Promise<QaResponse> {
     const question = typeof body?.question === 'string' ? body.question.trim() : '';
     if (!question || question.length > 500) {
       throw new BadRequestException('Câu hỏi phải có từ 1 đến 500 ký tự.');
@@ -34,6 +34,6 @@ export class QaController {
     const course = typeof body?.course === 'string' ? body.course : undefined;
     // CHAT-09: "expand" / "example" re-use the Top-5 of the same question; anything else is a normal answer.
     const mode = body?.mode === 'expand' || body?.mode === 'example' ? body.mode : 'answer';
-    return this.qa.ask(uid, question, taskId, course, mode, mode === 'answer' ? cleanHistory(body?.history) : []);
+    return this.qa.ask(uid, question, taskId, course, mode, mode === 'answer' ? cleanHistory(body?.history) : [], mode !== 'answer' && typeof body?.searchedAs === 'string' ? clip(body.searchedAs, 500) : '');
   }
 }

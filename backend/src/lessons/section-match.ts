@@ -174,6 +174,26 @@ export function focusOf(ranked: RankedSection[]): string[] {
   return out.slice(0, MAX_FOCUS).map((s) => s.title);
 }
 
+/** What a task can be besides a subject: working habits, feelings, occasions. Written without accents. */
+const NO_SUBJECT = new Set(
+  `sai loi sua chua diem yeu manh bu cu moi truoc sau truong nam hom qua thay hoi nghi ngoi nghe giang bang giai de cuong cuoi dau ky giua ra soat lo hong lap danh sach so do tu duy tong ket tu danh gia he thong kien thuc toan bo mon do an nhom lon nho trao doi thao luan flashcard thuat ngu chuan bi hoan thien chua dung hieu cho nhung tung phan con lai gap hay thuong tiep tuc day du ca tat cac mistakes mistake weak points missed work week final exam midterm prepare catch up before after new old past paper papers group project definitions terms key all whole course everything remaining unfinished previous weekly`.split(/\s+/),
+);
+
+/**
+ * True when the title names a subject ("NoSQL và MongoDB") and no section of the course is about it. A title without a subject
+ * ("Ôn tập tổng hợp", "Làm lại bài sai") is not one, and neither is anything in a course whose sections are not known.
+ * One accented syllable in common proves nothing ("tế bào" and "bao đóng"); a pair, a keyword or a known term does.
+ */
+export function outsideCourse(title: string, sections: CourseSection[]): boolean {
+  if (!sections.length) return false;
+  const syllables = new Set((title.normalize('NFC').toLowerCase().match(/[\p{L}]+/gu) ?? []).filter((w) => /[^a-z]/.test(w)).map((w) => w.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd')));
+  const subject = terms(title).filter((t) => t.split('_').some((w) => !COMMON.has(w) && !NO_SUBJECT.has(w)));
+  if (!subject.length) return false;
+  const proves = (t: string) => (t.includes('_') ? true : !syllables.has(t));
+  const best = Math.max(0, ...score({ title }, sections).map((s) => [...s.parts].reduce((sum, [t, v]) => sum + (proves(t) ? v : 0), 0)));
+  return best < MIN_SCORE;
+}
+
 /** Terms that name one lesson and nothing else: they decide before the words around them ("2NF và phụ thuộc bộ phận" is 2NF). */
 const EXACT = new Set(['1nf', '2nf', '3nf', '4nf', 'bcnf', 'eermodel', 'associative', 'anomaly']);
 const exactIn = (text: string) => terms(text).filter((t) => EXACT.has(t));

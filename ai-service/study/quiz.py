@@ -53,6 +53,7 @@ class Usage:
     tokens_in: int = 0
     tokens_out: int = 0
     cost_usd: float = 0.0
+    failed: str = ""  # "budget" | "error": the call gave nothing; only set where a failure is not raised (requery.py)
 
     def public(self) -> Dict[str, Any]:
         return {"model": self.model, "tokensIn": self.tokens_in, "tokensOut": self.tokens_out, "costUsd": round(self.cost_usd, 6)}

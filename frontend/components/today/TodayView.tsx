@@ -34,6 +34,8 @@ type Quiz = {
   /** A task over several chapters: their documents, and for a test each chapter's share. */
   chapters?: { list: { n: number; id: number; name: string; quota: number; have: number }[]; missing: number[]; test: boolean } | null;
   finished?: QuizResult[] | null;
+  /** The task is about something no document of the course teaches, so these questions are about other lessons. */
+  outside?: boolean;
   /** Answers of a chapter test submitted before all its questions were written. */
   earlier?: QuizResult[] | null;
 };
@@ -60,6 +62,25 @@ function forgetUnsaved(key: string, kind: keyof Unsaved) {
     /* storage blocked: nothing was kept either */
   }
 }
+
+/**
+ * Results still waiting to be saved under another task of this student: confirming a new version of the plan gives its tasks
+ * new ids, and the old task no longer opens.
+ */
+function unsavedElsewhere(email: string, openKey: string | null): { key: string; taskId: number; unsaved: Unsaved }[] {
+  const prefix = `persoai.session.${email}.`;
+  try {
+    return Object.keys(window.localStorage)
+      .filter((key) => key !== openKey && key.startsWith(prefix) && /^\d+$/.test(key.slice(prefix.length)))
+      .map((key) => ({ key, taskId: Number(key.slice(prefix.length)), unsaved: readSaved(key)?.unsaved ?? {} }))
+      .filter((s) => s.unsaved.retest?.length || s.unsaved.end_of_session?.length)
+      .sort((a, b) => a.taskId - b.taskId);
+  } catch {
+    return [];
+  }
+}
+
+const answersOf = (results: QuizResult[]) => results.filter((r) => !r.flagged).map((r) => ({ itemId: Number(r.id), choice: r.choice, hintUsed: r.hintUsed }));
 
 // The week label arrives in Vietnamese ("Tuần 1 · 0/5 nhiệm vụ xong"); only its wording is translated for display.
 function weekText(label: string, tr: Tr) {
@@ -252,7 +273,7 @@ export function TodayView() {
   // False when they are not stored: the results stay in `unsaved` and the page offers to save them again.
   async function saveQuiz(kind: keyof Unsaved, results: QuizResult[]): Promise<boolean> {
     if (!real) return true;
-    const answers = results.filter((r) => !r.flagged).map((r) => ({ itemId: Number(r.id), choice: r.choice, hintUsed: r.hintUsed }));
+    const answers = answersOf(results);
     if (!answers.length) return true;
     const id = task.id;
     setUnsaved((u) => ({ ...u, [kind]: results })); // before the request: closing the page while it runs must not lose them
@@ -269,13 +290,36 @@ export function TodayView() {
     return !res.error;
   }
 
-  // The redo first: the server refuses a new quiz while earlier wrong answers are still open.
+  // Results of tasks that are not open now; read again after every attempt to save them.
+  const [elsewhere, setElsewhere] = useState<ReturnType<typeof unsavedElsewhere>>([]);
+  useEffect(() => {
+    setElsewhere(real && user.email ? unsavedElsewhere(user.email, storeKey) : []);
+  }, [real, user.email, storeKey]);
+
+  // The redo first: the server refuses a new quiz while earlier wrong answers are still open. Each result is sent on its own,
+  // so one the server refuses does not hold back the others.
   async function saveAgain() {
+    let failed = false;
     for (const kind of ["retest", "end_of_session"] as const) {
       const results = unsaved[kind];
-      if (results && !(await saveQuiz(kind, results))) return;
+      if (results && !(await saveQuiz(kind, results))) failed = true;
     }
-    toast.show(tr("Đã lưu kết quả", "Results saved"));
+    setSaving(true);
+    for (const { key, taskId, unsaved: kept } of elsewhere) {
+      for (const kind of ["retest", "end_of_session"] as const) {
+        const answers = answersOf(kept[kind] ?? []);
+        const res = answers.length ? await apiOrError("/quiz/finish", { method: "POST", body: { taskId, kind, answers } }) : null;
+        // 404: the task was deleted with its goal, so there is nothing left to count the answers for.
+        if (!res?.error || res.status === 404) forgetUnsaved(key, kind);
+        else {
+          failed = true;
+          setSaveError(res.error);
+        }
+      }
+    }
+    setSaving(false);
+    if (user.email) setElsewhere(unsavedElsewhere(user.email, storeKey));
+    if (!failed) toast.show(tr("Đã lưu kết quả", "Results saved"));
     void reload();
   }
 
@@ -316,17 +360,29 @@ export function TodayView() {
   const quizCount = (real ? quizLive?.items.length : quizItems.length) ?? 0;
   // A chapter test short of questions first says so and offers to write the rest.
   const chapterShort = !!chapters?.test && !!quizLive?.canGenerate && inHand < (quizLive.want ?? 0) && startedTask !== task.id && asIs !== task.id;
+  // Nothing in the course is about this task: its questions are only shown when the student asks for them.
+  const outside = real && !!quizLive?.outside && quizCount > 0 && startedTask !== task.id && asIs !== task.id;
   // Once done, wrong answers move to the redo queue, so the loaded set no longer says how many questions the quiz had.
   const quizSize = results?.length ?? (chapters?.test ? quizLive?.want ?? quizCount : quizCount);
   const scored = results?.filter((r) => !r.flagged);
   const quizPending = !results && (quizCount > 0 || chapterShort);
   const folded = task.status === "Xong" && !quizPending && reviewTask !== task.id;
-  const notSaved = !!(unsaved.retest || unsaved.end_of_session);
+  const notSaved = !!(unsaved.retest || unsaved.end_of_session) || elsewhere.length > 0;
+  const saveBanner = notSaved && !saving && (
+    <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+      <span className="min-w-[220px] flex-1">
+        {tr("Chưa lưu được kết quả bài làm nên chưa tính vào báo cáo tuần.", "Your quiz results are not saved, so they do not count towards the weekly report yet.")} {saveError}
+      </span>
+      <button type="button" className="btn-secondary px-3 py-1.5" onClick={() => void saveAgain()}>
+        {tr("Lưu lại", "Save again")}
+      </button>
+    </div>
+  );
   const coding = current === "practice" && hasPractice && !retestPending; // the editor needs the whole width
   const writing = practising && current === "study";
   const extraOpen = extraLab && current === "study";
   const wide = coding || writing || extraOpen;
-  const focus = wide || (current === "quiz" && !results && quizCount > 0 && !chapterShort) || (current === "retest" && redoing && state.retest === "todo");
+  const focus = wide || (current === "quiz" && !results && quizCount > 0 && !chapterShort && !outside) || (current === "retest" && redoing && state.retest === "todo");
   // Answers given today are kept per task, so switching steps or reloading does not lose them.
   const quizKey = (kind: string) => (storeKey ? `${storeKey}.${kind}.${today.dateLabel}` : undefined);
 
@@ -358,6 +414,7 @@ export function TodayView() {
       <div className={columns}>
         <div className="min-w-0">
         <div className="mb-4">{greeting}</div>
+        {saveBanner}
         <div className="mb-4 empty:hidden">
           <TodayCourses courses={today.courses} courseId={today.courseId} />
         </div>
@@ -426,16 +483,7 @@ export function TodayView() {
             {tr(...stepMeta.label)}
           </h2>
 
-          {notSaved && !saving && (
-            <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
-              <span className="min-w-[220px] flex-1">
-                {tr("Chưa lưu được kết quả bài làm nên chưa tính vào báo cáo tuần.", "Your quiz results are not saved, so they do not count towards the weekly report yet.")} {saveError}
-              </span>
-              <button type="button" className="btn-secondary px-3 py-1.5" onClick={() => void saveAgain()}>
-                {tr("Lưu lại", "Save again")}
-              </button>
-            </div>
-          )}
+          {saveBanner}
 
           {retestPending && current !== "retest" && !writing && !extraOpen && (
             <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3 text-sm" role="status">
@@ -599,7 +647,22 @@ export function TodayView() {
               </div>
             ) : (
               <div>
-                {chapterShort && quizLive && chapters ? (
+                {outside ? (
+                  <div className="card p-5">
+                    <p className="font-semibold text-ink-900">{tr("Chưa thấy nội dung này trong tài liệu của môn", "The course materials do not cover this topic")}</p>
+                    <p className="mt-2 text-sm text-ink-700">
+                      {tr(`Chưa có câu hỏi nào về “${task.title}”. Bạn có thể thêm tài liệu về chủ đề này, hoặc luyện câu của các bài khác trong môn.`, `There are no questions about “${task.title}” yet. You can add materials on this topic, or practise questions from other lessons of the course.`)}
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                      <Link href="/mon-hoc" className="btn-primary">
+                        {tr("Thêm tài liệu", "Add materials")}
+                      </Link>
+                      <button type="button" className="btn-ghost text-sm" onClick={() => setAsIs(task.id)}>
+                        {tr(`Luyện ${quizCount} câu của bài khác`, `Practise ${quizCount} from other lessons`)}
+                      </button>
+                    </div>
+                  </div>
+                ) : chapterShort && quizLive && chapters ? (
                   <div className="card p-5">
                     <p className="font-semibold text-ink-900">{tr(`Đề thi thử ${quizLive.want} câu`, `Mock test: ${quizLive.want} questions`)}</p>
                     <ChapterLine chapters={chapters} />

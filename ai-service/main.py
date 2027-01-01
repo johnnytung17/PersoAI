@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import asyncio
 import binascii
+import hashlib
 import logging
 import os
 import sys
@@ -25,6 +26,9 @@ from llm import TASK_MODELS, BudgetExceeded, BudgetTracker, LLMJSONError, LLMRef
 import time
 
 from rag import PROD_CONFIG, ROOT, RagPipeline, load_config, qa_llm
+from rag.bm25 import BM25Index
+from rag.corpus import corpus_hash
+from rag.dense import VectorIndex
 from rag.pipeline import Retrieval
 from rag.rerank import rerank
 from rag.text import content_tokens
@@ -36,10 +40,11 @@ from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
 from study.followup import MAX_TURNS, merge_usage, standalone_question
-from study.language import english_answer, has_foreign_document, has_vietnamese, in_language
+from study.glossary import is_database_course, terms_in, unnamed_terms
+from study.language import SEARCH_FAILED, english_answer, has_foreign_document, has_vietnamese, in_language
 from study.requery import english_question, lacks_accents, vietnamese_question
 from study.spelling import one_spelling
-from rag.ingest import MAX_FILE_BYTES, ChunkStore, IngestError, IngestService, NoTextError, UnsupportedFormat, load_bge_counter, tokenizer_counter
+from rag.ingest import MAX_FILE_BYTES, ChunkStore, IngestError, IngestService, NoTextError, UnsupportedFormat, build_rows, extract, load_bge_counter, tokenizer_counter
 
 logging.basicConfig(level=logging.INFO)
 
@@ -67,6 +72,7 @@ OCR_QUOTA = docscan.Quota()
 # Best re-rank score the search in English needs. Higher than the threshold of the first search (0.01, chosen for Vietnamese
 # questions): English questions score higher on English slides, and below 0.1 "cursor", "OOP inheritance" and "MongoDB" got through (0.02–0.09).
 ENGLISH_MIN_SCORE = 0.1
+ENCODE_STEP = 4  # passages encoded at a time while a document is added; other requests are answered between two steps
 state: Dict[str, Any] = {}
 
 
@@ -78,11 +84,53 @@ class AppRagPipeline(RagPipeline):
     The experiments (experiments/run_ab.py) use RagPipeline directly, so this policy does not change RQ1, and rag/*.py
     (locked by sha256 in experiments/locked-config.json) is left untouched. Same steps as RagPipeline.retrieve,
     only the candidate filter differs.
+
+    Vectors are kept per passage, so a new document only encodes its own passages. RagPipeline encodes the whole store again
+    after every change, which held the only torch thread for seconds and left every other student waiting.
     """
 
     def __init__(self, cfg):
+        self.vectors: Dict[str, Any] = {}  # sha256 of a passage's text → its vector
         super().__init__(cfg)
         self.shared_ids = {c.id for c in self.chunks}  # loaded from cfg.corpus before any upload is merged in
+
+    @staticmethod
+    def _key(text: str) -> str:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def _build_indexes(self) -> None:
+        saved = None
+        if self.encoder is not None:
+            saved = self.cfg.path("data/corpus/.cache") / f"{self.cfg.dense.model.replace('/', '__')}_{corpus_hash(self.chunks)}.npy"  # as in RagPipeline
+        if not self.vectors or saved is None or saved.exists():
+            super()._build_indexes()  # startup, or a store seen before: same file cache as the experiments, so the base corpus has the same vectors
+        else:
+            import numpy as np
+
+            self.corpus_hash = corpus_hash(self.chunks)
+            self.bm25 = BM25Index(self.chunks)
+            keys = [self._key(c.text) for c in self.chunks]
+            missing = {k: c.text for k, c in zip(keys, self.chunks) if k not in self.vectors}
+            if missing:
+                self.vectors.update(zip(missing, self.encoder.encode(list(missing.values()))))
+            self.index = VectorIndex(np.stack([self.vectors[k] for k in keys]))
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            np.save(saved, self.index.vectors)  # the next start reads it instead of encoding
+        if self.index is not None:
+            self.vectors = {self._key(c.text): v for c, v in zip(self.chunks, self.index.vectors)}  # passages no longer stored are dropped
+
+    async def encode_ahead(self, texts: List[str]) -> Dict[str, Any]:
+        """Vectors of new passages, a few at a time on the main thread (torch), so other requests are answered in between."""
+        out: Dict[str, Any] = {}
+        todo = {k: t for k, t in ((self._key(t), t) for t in texts) if k not in self.vectors}
+        if self.encoder is None:
+            return out
+        items = list(todo.items())
+        for s in range(0, len(items), ENCODE_STEP):
+            part = items[s : s + ENCODE_STEP]
+            out.update(zip((k for k, _ in part), self.encoder.encode([t for _, t in part])))
+            await asyncio.sleep(0.02)  # long enough for a waiting request to be read and answered
+        return out
 
     def retrieve(self, question: str, owner: str, course: str) -> Retrieval:
         t0 = time.perf_counter()
@@ -99,6 +147,27 @@ class AppRagPipeline(RagPipeline):
         return Retrieval(q, candidates, ranked, ranked[: self.cfg.answer.top_k], {"first_stage": (t1 - t0) * 1000, "rerank": (t2 - t1) * 1000})
 
 
+class AppIngestService(IngestService):
+    """Adds a document without holding up the other requests; same passages and same store as IngestService."""
+
+    def __init__(self, pipeline, store, counter):
+        self.turn = asyncio.Lock()  # one document at a time: the store file is read and written as a whole
+        super().__init__(pipeline, store, counter)
+
+    async def add(self, owner: str, course: str, filename: str, data: bytes, kind: str = "course") -> Dict[str, Any]:
+        async with self.turn:
+            # On the main thread: neither PyMuPDF nor the tokenizer shared with the encoder may run in two threads at once.
+            segments, warnings = extract(filename, data)
+            await asyncio.sleep(0.02)
+            rows = build_rows(filename, owner, course, kind, segments, self.counter)
+            texts = [" ".join(x for x in (r["before"], r["quote"], r["after"]) if x) for r in rows]  # as rag/corpus.py joins them
+            ready = await self.pipeline.encode_ahead(texts)
+            self.store.replace_document(owner, course, Path(filename).name, rows)
+            self.pipeline.vectors.update(ready)
+            self.refresh()
+        return {"doc": Path(filename).name, "chunks": len(rows), "warnings": warnings}
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if sys.platform == "win32" and not isinstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop):
@@ -107,7 +176,7 @@ async def lifespan(_: FastAPI):
     rag = AppRagPipeline(load_config(CONFIG_PATH))
     state["rag"] = rag
     counter = tokenizer_counter(rag.encoder.tokenizer) if rag.encoder else load_bge_counter()
-    state["ingest"] = IngestService(rag, ChunkStore(UPLOADS_PATH), counter)  # merge the base corpus + uploaded documents
+    state["ingest"] = AppIngestService(rag, ChunkStore(UPLOADS_PATH), counter)  # merge the base corpus + uploaded documents
     state["focus"] = FocusFinder(rag.encoder.encode) if rag.encoder else None
     # Claude (L1). Without ANTHROPIC_API_KEY the app still runs and /qa falls back to extractive answers.
     state["llm_cache"] = {}
@@ -140,6 +209,7 @@ class AskRequest(BaseModel):
     explain_language: Literal["vi", "en", "mixed"] = "vi"
     # CHAT-09: follow-up on the same Top-5 as the answer to `question`. Needs the LLM (no extractive version).
     mode: Literal["answer", "expand", "example"] = "answer"
+    searched_as: str = Field("", max_length=500)  # follow-up: `searchedAs` of that answer, so the same passages are found again
     lang: Literal["vi", "en"] = "vi"  # the app's VI | EN switch: language of everything the model writes
     # Last turns of the same conversation, oldest first; used only to resolve a follow-up question (mode "answer").
     history: List[ChatTurn] = Field(default_factory=list, max_length=MAX_TURNS)
@@ -191,7 +261,12 @@ async def qa(req: AskRequest) -> Dict:
             # "Hi" is not a course question: in EN mode the model tended to answer it from whatever passages came up.
             out = {**qa_llm._base(rag, prep, greeting, False, []), "chat": True, "llm": {"called": False}}
         elif req.mode != "answer":
-            out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, req.question, req.mode, provider, cache, explain_language=req.explain_language)
+            asked = req.question
+            if req.searched_as:
+                english = qa_llm.prepare(rag, req.searched_as, req.owner, req.course)  # torch: main thread
+                if _strong(english):
+                    prep, asked = english, _with_english(req.question, req.searched_as)
+            out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, asked, req.mode, provider, cache, explain_language=req.explain_language)
         else:
             out = await asyncio.to_thread(answer_or_explain, rag, prep, req, provider, cache)
             # In EN mode an English question over English documents needs no Vietnamese rewrite: translating it would not help.
@@ -207,7 +282,11 @@ async def qa(req: AskRequest) -> Dict:
             logging.getLogger("main").exception("add_focus")
     if rewrite:
         merge_usage(out.get("llm"), rewrite)
-    if req.mode == "answer" and out["refusal"]:  # a refusal is cold for "Chào bạn": answer conversation as conversation
+    failed = _ai_failure(out)
+    if failed:
+        out["aiFailed"] = failed
+        out["answer"] = qa_llm.BUDGET_TEXT if failed == "budget" else SEARCH_FAILED
+    elif req.mode == "answer" and out["refusal"]:  # a refusal is cold for "Chào bạn": answer conversation as conversation
         out = await asyncio.to_thread(_chat_instead_of_refusal, out, original, req, llm)
     if req.question != original:
         out["standaloneQuestion"] = req.question
@@ -225,8 +304,33 @@ async def _search_in_vietnamese(rag, req: AskRequest, provider, cache, refused: 
         out = await asyncio.to_thread(answer_or_explain, rag, prep, again, provider, cache)
         _add_spent(out, refused, usage)
         return out, (req if out["refusal"] else again)
-    merge_usage(refused.get("llm"), usage)
+    _note_failure(refused, usage)
     return refused, req
+
+
+def _note_failure(refused: Dict, usage) -> None:
+    """The question was not rewritten: count the call, and remember when it failed (the documents were not fully searched)."""
+    merge_usage(refused.get("llm"), usage)
+    if usage.failed and isinstance(refused.get("llm"), dict):
+        refused["llm"]["searchFailed"] = usage.failed
+
+
+def _ai_failure(out: Dict) -> str:
+    """Why a refusal says nothing about the documents: "budget" or "error"; "" for an answer or a real refusal."""
+    llm = out.get("llm") or {}
+    if not out["refusal"]:
+        return ""
+    return "budget" if llm.get("budgetExceeded") else llm.get("searchFailed") or ""
+
+
+def _strong(prep) -> bool:
+    """Enough evidence for a search in English (see ENGLISH_MIN_SCORE)."""
+    return bool(prep.retrieval.final) and prep.retrieval.final[0][1] >= ENGLISH_MIN_SCORE
+
+
+def _with_english(question: str, english: str) -> str:
+    """The question as asked plus its translation: the passages only have the English term, which has to be recognised in them."""
+    return f"{question} (tiếng Anh: {english})"
 
 
 def _worth_english(out: Dict, req: AskRequest, greeting: bool) -> bool:
@@ -242,16 +346,18 @@ async def _search_in_english(rag, req: AskRequest, provider, cache, refused: Dic
 
     Stricter evidence threshold than the first search, same post-check. Not part of the RQ1/RQ2 measurements.
     """
-    question, usage = await asyncio.to_thread(english_question, provider, req.question, req.course_name)
+    terms = terms_in(req.question) if is_database_course(req.course, req.course_name) else []
+    question, usage = await asyncio.to_thread(english_question, provider, req.question, req.course_name, terms)
     if question != req.question:
         prep = qa_llm.prepare(rag, question, req.owner, req.course)  # torch: main thread
-        if prep.retrieval.final and prep.retrieval.final[0][1] >= ENGLISH_MIN_SCORE:
-            out = await asyncio.to_thread(answer_or_explain, rag, prep, req, provider, cache)
+        if _strong(prep) and not (terms and unnamed_terms(req.question, (e.text for e in prep.evidence))):
+            again = req.model_copy(update={"question": _with_english(req.question, question)})
+            out = await asyncio.to_thread(answer_or_explain, rag, prep, again, provider, cache)
             if not out["refusal"]:
                 out["searchedAs"] = question
             _add_spent(out, refused, usage)
             return out
-    merge_usage(refused.get("llm"), usage)
+    _note_failure(refused, usage)
     return refused
 
 
@@ -354,7 +460,7 @@ async def ingest(req: IngestRequest) -> Dict:
             scans = docscan.scanned_pages(data)
             if scans:
                 data, read = await _read_scans(llm["quiz"], data, scans, req.owner)
-        result = state["ingest"].ingest(req.owner, req.course, req.filename, data, req.kind)
+        result = await state["ingest"].add(req.owner, req.course, req.filename, data, req.kind)
         PAGES.save(req.owner, req.course, result["doc"], data)  # keep the PDF (with the copied text) so its pages can be shown as slides
         return {**result, "ocrPages": read}
     except UnsupportedFormat as e:
@@ -403,7 +509,7 @@ async def save_doc_text(req: PageTextRequest) -> Dict:
     data = _pdf_path(req.owner, req.course, req.doc).read_bytes()
     try:
         data = docscan.replace_page_text(data, req.page, req.content)
-        result = state["ingest"].ingest(req.owner, req.course, req.doc, data, req.kind)
+        result = await state["ingest"].add(req.owner, req.course, req.doc, data, req.kind)
     except IngestError as e:
         raise HTTPException(422, {"code": "invalid_document", "message": str(e)})
     PAGES.save(req.owner, req.course, req.doc, data)
@@ -413,7 +519,8 @@ async def save_doc_text(req: PageTextRequest) -> Dict:
 @app.delete("/ingest")
 async def ingest_delete(owner: str, doc: str, course: str = "csdl") -> Dict:
     PAGES.remove(owner, course, doc)
-    return state["ingest"].delete(owner, course, doc)
+    async with state["ingest"].turn:
+        return state["ingest"].delete(owner, course, doc)
 
 
 @app.get("/ingest")

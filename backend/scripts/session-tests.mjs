@@ -191,6 +191,60 @@ try {
     assert.equal(redo(), before);
   });
 
+  await check('14 lần nộp cùng lúc đều lưu được', async () => {
+    const ids = Array.from({ length: 14 }, (_, i) => mkTask(`Ôn JOIN lần ${i}`, 'Chapter4_session3.pdf'));
+    const answers = (await session(ids[0])).items.map((x) => ({ itemId: Number(x.id), choice: 2 }));
+    const jobs = ids.map((taskId) => ({ taskId, kind: 'end_of_session', answers }));
+    const done = await Promise.all(jobs.map((b) => call('POST', '/quiz/finish', b)));
+    assert.deepEqual(count(done.map((r) => r.status)), { [done[0].status]: 14 });
+    assert.ok(done[0].status < 300, JSON.stringify(done[0].json));
+  });
+  await check('lưu muộn bài làm lại: câu đã rời hàng đợi được bỏ qua, câu lạ vẫn bị từ chối', async () => {
+    psql(`UPDATE retest_item SET created_at = DATE '${now}' - 1 WHERE user_id = '${uid}'`);
+    const id = mkTask('Ôn lại', 'Chapter4_session3.pdf');
+    const queue = (await call('GET', `/quiz/retest?task=${id}`)).json.items.map((i) => Number(i.id));
+    assert.ok(queue.length >= 2, `hàng đợi có ${queue.length} câu`);
+    const redo = (ids) => call('POST', '/quiz/finish', { taskId: id, kind: 'retest', answers: ids.map((itemId) => ({ itemId, choice: 0 })) });
+    psql(`UPDATE retest_item SET status = 'cleared' WHERE user_id = '${uid}' AND quiz_item_id = ${queue[0]}`);
+    const some = await redo(queue.slice(0, 2));
+    assert.ok(some.status < 300, JSON.stringify(some.json));
+    assert.deepEqual(some.json.results.map((r) => Number(r.itemId)), [queue[1]]);
+    psql(`UPDATE retest_item SET status = 'cleared' WHERE user_id = '${uid}'`);
+    const none = await redo([queue[0]]);
+    assert.ok(none.status < 300, JSON.stringify(none.json));
+    assert.deepEqual(none.json.results, []);
+    const never = one(`SELECT id FROM quiz_item WHERE course_id = 'csdl' AND id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = '${uid}' AND quiz_item_id IS NOT NULL) LIMIT 1`);
+    assert.equal((await redo([Number(never)])).status, 400);
+  });
+
+  /* ---------------- A subject the course does not teach ---------------- */
+  for (const title of ['NoSQL và MongoDB', 'Transaction và tính chất ACID', 'Chỉ mục (index) và tối ưu truy vấn'])
+    await check(`ngoài tài liệu thì báo: ${title}`, async () => {
+      const s = await session(mkTask(title, ''));
+      assert.deepEqual([s.outside, s.focus], [true, null]);
+    });
+  for (const title of ['Ôn tập tổng hợp', 'Làm lại bài sai trong tuần', 'Chuẩn hoá 3NF', 'Viết truy vấn lồng với NOT EXISTS'])
+    await check(`không báo nhầm: ${title}`, async () => {
+      const s = await session(mkTask(title, ''));
+      assert.equal(s.outside, false);
+      assert.ok(s.items.length > 0);
+    });
+
+  /* ---------------- A quiz saved after the plan got a new version ---------------- */
+  await check('bài làm trước khi kế hoạch đổi phiên bản được lưu vào nhiệm vụ mới', async () => {
+    const old = mkTask('Ôn JOIN trước khi đổi kế hoạch', 'Chapter4_session3.pdf');
+    const body = { taskId: old, kind: 'end_of_session', answers: (await session(old)).items.map((x) => ({ itemId: Number(x.id), choice: 3 })) };
+    const next = one(`INSERT INTO plan (goal_id, version, status, week_start, budget_minutes) VALUES (${goal}, 2, 'draft', '${monday(now)}', 600) RETURNING id`);
+    const copy = one(`INSERT INTO task (plan_id, date, start_time, minutes, title, output, done_criterion, copied_from) SELECT ${next}, date, start_time, minutes, title, output, done_criterion, id FROM task WHERE id = ${old} RETURNING id`);
+    psql(`UPDATE plan SET status = 'superseded' WHERE id = ${plan}; UPDATE plan SET status = 'active' WHERE id = ${next}`);
+    try {
+      for (let i = 0; i < 2; i++) assert.ok((await call('POST', '/quiz/finish', body)).status < 300);
+      assert.equal(one(`SELECT string_agg(task_id::text, ',') FROM quiz_session WHERE task_id IN (${old}, ${copy})`), copy);
+    } finally {
+      psql(`UPDATE plan SET status = 'superseded' WHERE id = ${next}; UPDATE plan SET status = 'active' WHERE id = ${plan}`);
+    }
+  });
+
   /* ---------------- The backend stays up ---------------- */
   const exerciseId = Number(one(`SELECT id FROM exercise WHERE owner_id IS NULL AND kind = 'sql_select' AND status = 'active' ORDER BY id LIMIT 1`));
   const run = async (sql) => (await call('POST', '/practice/run', { exerciseId, sql })).json;

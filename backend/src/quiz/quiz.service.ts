@@ -5,7 +5,7 @@ import { DbService } from '../db/db.service';
 import { nextCard } from './review';
 import { quizGoal, type QuizGoal } from './goal';
 import { chapterDocs, chapterShares, chaptersIn, chaptersOf, courseChapters, isReview, isTest, namedCount, onlySessions, shares, withoutChapters, type ChapterDoc } from './chapters';
-import { courseSections, focusOf, MIN_SCORE, rankSections, subjectsOf } from '../lessons/section-match';
+import { courseSections, focusOf, MIN_SCORE, outsideCourse, rankSections, subjectsOf } from '../lessons/section-match';
 
 type ItemRow = {
   id: number;
@@ -426,9 +426,10 @@ export class QuizService {
    * The end-of-session questions of the task's own course, stable for a given task. Empty when the course has none yet:
    * the screen then offers to write some from the student's documents (POST /study/quiz with taskId). Questions of
    * another course are never shown instead. `finished` is the saved result when this task's quiz was already done, and
-   * `queued` counts the course's questions held back in the redo queue (so an empty list can be explained).
+   * `queued` counts the course's questions held back in the redo queue (so an empty list can be explained). `outside`: the task is
+   * about something no document of the course teaches, so the questions are about other lessons and the screen asks first.
    */
-  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; earlier: FinishedResult[] | null; chapters: Chapters | null; queued: number; focus: QuizFocus; goal: QuizGoal | null }> {
+  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; earlier: FinishedResult[] | null; chapters: Chapters | null; queued: number; focus: QuizFocus; goal: QuizGoal | null; outside: boolean }> {
     const task = await this.courseOfTask(userId, taskId);
     const { course, goal } = task;
     const want = this.wantFor(task);
@@ -436,17 +437,27 @@ export class QuizService {
     const { rows, topics, chapters } = await this.choose(userId, taskId, task);
     const byChapter = chapters?.test ? chapters.list : null;
     const inBucket = (b: Bucket) => rows.filter((r) => r.bucket === b).length;
-    const focus: QuizFocus = topics.length ? { topics: topics.slice(0, 4), today: inBucket('today'), earlier: inBucket('earlier'), other: inBucket('other') } : null;
+    const outside = await this.isOutside(userId, taskId, task);
+    const focus: QuizFocus = topics.length && !outside ? { topics: topics.slice(0, 4), today: inBucket('today'), earlier: inBucket('earlier'), other: inBucket('other') } : null;
     // Fewer than wanted: the screen offers to write the missing ones from the task's document.
     const done = await this.finishedResults(userId, taskId, !!byChapter);
     const short = byChapter ? byChapter.some((c) => c.have < c.quota) : rows.length < want;
     // A chapter test submitted before all its questions were written goes on with the missing ones.
     const unfinished = !!byChapter && !!done && done.length < want && (rows.length > 0 || short);
-    const docs = !short
+    const docs = !short || outside
       ? []
       : await this.db.query(`SELECT 1 FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) LIMIT 1`, [userId, course]);
     const [held] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM retest_item WHERE user_id = $1 AND course_id = $2 AND kind = 'quiz' AND status = 'pending'`, [userId, course]);
-    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: unfinished ? null : done, earlier: unfinished ? done : null, chapters, queued: Number(held.n), focus, goal };
+    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: unfinished ? null : done, earlier: unfinished ? done : null, chapters, queued: Number(held.n), focus, goal, outside };
+  }
+
+  /** True for a task about a subject that neither the course's sections nor the search in its documents know. */
+  private async isOutside(userId: string, taskId: number, t: TaskRow): Promise<boolean> {
+    if (t.chapters.length || t.reads.length) return false;
+    const sections = await courseSections(this.db, userId, t.course);
+    const known = new Set(sections.map((s) => s.documentId));
+    if (!t.docs.every((d) => known.has(d.id)) || !outsideCourse(t.title, sections)) return false; // a document nobody has split into topics may teach it
+    return !(await this.db.query('SELECT 1 FROM task_topic WHERE task_id = $1 LIMIT 1', [taskId])).length;
   }
 
   /**
@@ -510,29 +521,40 @@ export class QuizService {
    * kind 'end_of_session': wrong answers join the redo queue. kind 'retest': right → cleared, wrong → +1 (3rd wrong → escalated).
    */
   async finish(userId: string, body: { taskId?: unknown; kind?: unknown; answers?: unknown }) {
-    const taskId = Number(body.taskId);
+    const sentFor = Number(body.taskId);
     const kind = body.kind === 'retest' ? 'retest' : body.kind === 'end_of_session' ? 'end_of_session' : null;
-    if (!Number.isInteger(taskId) || !kind) throw new BadRequestException('Thiếu nhiệm vụ hoặc loại bài.');
-    const answers = this.parseAnswers(body.answers);
+    if (!Number.isInteger(sentFor) || !kind) throw new BadRequestException('Thiếu nhiệm vụ hoặc loại bài.');
+    let answers = this.parseAnswers(body.answers);
 
+    // Results kept in the browser while a new version of the plan was confirmed count for the task's copy in that version.
+    const taskId = await this.currentTask(userId, sentFor);
     const { course } = await this.courseOfTask(userId, taskId);
     // "Save again" after a lost reply: the same answers are already stored, so they are returned instead of counted twice.
-    const stored = await this.alreadyStored(userId, taskId, kind, answers);
+    const stored = (await this.alreadyStored(userId, taskId, kind, answers)) ?? (sentFor === taskId ? null : await this.alreadyStored(userId, sentFor, kind, answers));
     if (stored) return this.finished(userId, course, stored);
     // A new quiz is part of a new session, so it waits for the redo of earlier wrong answers.
     if (kind === 'end_of_session') await this.assertNoBlocking(userId, course);
 
-    const keyOf = await this.gradeKeys(userId, answers);
-
     if (kind === 'retest') {
       const allowed = new Set((await this.blocking(userId, course)).map((b) => b.itemId));
-      if (answers.some((a) => !allowed.has(a.itemId))) throw new BadRequestException('Có câu không nằm trong hàng đợi làm lại.');
+      const gone = answers.filter((a) => !allowed.has(a.itemId)).map((a) => a.itemId);
+      if (gone.length) {
+        // A redo saved late: some questions were redone elsewhere meanwhile. That redo stands; only the rest is stored.
+        const known = await this.db.query<{ quiz_item_id: number }>(
+          `SELECT DISTINCT quiz_item_id FROM retest_item WHERE user_id = $1 AND course_id = $2 AND kind = 'quiz' AND quiz_item_id = ANY($3::int[])`,
+          [userId, course, gone],
+        );
+        if (known.length !== gone.length) throw new BadRequestException('Có câu không nằm trong hàng đợi làm lại.');
+        answers = answers.filter((a) => allowed.has(a.itemId));
+        if (!answers.length) return this.finished(userId, course, []);
+      }
     }
+    const keyOf = await this.gradeKeys(userId, answers);
 
     const results = await this.db.tx(async (q) => {
       // One finish at a time per student, so two saves sent together do not both find nothing stored.
       await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`session:${userId}`]);
-      const twice = await this.alreadyStored(userId, taskId, kind, answers);
+      const twice = await this.alreadyStored(userId, taskId, kind, answers, q); // on this connection: a second one per save empties the pool
       if (twice) return twice;
       const [session] = await q<{ id: number }>(
         `INSERT INTO quiz_session (user_id, task_id, kind, planned_items, started_at, finished_at) VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
@@ -572,10 +594,22 @@ export class QuizService {
     return this.finished(userId, course, results);
   }
 
+  /** The copy of a task in the version of the plan in use now; the task itself when there is none. */
+  private async currentTask(userId: string, taskId: number): Promise<number> {
+    const [t] = await this.db.query<{ id: number }>(
+      `WITH RECURSIVE copies AS (
+         SELECT t.id, p.status FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2
+         UNION SELECT n.id, p.status FROM copies c JOIN task n ON n.copied_from = c.id JOIN plan p ON p.id = n.plan_id)
+       SELECT id FROM copies WHERE status = 'active' ORDER BY id DESC LIMIT 1`,
+      [taskId, userId],
+    );
+    return t?.id ?? taskId;
+  }
+
   /** Results already stored for this task with exactly these questions (a redo: today); null when there are none. */
-  private async alreadyStored(userId: string, taskId: number, kind: string, answers: Answer[]): Promise<{ itemId: string; correct: boolean }[] | null> {
+  private async alreadyStored(userId: string, taskId: number, kind: string, answers: Answer[], q: Tx = (sql, params) => this.db.query(sql, params)): Promise<{ itemId: string; correct: boolean }[] | null> {
     const ids = answers.map((a) => a.itemId).sort((a, b) => a - b);
-    const rows = await this.db.query<{ item_id: number; correct: boolean }>(
+    const rows = await q<{ item_id: number; correct: boolean }>(
       `SELECT a.item_id, a.correct FROM quiz_attempt a WHERE a.session_id = (
          SELECT s.id FROM quiz_session s JOIN quiz_attempt x ON x.session_id = s.id
           WHERE s.user_id = $1 AND s.task_id = $2 AND s.kind = $3 AND (s.kind = 'end_of_session' OR (s.finished_at ${VN})::date = $4::date)

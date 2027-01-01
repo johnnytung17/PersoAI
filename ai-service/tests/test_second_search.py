@@ -10,8 +10,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import main
-from llm import ScriptedProvider
-from study.language import has_foreign_document
+from llm import BudgetExceeded, ScriptedProvider
+from rag.answer import Evidence
+from study.glossary import is_database_course, terms_in, unnamed_terms
+from study.language import SEARCH_FAILED, english_answer, has_foreign_document
 from study.quiz import Usage
 from study.requery import english_question
 from study.spelling import one_spelling
@@ -48,7 +50,7 @@ class EnglishSearchTests(unittest.TestCase):
 
     def search(self, score, answer, translated="What is a view?"):
         asked = []
-        prep = SimpleNamespace(retrieval=SimpleNamespace(final=[(0, score)] if score is not None else []))
+        prep = SimpleNamespace(retrieval=SimpleNamespace(final=[(0, score)] if score is not None else []), evidence=[])
         usage = Usage(model="m", tokens_in=5, tokens_out=1, cost_usd=0.001)
 
         def respond(rag, p, req, provider, cache):
@@ -61,7 +63,7 @@ class EnglishSearchTests(unittest.TestCase):
 
     def test_answers_the_question_as_asked_and_counts_every_call(self):
         out, asked = self.search(0.9, {"refusal": False, "llm": {"called": True, "costUsd": 0.003}})
-        self.assertEqual((out["refusal"], out["searchedAs"], asked), (False, "What is a view?", ["Khung nhìn là gì?"]))
+        self.assertEqual((out["refusal"], out["searchedAs"], asked), (False, "What is a view?", ["Khung nhìn là gì? (tiếng Anh: What is a view?)"]))
         self.assertAlmostEqual(out["llm"]["costUsd"], 0.006)
 
     def test_weak_or_missing_evidence_keeps_the_refusal_without_asking_the_model(self):
@@ -71,6 +73,15 @@ class EnglishSearchTests(unittest.TestCase):
             self.assertEqual(asked, [])
             self.assertAlmostEqual(out["llm"]["costUsd"], 0.003)
 
+    def test_an_unnamed_concept_is_refused_without_asking_the_model(self):
+        asked = []
+        prep = SimpleNamespace(retrieval=SimpleNamespace(final=[(0, 0.9)]), evidence=[Evidence("S1", "a.pdf", "tr.1", "", "Closure of a set of attributes")])
+        req = main.AskRequest(question="Phủ tối thiểu là gì?", course="csdl")
+        refused = {"refusal": True, "llm": {"called": True}}
+        with patch.object(main, "english_question", lambda *a: ("What is a minimal cover?", Usage())), patch.object(main.qa_llm, "prepare", lambda *a: prep), patch.object(main, "answer_or_explain", lambda *a: asked.append(a)):
+            out = asyncio.run(main._search_in_english(None, req, None, {}, refused))
+        self.assertEqual((out["refusal"], asked), (True, []))
+
     def test_not_for_greetings_budget_or_model_refusals(self):
         req = main.AskRequest(question="x")
         with patch.object(main, "_readable_chunks", lambda *a: [chunk("b.pdf", "A primary key identifies each row.")]):
@@ -79,6 +90,102 @@ class EnglishSearchTests(unittest.TestCase):
             self.assertFalse(main._worth_english({"refusal": True}, req, greeting=True))
             self.assertFalse(main._worth_english({"refusal": True, "llm": {"budgetExceeded": True}}, req, greeting=False))
             self.assertFalse(main._worth_english({"refusal": True, "llm": {"modelRefusal": True}}, req, greeting=False))
+
+
+class GlossaryTests(unittest.TestCase):
+    def test_terms_of_a_question(self):
+        for q, terms in (
+            ("Thực thể kết hợp là gì?", ["associative entity"]),
+            ("thuc the yeu la gi", ["weak entity"]),
+            ("Khóa thay thế khác khóa chính chỗ nào?", ["alternate key", "primary key"]),
+            ("Phụ thuộc hàm bộ phận là gì?", ["partial functional dependency"]),  # the longest term, not "functional dependency"
+            ("What is a view?", []),
+            ("Trigger thể hiện ở đâu?", []),
+        ):
+            self.assertEqual([en for _, en in terms_in(q)], terms, q)
+
+    def test_a_concept_the_passages_never_name(self):
+        closure = "Closure of a set of attributes X: the minimal superkey, and every dependency it covers."
+        self.assertEqual(unnamed_terms("Phủ tối thiểu là gì?", [closure]), ["minimal (canonical) cover"])
+        self.assertEqual(unnamed_terms("Phép chia là gì?", ["Selection σ and project ∏"]), ["division (÷)"])
+        self.assertEqual(unnamed_terms("Phủ tối thiểu là gì?", ["A canonical cover of F has no redundant dependency."]), [])
+        self.assertEqual(unnamed_terms("Phủ tối thiểu là gì?", ["Tìm phủ tối thiểu của F."]), [])
+        self.assertEqual(unnamed_terms("Khóa dự tuyển là gì?", ["nothing"]), [])  # other terms are left to the evidence score
+
+    def test_only_in_a_database_course(self):
+        self.assertTrue(is_database_course("csdl", ""))
+        self.assertTrue(is_database_course("c-12", "Cơ sở dữ liệu nâng cao"))
+        self.assertFalse(is_database_course("c-13", "Sinh học đại cương"))
+
+    def test_terms_are_sent_to_the_translator(self):
+        sent = []
+
+        class Spy:
+            def complete(self, system, user, **_):
+                sent.append(user)
+                return ScriptedProvider([{"question": "What is an associative entity?"}]).complete(system, user)
+
+        english_question(Spy(), "Thực thể kết hợp là gì?", "CSDL", terms_in("Thực thể kết hợp là gì?"))
+        english_question(Spy(), "Khung cảnh là gì?", "CSDL")
+        self.assertIn("Thuật ngữ: thuc the ket hop = associative entity\n", sent[0])
+        self.assertNotIn("Thuật ngữ", sent[1])
+
+
+class FailedSearchTests(unittest.TestCase):
+    def failing(self, error):
+        class Broken:
+            def complete(self, *_, **__):
+                raise error
+
+        return Broken()
+
+    def test_a_failed_translation_says_why(self):
+        for error, why in ((BudgetExceeded("x"), "budget"), (TimeoutError(), "error")):
+            question, usage = english_question(self.failing(error), "Khung nhìn là gì?")
+            self.assertEqual((question, usage.failed), ("Khung nhìn là gì?", why))
+            out = {"refusal": True, "llm": {"called": False}}
+            main._note_failure(out, usage)
+            self.assertEqual(main._ai_failure(out), why)
+
+    def test_a_refusal_after_a_complete_search_is_a_refusal(self):
+        self.assertEqual(main._ai_failure({"refusal": True, "llm": {"called": True}}), "")
+        self.assertEqual(main._ai_failure({"refusal": False, "llm": {"searchFailed": "error"}}), "")
+        self.assertEqual(main._ai_failure({"refusal": True, "llm": {"budgetExceeded": True}}), "budget")
+
+    def test_the_message_has_an_english_version(self):
+        self.assertIn("failed while searching", english_answer({"answer": SEARCH_FAILED})["answer"])
+
+
+class FollowUpTests(unittest.TestCase):
+    """"Cho ví dụ" under an answer found with the English search uses the same passages."""
+
+    def ask(self, score, **fields):
+        searched, asked = [], []
+
+        def prepare(rag, question, *_):
+            searched.append(question)
+            return SimpleNamespace(retrieval=SimpleNamespace(final=[(0, score)]), question=question)
+
+        def follow(rag, prep, question, mode, *_, **__):
+            asked.append((prep.question, question))
+            return {"answer": "x [S1]", "refusal": False, "sources": [], "llm": {"called": True}}
+
+        provider = ScriptedProvider([])
+        main.state.update(rag=None, llm={"qa": provider}, llm_cache={}, focus=None)
+        try:
+            with patch.object(main.qa_llm, "prepare", prepare), patch.object(main.qa_llm, "respond_followup", follow):
+                asyncio.run(main.qa(main.AskRequest(question="Khung nhìn là gì?", mode="example", **fields)))
+        finally:
+            main.state.clear()
+        return searched, asked
+
+    def test_same_passages_as_the_answer(self):
+        _, asked = self.ask(0.9, searched_as="What is a view?")
+        self.assertEqual(asked, [("What is a view?", "Khung nhìn là gì? (tiếng Anh: What is a view?)")])
+
+    def test_without_an_english_search_or_with_weak_evidence(self):
+        self.assertEqual(self.ask(0.9)[1], [("Khung nhìn là gì?", "Khung nhìn là gì?")])
+        self.assertEqual(self.ask(0.05, searched_as="What is a cursor?")[1], [("Khung nhìn là gì?", "Khung nhìn là gì?")])
 
 
 if __name__ == "__main__":

@@ -116,7 +116,7 @@ class DocScanTest(unittest.TestCase):
         seen = []
 
         class Ingest:
-            def ingest(self, owner, course, filename, data, kind):
+            async def add(self, owner, course, filename, data, kind):
                 extract(filename, data)  # raises NoTextError for a scan without the copied text
                 seen.append(data)
                 return {"doc": filename, "chunks": 1, "warnings": []}
@@ -152,7 +152,7 @@ class DocScanTest(unittest.TestCase):
         seen = []
 
         class Ingest:
-            def ingest(self, owner, course, filename, data, kind):
+            async def add(self, owner, course, filename, data, kind):
                 seen.append(extract(filename, data)[0][0].text)
                 return {"doc": filename, "chunks": 1, "warnings": []}
 
