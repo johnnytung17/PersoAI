@@ -199,9 +199,13 @@ export function parseBank(content: string, filename: string): BankParse {
 // The number may be dotted (\"2.5.\", as in a workbook with chapter numbers): it is kept as the question's label in error messages.
 const QUESTION_START = /^(?:(?:câu|cau|question|q)\s*)(\d{1,3}(?:\.\d{1,3})?)\s*[.):\-–]\s*(.*)$|^(\d{1,3}(?:\.\d{1,3})?)\s*[.)]\s+(\S.*)$/i;
 const OPTION = /^\(?([A-Ea-e])\s*[.):]\s*(.*)$/;
-const ANSWER = /^(?:đáp\s*án(?:\s*đúng)?|dap\s*an(?:\s*dung)?|answer|key|đ\/a)\s*[:\-–=]?\s*\(?([A-Ea-e])\)?\s*(?:[.)]|$|\s)/i;
+const ANSWER = /^(?:đáp\s*án(?:\s*đúng)?|dap\s*an(?:\s*dung)?|answer|key|đ\/a)\s*[:\-–=]?\s*\(?([A-Ea-e])\)?\s*(?:[.)]|$|\s|(?=[,;/&+]))/i;
 const TABLE_HEAD = /^(?:bảng\s*)?(?:đáp\s*án|dap\s*an|answers?)\s*:?\s*$/i;
-const PAIR = /(\d{1,3})\s*[-.):=]?\s*([A-Ea-e])(?![A-Za-zÀ-ỹ])/g;
+const PAIR = /(\d{1,3})\s*[-.):=]?\s*([A-Ea-e])(\s*(?:[/,&+]|hoặc|hay|và|or|and)\s*\(?[A-Ea-e]\)?)*(?![A-Za-zÀ-ỹ])/g;
+/** "A hoặc B", "A, C", "B/D" after the first letter of an answer: the file names more than one. */
+const SECOND_KEY = /^\s*(?:[/,;&+]|hoặc|hoac|hay|và|va|or|and)\s*\(?[A-Ea-e](?![A-Za-zÀ-ỹ0-9])/i;
+/** Key of a question whose answer names two options; -1 = no answer found. */
+const UNCLEAR = -2;
 const WHY = /^(?:giải\s*thích|giai\s*thich|explanation)\s*[:\-–]\s*(.*)$/i;
 const HINT = /^(?:gợi\s*ý|goi\s*y|hint)\s*[:\-–]\s*(.*)$/i;
 // A sub-statement of the stem: "I) -CN", "II. -NO2", "(III) …", or a bullet.
@@ -231,7 +235,7 @@ export function parseBankLines(lines: string[]): BankParse {
   const table = new Map<number, number>();
   let cur: Draft | null = null;
   let inTable = false;
-  const pairs = (s: string) => [...s.matchAll(PAIR)].map((p) => [Number(p[1]), LETTERS.indexOf(p[2].toUpperCase())] as const);
+  const pairs = (s: string) => [...s.matchAll(PAIR)].map((p) => [Number(p[1]), p[3] ? UNCLEAR : LETTERS.indexOf(p[2].toUpperCase())] as const);
 
   for (const raw of lines) {
     const line = raw.replace(/\s+/g, ' ').trim();
@@ -267,7 +271,7 @@ export function parseBankLines(lines: string[]): BankParse {
     }
     if (!cur) continue; // text before the first question (title, instructions)
     if (a) {
-      cur.key = LETTERS.indexOf(a[1].toUpperCase());
+      cur.key = SECOND_KEY.test(line.slice(a[0].length)) ? UNCLEAR : LETTERS.indexOf(a[1].toUpperCase());
       cur.answered = true;
       cur.field = 'why';
       continue;
@@ -312,7 +316,7 @@ export function parseBankLines(lines: string[]): BankParse {
   for (const d of drafts) {
     const key = d.answered ? d.key : table.has(d.num) ? table.get(d.num)! : -1;
     const checked = check({ stem: d.stem, options: d.options, key: key >= 0 ? LETTERS[key] : '', hint: d.hint, why: d.why });
-    if (typeof checked === 'string') errors.push({ row: 0, message: `Câu ${d.label}: ${key < 0 && d.options.length >= MIN_OPTIONS ? 'không tìm thấy đáp án trong file.' : checked}` });
+    if (typeof checked === 'string') errors.push({ row: 0, message: `Câu ${d.label}: ${d.options.length < MIN_OPTIONS || key >= 0 ? checked : key === UNCLEAR ? 'đáp án ghi nhiều hơn một lựa chọn nên không biết câu nào đúng. Hãy sửa file còn một đáp án.' : 'không tìm thấy đáp án trong file.'}` });
     else if (seen.has(fold(checked.stem))) errors.push({ row: 0, message: `Câu ${d.label}: trùng với một câu phía trên trong file.` });
     else {
       seen.add(fold(checked.stem));

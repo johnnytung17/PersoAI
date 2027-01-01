@@ -13,6 +13,9 @@ export const appNow = (): string => {
   return `${today()}T${vn.slice(11, 23)}+07:00`;
 };
 
+/** The day in Vietnam of a stored timestamp. Cutting the UTC date instead shows the day before for anything done before 07:00. */
+export const vnDay = (t: string | Date): string => new Date(new Date(t).getTime() + 7 * 3600_000).toISOString().slice(0, 10);
+
 export const WEEKDAY = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
 export const WEEKDAY_SHORT = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 

@@ -30,6 +30,7 @@ SYSTEM = (
     "rồi mỗi lựa chọn một dòng, chữ cái in hoa theo thứ tự trong ảnh: 'A. …', 'B. …', 'C. …', 'D. …' (và 'E. …' nếu ảnh có). Lựa chọn ghi a), b) hay (a) thì viết lại thành 'A.', 'B.'.\n"
     "3. Dòng 'Đáp án: X' chỉ viết khi ảnh cho thấy ĐÚNG MỘT lựa chọn được đánh dấu bằng tay (khoanh tròn, tích, tô) hoặc đáp án được ghi thành chữ "
     "(kể cả bảng đáp án cuối đề: chép nguyên bảng dạng 'Đáp án: 1-A 2-C …'). X là chữ cái của lựa chọn đó theo cách đánh A, B, C… ở quy tắc 2. "
+    "Đáp án ghi chữ mà nêu từ hai lựa chọn trở lên ('A hoặc B') thì chép nguyên dòng đó, không chọn một. "
     "Câu không có dấu đánh dấu và không có đáp án ghi chữ thì KHÔNG viết dòng đáp án. Tuyệt đối không tự giải câu hỏi và không đoán đáp án; "
     "nếu có hai dấu trở lên trên cùng một câu hoặc dấu không rõ thuộc lựa chọn nào thì không viết đáp án.\n"
     "4. Chữ không đọc được thì bỏ qua đúng chỗ đó, không đoán.\n"

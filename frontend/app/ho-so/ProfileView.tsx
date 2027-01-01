@@ -2,7 +2,7 @@
 
 import { UserRoundCheck } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AvatarDialog } from "@/components/profile/AvatarDialog";
 import { FieldFlow } from "@/components/profile/FieldFlow";
 import { MentorAccess } from "@/components/profile/MentorAccess";
@@ -16,6 +16,7 @@ import { useToast } from "@/components/ui/Toast";
 import { api, apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
 import { useLang } from "@/lib/i18n";
+import { keepProfileEdits, readProfileEdits } from "@/lib/kept";
 import type { ProfileField } from "@/lib/mock";
 import { PROFILE_GROUPS, PROFILE_TEXT, profileValue } from "@/lib/profileText";
 
@@ -106,6 +107,9 @@ function Side({ history }: { history?: Version[] }) {
 
 function ProfileFields() {
   const { tr } = useLang();
+  const { email } = useDemo().user;
+  const typed = useRef<{ version: number; values: Record<string, string> }>({ version: 0, values: {} }); // changed but not saved, also kept in the browser
+  const chosen = useRef<Record<string, string>>({}); // of these, the ones finished with "Xong": giving up an edit goes back to them
   const toast = useToast();
   const [history, setHistory] = useState<Version[]>([]);
   const [fields, setFields] = useState<ProfileField[]>([]);
@@ -119,13 +123,33 @@ function ProfileFields() {
     if (!p) return setStatus("offline");
     setStatus("live");
     setHistory(p.history);
-    setFields(p.fields);
-  }, []);
+    // Changes left unsaved on an earlier visit come back, unless the profile has been saved elsewhere since.
+    const kept = readProfileEdits(email);
+    const values = kept?.version === p.version ? kept.values : {};
+    typed.current = { version: p.version, values };
+    chosen.current = { ...values };
+    setFields(p.fields.map((f) => (values[f.key] ? { ...f, value: values[f.key], source: "Tự nhập" as const } : f)));
+    setPending(Object.keys(values).length > 0);
+  }, [email]);
   useEffect(() => {
     void load();
   }, [load]);
   const issues = useProfileIssues(fields);
   const hasError = issues.some((i) => i.level === "error");
+
+  function keep(key: string, value: string | null) {
+    const { version, values } = typed.current;
+    const next = { ...values };
+    if (value === null) delete next[key];
+    else next[key] = value;
+    typed.current = { version, values: next };
+    keepProfileEdits(email, Object.keys(next).length ? typed.current : null);
+  }
+  function forget(version: number) {
+    typed.current = { version, values: {} };
+    chosen.current = {};
+    keepProfileEdits(email, null);
+  }
 
   const withAnswers = (answers: Record<string, string>) => fields.map((f) => (answers[f.key] ? { ...f, value: answers[f.key], source: "Tự nhập" as const } : f));
 
@@ -134,6 +158,7 @@ function ProfileFields() {
     const { data: p, error } = await apiOrError<ProfileResponse>("/profile", { method: "POST", body: { fields: next } });
     setSaving(false);
     if (!p) return toast.show(error ?? tr("Không lưu được hồ sơ.", "Could not save the profile."));
+    forget(p.version);
     setFields(p.fields);
     setHistory(p.history);
     setPending(false);
@@ -163,7 +188,7 @@ function ProfileFields() {
         {pending && (
           <div className="sticky top-20 z-20 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border border-indigo-200 bg-indigo-50 px-5 py-3" role="status">
             <p className="min-w-0 flex-1 basis-48 text-sm text-ink-900">{tr("Có thay đổi chưa lưu.", "You have unsaved changes.")}</p>
-            <button type="button" className="btn-ghost" disabled={saving} onClick={() => { setPending(false); void load(); }}>
+            <button type="button" className="btn-ghost" disabled={saving} onClick={() => { forget(typed.current.version); setPending(false); void load(); }}>
               {tr("Bỏ thay đổi", "Discard")}
             </button>
             <button type="button" className="btn-primary min-h-[44px]" disabled={saving || hasError} onClick={() => void save(fields)}>
@@ -183,7 +208,10 @@ function ProfileFields() {
                     <Row
                       key={k}
                       field={f}
+                      onDraft={(value) => keep(k, value ?? chosen.current[k] ?? null)}
                       onChange={(value) => {
+                        chosen.current[k] = value;
+                        keep(k, value);
                         setFields(withAnswers({ [k]: value }));
                         setPending(true);
                       }}
@@ -202,6 +230,8 @@ function ProfileFields() {
           onClose={() => setFlow(null)}
           onSave={async (answers) => {
             const next = withAnswers(answers);
+            Object.assign(chosen.current, answers);
+            for (const [k, v] of Object.entries(answers)) keep(k, v);
             setFields(next); // kept on screen as unsaved changes if saving fails
             setPending(true);
             await save(next);
@@ -213,7 +243,7 @@ function ProfileFields() {
 }
 
 /** One field: its value and "Sửa"/"Thêm"; the input opens in place. */
-function Row({ field, onChange }: { field: ProfileField; onChange: (value: string) => void }) {
+function Row({ field, onChange, onDraft }: { field: ProfileField; onChange: (value: string) => void; /** What is being typed, or null when it is given up. */ onDraft: (value: string | null) => void }) {
   const { tr } = useLang();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -228,6 +258,15 @@ function Row({ field, onChange }: { field: ProfileField; onChange: (value: strin
     setEditing(true);
   }
 
+  function type(text: string) {
+    setDraft(text);
+    onDraft(text.trim() && text.trim() !== shown ? text.trim() : null);
+  }
+  function cancel() {
+    onDraft(null);
+    setEditing(false);
+  }
+
   return (
     <div className="flex flex-wrap items-start gap-x-4 gap-y-1 py-3.5 sm:flex-nowrap">
       <dt className="w-full text-sm text-ink-500 sm:w-[180px] sm:shrink-0 sm:pt-0.5">{label}</dt>
@@ -238,6 +277,7 @@ function Row({ field, onChange }: { field: ProfileField; onChange: (value: strin
               e.preventDefault();
               if (!draft.trim()) return;
               if (draft.trim() !== shown) onChange(draft.trim());
+              else onDraft(null);
               setEditing(false);
             }}
           >
@@ -245,7 +285,7 @@ function Row({ field, onChange }: { field: ProfileField; onChange: (value: strin
               {tr(...text.question)}
             </label>
             <div className="flex flex-wrap gap-2">
-              <input id={id} autoFocus list={text.choices ? `${id}-list` : undefined} value={draft} maxLength={300} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setEditing(false)} placeholder={tr(...text.placeholder)} className="field min-w-0 flex-1 basis-48" />
+              <input id={id} autoFocus list={text.choices ? `${id}-list` : undefined} value={draft} maxLength={300} onChange={(e) => type(e.target.value)} onKeyDown={(e) => e.key === "Escape" && cancel()} placeholder={tr(...text.placeholder)} className="field min-w-0 flex-1 basis-48" />
               {text.choices && (
                 <datalist id={`${id}-list`}>
                   {text.choices.map((c) => (
@@ -258,7 +298,7 @@ function Row({ field, onChange }: { field: ProfileField; onChange: (value: strin
               <button type="submit" className="btn-secondary" disabled={!draft.trim()}>
                 {tr("Xong", "Done")}
               </button>
-              <button type="button" className="btn-ghost text-ink-500" onClick={() => setEditing(false)}>
+              <button type="button" className="btn-ghost text-ink-500" onClick={cancel}>
                 {tr("Huỷ", "Cancel")}
               </button>
             </div>

@@ -76,6 +76,9 @@ function numbersIn(list: string): number[] {
 
 const ascending = (numbers: Iterable<number>) => [...new Set(numbers)].sort((a, b) => a - b);
 
+/** The chapters a text leaves out: "trừ chương 2". */
+export const excludedChapters = (text: string): number[] => ascending([...withoutFiles(text).matchAll(EXCEPT_RE)].flatMap((m) => numbersIn(m[1])));
+
 /** Every chapter number a text names, in order: "chương 1, 2 và 3", "chuong 1-3", "chương một, hai", "Chương II"; not those after "trừ". */
 export function chapterNumbers(text: string): number[] {
   const clean = withoutFiles(text);
@@ -185,12 +188,18 @@ export function chapterShares(total: number, docs: ChapterDoc[]): number[] {
   return out;
 }
 
-/** The number of questions a test-like task names ("đề thi thử 30 câu", "mock test (30 questions)"), or null. */
-export function namedCount(task: { title: string; output: string }): number | null {
+/** The number of questions a test-like task names ("đề thi thử 30 câu", "mock test (30 questions)"), however large, or null. */
+export function askedCount(task: { title: string; output: string }): number | null {
   // "24/30 câu" is a pass mark: the size is the 30.
   const m = /(?:\d+\s*\/\s*)?(\d{1,3})\s*(?:câu|questions?\b)/i.exec(`${task.title} ${task.output}`.normalize('NFC'));
   const n = m ? Number(m[1]) : 0;
-  return n >= 1 && n <= MAX_TASK_QUESTIONS ? n : null;
+  return n >= 1 ? n : null;
 }
+
+/** That number as far as one quiz can go: a mock test of 50 questions gets the largest quiz, not the usual short one. */
+export const namedCount = (task: { title: string; output: string }): number | null => {
+  const n = askedCount(task);
+  return n && Math.min(n, MAX_TASK_QUESTIONS);
+};
 
 export const isTest = (text: string) => /thi thử|đề thi|đề ôn|trắc nghiệm|quiz|kiểm tra|mock (exam|test)|practice (exam|test)|thi thu|trac nghiem|kiem tra/i.test(text.normalize('NFC'));

@@ -3,7 +3,9 @@
 import { CheckCircle2, Lightbulb, Loader2, Lock, MessageSquare, Play, RotateCw, Send, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
+import { useDemo } from "@/lib/demo";
 import { useLang } from "@/lib/i18n";
+import { keepLab, readLab } from "@/lib/kept";
 import { CodeEditor } from "./CodeEditor";
 import { BusyElsewhere } from "./BusyElsewhere";
 import { ExercisePills, type ExerciseStatus } from "./ExercisePills";
@@ -30,16 +32,6 @@ const STARTER: Record<CodeLanguage, string> = {
   cpp: "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    \n    return 0;\n}\n",
 };
 
-// Unfinished code stays in this browser, per exercise and language.
-const draftKey = (id: number, lang: CodeLanguage) => `persoai.code.${id}.${lang}`;
-function readDraft(id: number, lang: CodeLanguage) {
-  try {
-    return window.localStorage.getItem(draftKey(id, lang)) ?? STARTER[lang];
-  } catch {
-    return STARTER[lang];
-  }
-}
-
 function Block({ title, text }: { title: string; text: string }) {
   return (
     <div>
@@ -52,6 +44,7 @@ function Block({ title, text }: { title: string; text: string }) {
 // Code runs on the server in an isolated container and is graded there by test cases; nothing here is simulated.
 export function CodePanel({ task, language, onLanguage, onPassedChange }: { task?: string; language: CodeLanguage; onLanguage: (l: CodeLanguage) => void; onPassedChange?: (passed: number, total: number) => void }) {
   const { tr } = useLang();
+  const { email } = useDemo().user;
   const [list, setList] = useState<Ex[] | null>(null);
   const [taskId, setTaskId] = useState<number | undefined>();
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -79,11 +72,11 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
   const exId = ex?.id;
   useEffect(() => {
     if (exId === undefined) return;
-    setSource(readDraft(exId, language));
+    setSource(readLab(email, `${exId}.${language}`) ?? STARTER[language]); // unfinished code stays in this browser
     setStdin(list?.find((e) => e.id === exId)?.examples[0]?.stdin ?? "");
     // Only another exercise or language resets the editor; a new attempt count must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [exId, language]);
+  }, [exId, language, email]);
 
   const passed = list?.filter((e) => e.status === "Đạt").length ?? 0;
   const on = `${currentId}.${language}`;
@@ -119,11 +112,7 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
 
   function edit(text: string) {
     setSource(text);
-    try {
-      window.localStorage.setItem(draftKey(ex!.id, language), text);
-    } catch {
-      /* storage blocked: the draft is not kept */
-    }
+    keepLab(email, `${ex!.id}.${language}`, text);
   }
 
   const put = (key: string, change: Output) => setOutputs((all) => ({ ...all, [key]: { ...all[key], ...change } }));

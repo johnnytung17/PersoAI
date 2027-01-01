@@ -4,7 +4,7 @@ import { today, appNow } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { nextCard } from './review';
 import { quizGoal, type QuizGoal } from './goal';
-import { chapterDocs, chapterShares, chapterNumbers, chaptersIn, chaptersOf, courseChapters, isReview, isTest, namedCount, onlySessions, shares, withoutChapters, type ChapterDoc } from './chapters';
+import { askedCount, chapterDocs, chapterShares, chapterNumbers, chaptersIn, chaptersOf, courseChapters, excludedChapters, isReview, isTest, MAX_TASK_QUESTIONS, namedCount, onlySessions, shares, withoutChapters, type ChapterDoc } from './chapters';
 import { courseSections, focusOf, MIN_SCORE, outsideCourse, rankSections, subjectsOf } from '../lessons/section-match';
 import { withoutSql } from '../practice/skills';
 
@@ -31,7 +31,7 @@ export type QuizFocus = { topics: string[]; today: number; earlier: number; othe
 /** A task over several chapters: each chapter's document, its share of the quiz and how many of that share are there. */
 export type QuizChapter = ChapterDoc & { quota: number; have: number };
 type Chapters = { list: QuizChapter[]; missing: number[]; test: boolean };
-type TaskRow = { course: string; minutes: number; material: string | null; title: string; goal: QuizGoal | null; chapters: number[]; /** The one chapter a reading task names. */ reads: number[]; docs: { id: number; name: string }[]; test: boolean; named: number | null };
+type TaskRow = { course: string; minutes: number; material: string | null; title: string; goal: QuizGoal | null; chapters: number[]; /** The one chapter a reading task names. */ reads: number[]; docs: { id: number; name: string }[]; test: boolean; named: number | null; /** The number the title names, also beyond what one quiz can hold. */ asked: number | null };
 /** Share of an end-of-session quiz taken from the lesson of the day when earlier lessons of the week can be reviewed. */
 const TODAY_SHARE = 0.7;
 
@@ -125,7 +125,7 @@ export class QuizService {
     // One chapter counts as such when the task tests or reviews it; for "Đọc chương 3" see chapterList().
     if (!chapters.length && (isTest(t.title) || isReview(t.title))) chapters = own;
     const reads = chapters.length ? [] : own;
-    return { course: t.course_id, minutes: t.minutes, material: t.material, title: t.title, goal, chapters, reads, docs, test, named: test ? namedCount({ title: t.title, output: t.output ?? '' }) : null };
+    return { course: t.course_id, minutes: t.minutes, material: t.material, title: t.title, goal, chapters, reads, docs, test, named: test ? namedCount({ title: t.title, output: t.output ?? '' }) : null, asked: test ? askedCount({ title: t.title, output: t.output ?? '' }) : null };
   }
 
   /** How many questions the task's quiz should have: the score or number it names, else by its length. */
@@ -298,6 +298,8 @@ export class QuizService {
           [t.plan_id, t.date, todayIds],
         )).map((r) => r.topic_id)
       : [];
+    // "Ôn chương 1, 2, 3, trừ chương 2": what is missing is not made up from the chapter left out.
+    const leftOut = chapterDocs(excludedChapters(task.title), task.docs).found.map((d) => d.name);
     const picked: Picked[] = [];
     const take = async (bucket: Bucket, topics: number[] | null, limit: number, wrongFirst: boolean) => {
       if (limit < 1) return;
@@ -312,12 +314,13 @@ export class QuizService {
                          WHEN cardinality($8::text[]) > 0 THEN q.place->>'topic' = ANY($8::text[])
                          ELSE q.place->>'documentId' = $6::text END)
             AND (q.content_ref IS NULL OR $6::text IS NULL OR q.place->>'documentId' = $6::text) -- course content: only the lesson of the task's document
+            AND COALESCE(COALESCE(q.place->>'doc', q.source->>'doc') <> ALL($10::text[]), TRUE)
           ORDER BY ${wrongFirst ? `((SELECT a.correct FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id WHERE a.item_id = q.id AND s.user_id = $1 ORDER BY a.created_at DESC LIMIT 1) IS FALSE) DESC,` : ''}
                    (COALESCE(q.place->>'documentId', q.source->>'documentId') = $6::text) DESC NULLS LAST,
                    ${knownElsewhere('$2')},
                    CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END,
                    ${bucket === 'other' ? `array_position($9::text[], q.place->>'topic') NULLS LAST,` : '($9::text[] IS NULL),'} md5(q.id::text || $2::text) LIMIT ${limit}`,
-        [userId, String(taskId), course, [...part.skip, ...picked.map((p) => p.id)], topics, t?.doc == null ? null : String(t.doc), bucket === 'today', lesson, closest],
+        [userId, String(taskId), course, [...part.skip, ...picked.map((p) => p.id)], topics, t?.doc == null ? null : String(t.doc), bucket === 'today', lesson, closest, leftOut],
       );
       for (const r of rows) picked.push({ ...r, bucket });
     };
@@ -459,7 +462,7 @@ export class QuizService {
    * `queued` counts the course's questions held back in the redo queue (so an empty list can be explained). `outside`: the task is
    * about something no document of the course teaches, so the questions are about other lessons and the screen asks first.
    */
-  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; earlier: FinishedResult[] | null; chapters: Chapters | null; queued: number; focus: QuizFocus; goal: QuizGoal | null; outside: boolean }> {
+  async sessionItems(userId: string, taskId: number): Promise<{ items: QuizItemOut[]; canGenerate: boolean; want: number; finished: FinishedResult[] | null; earlier: FinishedResult[] | null; chapters: Chapters | null; queued: number; focus: QuizFocus; goal: QuizGoal | null; outside: boolean; asked: number | null }> {
     const task = await this.courseOfTask(userId, taskId);
     const { course, goal } = task;
     const want = this.wantFor(task);
@@ -478,7 +481,7 @@ export class QuizService {
       ? []
       : await this.db.query(`SELECT 1 FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) LIMIT 1`, [userId, course]);
     const [held] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM retest_item WHERE user_id = $1 AND course_id = $2 AND kind = 'quiz' AND status = 'pending'`, [userId, course]);
-    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: unfinished ? null : done, earlier: unfinished ? done : null, chapters, queued: Number(held.n), focus, goal, outside };
+    return { items: rows.map(out), canGenerate: docs.length > 0, want, finished: unfinished ? null : done, earlier: unfinished ? done : null, chapters, queued: Number(held.n), focus, goal, outside, asked: !goal && (task.asked ?? 0) > MAX_TASK_QUESTIONS ? task.asked : null };
   }
 
   /** True for a task about a subject that neither the course's sections nor the search in its documents know. */
@@ -583,19 +586,22 @@ export class QuizService {
         if (!answers.length) return this.finished(userId, course, []);
       }
     }
-    const keyOf = await this.gradeKeys(userId, answers);
+    const keyOf = await this.gradeKeys(userId, answers, course);
 
     const results = await this.db.tx(async (q) => {
       // One finish at a time per student, so two saves sent together do not both find nothing stored.
       await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`session:${userId}`]);
       const twice = await this.alreadyStored(userId, taskId, kind, answers, q); // on this connection: a second one per save empties the pool
       if (twice) return twice;
+      const before = kind === 'end_of_session' ? await this.answeredBefore(q, userId, taskId, answers) : new Map<number, boolean>();
+      const fresh = answers.filter((a) => !before.has(a.itemId));
+      const res = [...before].map(([id, correct]) => ({ itemId: String(id), correct }));
+      if (!fresh.length) return res;
       const [session] = await q<{ id: number }>(
         `INSERT INTO quiz_session (user_id, task_id, kind, planned_items, started_at, finished_at) VALUES ($1, $2, $3, $4, $5, $5) RETURNING id`,
-        [userId, taskId, kind, answers.length, appNow()],
+        [userId, taskId, kind, fresh.length, appNow()],
       );
-      const res: { itemId: string; correct: boolean }[] = [];
-      for (const a of answers) {
+      for (const a of fresh) {
         const correct = keyOf.get(a.itemId) === a.choice;
         const [att] = await q<{ id: number }>(
           `INSERT INTO quiz_attempt (session_id, item_id, choice, correct, hint_used, seconds, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
@@ -626,6 +632,17 @@ export class QuizService {
       return res;
     });
     return this.finished(userId, course, results);
+  }
+
+  /** Questions of these answers already stored for this task's quiz: their first result stands. One edited since then is a new question. */
+  private async answeredBefore(q: Tx, userId: string, taskId: number, answers: Answer[]): Promise<Map<number, boolean>> {
+    const rows = await q<{ item_id: number; correct: boolean }>(
+      `SELECT DISTINCT ON (a.item_id) a.item_id, a.correct FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id JOIN quiz_item i ON i.id = a.item_id
+        WHERE s.user_id = $1 AND s.task_id = $2 AND s.kind = 'end_of_session' AND a.item_id = ANY($3::int[]) AND (i.edited_at IS NULL OR i.edited_at <= a.created_at)
+        ORDER BY a.item_id, a.id DESC`,
+      [userId, taskId, answers.map((a) => a.itemId)],
+    );
+    return new Map(rows.map((r) => [r.item_id, r.correct]));
   }
 
   /** The copy of a task in the version of the plan in use now; the task itself when there is none. */

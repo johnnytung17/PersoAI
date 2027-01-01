@@ -140,13 +140,54 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, cha
     const files = Array.from(list ?? []);
     if (!files.length) return;
     const images = files.filter((f) => IMAGE_TYPES.includes(f.type));
-    if (images.length === 0) return pick(files[0]);
+    if (images.length === 0) return files.length === 1 ? pick(files[0]) : uploadAll(files);
     setResult(null);
     setError(null);
-    if (images.length !== files.length) return setError(tr("Hãy chọn các ảnh với nhau, hoặc một file CSV, JSON, PDF, DOCX, TXT; không chọn lẫn.", "Choose either several images or one CSV, JSON, PDF, DOCX or TXT file, not a mix."));
+    if (images.length !== files.length) return setError(tr("Hãy chọn riêng các ảnh, hoặc riêng các file CSV, JSON, PDF, DOCX, TXT; không chọn lẫn.", "Choose either images or CSV, JSON, PDF, DOCX and TXT files, not a mix."));
     if (files.length > MAX_SCAN_IMAGES) return setError(tr(`Mỗi lần quét tối đa ${MAX_SCAN_IMAGES} ảnh.`, `At most ${MAX_SCAN_IMAGES} images per scan.`));
     if (files.some((f) => f.size > 25_000_000)) return setError(tr("Có ảnh lớn hơn 25 MB.", "An image is larger than 25 MB."));
     await scanFiles(files);
+  }
+
+  async function send(file: File): Promise<{ data: UploadResult | null; error: string | null }> {
+    const binary = /\.(pdf|docx)$/i.test(file.name);
+    if (file.size > (binary ? 10_000_000 : 1_000_000)) return { data: null, error: binary ? tr("File lớn hơn 10 MB.", "The file is larger than 10 MB.") : tr("File lớn hơn 1 MB.", "The file is larger than 1 MB.") };
+    try {
+      // PDF/DOCX go as base64 (the server reads the text); CSV, JSON and TXT go as text.
+      const body = { ...chapterBody(chapter), ...(binary ? { course, filename: file.name, contentB64: toBase64(await file.arrayBuffer()) } : { course, filename: file.name, content: await file.text() }) };
+      const r = await apiOrError<UploadResult>("/study/bank", { method: "POST", body });
+      return { data: r.data ?? null, error: r.error ?? null };
+    } catch {
+      return { data: null, error: tr("Không đọc được file.", "Could not read the file.") };
+    }
+  }
+
+  /** Several files, one after another; each message says which file it is about. */
+  async function uploadAll(files: File[]) {
+    setResult(null);
+    setError(null);
+    setScannable(null);
+    setBusy(true);
+    const sum: UploadResult = { added: 0, rejected: 0, errors: [], total: 0 };
+    const failed: string[] = [];
+    for (const file of files) {
+      const { data, error: why } = await send(file);
+      if (!data) {
+        failed.push(`${file.name}: ${why ?? tr("Chưa tải được file.", "Could not upload the file.")}`);
+        continue;
+      }
+      sum.added += data.added;
+      sum.rejected += data.rejected;
+      sum.total = data.total;
+      sum.errors.push(...data.errors.map((e) => ({ row: 0, message: `${file.name}: ${e.row > 0 ? tr(`Dòng ${e.row}: `, `Row ${e.row}: `) : ""}${e.message}` })));
+      setUploads((u) => [...u, { name: file.name, added: data.added, rejected: data.rejected }]);
+    }
+    setBusy(false);
+    if (input.current) input.current.value = "";
+    if (failed.length) setError(failed.join("\n"));
+    if (failed.length === files.length) return;
+    setResult(sum);
+    onChanged();
   }
 
   async function pick(file: File | undefined) {
@@ -154,12 +195,8 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, cha
     setResult(null);
     setError(null);
     setScannable(null);
-    const binary = /\.(pdf|docx)$/i.test(file.name);
-    if (file.size > (binary ? 10_000_000 : 1_000_000)) return setError(binary ? tr("File lớn hơn 10 MB.", "The file is larger than 10 MB.") : tr("File lớn hơn 1 MB.", "The file is larger than 1 MB."));
     setBusy(true);
-    // PDF/DOCX go as base64 (the server reads the text); CSV, JSON and TXT go as text.
-    const body = { ...chapterBody(chapter), ...(binary ? { course, filename: file.name, contentB64: toBase64(await file.arrayBuffer()) } : { course, filename: file.name, content: await file.text() }) };
-    const r = await apiOrError<UploadResult>("/study/bank", { method: "POST", body });
+    const r = await send(file);
     setBusy(false);
     if (input.current) input.current.value = "";
     if (!r.data) {
@@ -349,7 +386,7 @@ export function QuestionBankPanel({ course, courseName, provided, onChanged, cha
         </button>
       )}
       {error && (
-        <p className="mt-3 text-sm text-rose-700" role="alert">
+        <p className="mt-3 whitespace-pre-line text-sm text-rose-700" role="alert">
           {error}
         </p>
       )}

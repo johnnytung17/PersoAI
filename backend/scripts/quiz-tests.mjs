@@ -36,7 +36,7 @@ function client() {
     async call(method, path, body) {
       const res = await fetch(`${API}/api${path}`, {
         method,
-        headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+        headers: { Connection: 'close', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
       const set = (res.headers.getSetCookie?.() ?? []).find((c) => c.startsWith('persoai_session='));

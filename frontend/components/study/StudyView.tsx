@@ -216,7 +216,7 @@ export function StudyView() {
           <QuizRunner key={quiz.items.map((i) => i.id).join()} items={quiz.items} onFinish={finish} />
         ) : (
           <div className="space-y-4">
-            <QuizSummary results={results} wrongNote={tr("vào lịch ôn: làm lại từ ngày mai, trả lời đúng thì hỏi lại sau 3, 7 rồi 16 ngày.", "they go to the review schedule: redo from tomorrow; a correct answer is asked again after 3, 7, then 16 days.")} />
+            <QuizSummary results={results} unsaved={unsaved.length > 0} wrongNote={tr("vào lịch ôn: làm lại từ ngày mai, trả lời đúng thì hỏi lại sau 3, 7 rồi 16 ngày.", "they go to the review schedule: redo from tomorrow; a correct answer is asked again after 3, 7, then 16 days.")} />
             {saveBanner}
             <button type="button" className="btn-primary" onClick={() => setQuiz(null)}>
               {tr("Xem điểm mạnh và phần cần ôn", "See strengths and what to review")}

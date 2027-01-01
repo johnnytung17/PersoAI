@@ -50,3 +50,14 @@ export function forgetRound(email: string, id: string) {
 const writtenKey = (email: string, ref: string) => `persoai.written.${email}.${ref}`;
 export const readWritten = <T,>(email: string, ref: string): T | null => read<T>(writtenKey(email, ref));
 export const keepWritten = (email: string, ref: string, entry: unknown) => write(writtenKey(email, ref), entry);
+
+/** SQL and code typed in the Lab, per exercise (and language). Nothing is sent until the student runs it. */
+const labKey = (email: string, ref: string) => `persoai.lab.${email}.${ref}`;
+export const readLab = (email: string, ref: string): string | null => read<string>(labKey(email, ref));
+export const keepLab = (email: string, ref: string, text: string | null) => write(labKey(email, ref), text);
+
+/** Profile fields changed on screen but not saved, with the profile version they were changed from. */
+export type ProfileEdits = { version: number; values: Record<string, string> };
+const profileKey = (email: string) => `persoai.profile.${email}`;
+export const readProfileEdits = (email: string): ProfileEdits | null => read<ProfileEdits>(profileKey(email));
+export const keepProfileEdits = (email: string, edits: ProfileEdits | null) => write(profileKey(email), edits);

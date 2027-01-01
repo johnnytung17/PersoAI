@@ -45,6 +45,8 @@ type TaskText = { title: string; minutes: number; date: string };
 type Suggestion = { title: string; reason: string; evidence: string[]; diff: { from: string; to: string; before: TaskText | null; after: TaskText; change: PlanChange } };
 
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '');
+/** "Tách thành hai buổi", "chia nhỏ", "phần 1", "split into two". */
+const SPLIT = /(?<!\p{L})(?:tách|chia\s+(?:nhỏ|đôi|làm|thành|ra)|phần\s*(?:1|một|đầu)|split|part\s*(?:1|one))(?![\p{L}\d])/iu;
 const NO_MASTERY = /thành thạo|nắm vững|thuần thục/gi;
 
 /**
@@ -73,6 +75,7 @@ Quy tắc:
 - narrative: 2–4 câu, nêu điều đã làm được và điều chưa đạt, có số cụ thể từ <data>. Không khen chung chung, không dùng các từ "thành thạo", "nắm vững"; nói "làm đúng X/Y".
 - suggestions: tối đa 3, mỗi gợi ý là MỘT thay đổi trên kế hoạch tuần đang áp dụng ("activePlan").
   - Sửa một nhiệm vụ có sẵn: "taskId" là id trong activePlan; điền phần muốn đổi (title_new, minutes_new, date_new), phần giữ nguyên để null.
+  - Một gợi ý không tách được một nhiệm vụ thành hai buổi (phần còn lại sẽ mất). Nhiệm vụ quá dài thì dời ngày hoặc giảm số phút, không đổi tên thành "phần 1".
   - Thêm nhiệm vụ ôn mới: "taskId" là null, điền title_new, minutes_new (15–90) và date_new.
   - date_new chỉ được lấy từ "activePlan.allowedDates" (các ngày còn học được); không sửa nhiệm vụ đã xong hoặc đã bỏ lỡ.
   - Tổng số phút tăng thêm không vượt "activePlan.minutesLeft". Nhiệm vụ của ngày đã qua (trước "today") muốn giữ thì phải dời sang một ngày trong allowedDates.
@@ -214,7 +217,7 @@ export class ReportService {
   private async activePlan(userId: string, course: string) {
     const [plan] = await this.db.query<{ id: number; goal_id: number; budget_minutes: number; week_start: string }>(
       `SELECT p.id, p.goal_id, p.budget_minutes, to_char(p.week_start, 'YYYY-MM-DD') AS week_start FROM plan p JOIN goal g ON g.id = p.goal_id
-        WHERE g.user_id = $1 AND g.course_id = $2 AND p.status = 'active' AND p.week_start <= $3 ORDER BY p.week_start DESC LIMIT 1`,
+        WHERE g.user_id = $1 AND g.course_id = $2 AND p.status = 'active' AND p.week_start <= $3 ORDER BY p.week_start DESC, (g.status = 'active') DESC LIMIT 1`,
       [userId, course, weekStartOf(today())],
     );
     if (!plan) return null;
@@ -235,6 +238,8 @@ export class ReportService {
       const evidence = (Array.isArray(r?.evidence) ? r.evidence : []).map((e) => str(e, 80)).filter((e) => allowed.has(e)).slice(0, 3);
       if (!title || !reason || !evidence.length) continue;
       const newTitle = str(r?.title_new, 120) || undefined;
+      // One suggestion is one change, so the second half of a split task would be lost.
+      if (SPLIT.test(`${title}. ${reason}. ${newTitle ?? ''}`) && r?.taskId != null) continue;
       const m = Number(r?.minutes_new);
       const minutes = Number.isInteger(m) && m >= 15 && m <= 120 ? m : undefined;
       const d = str(r?.date_new, 10);
@@ -278,6 +283,7 @@ export class ReportService {
 
   private async write(userId: string, start: string, courseId?: string) {
     if (!isIsoDate(start) || weekStartOf(start) !== start) throw new BadRequestException('Tuần không hợp lệ.');
+    if (start > weekStartOf(today())) throw new BadRequestException('Tuần này chưa bắt đầu nên chưa có gì để báo cáo.');
     const course = await this.data.resolveCourse(userId, courseId);
     const snap = await this.snapshot(userId, course, start);
     const plan = await this.activePlan(userId, course);

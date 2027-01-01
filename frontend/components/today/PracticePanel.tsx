@@ -3,7 +3,9 @@
 import { CheckCircle2, ChevronDown, Database, Eye, Lightbulb, Loader2, Play, RotateCw, Send } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
+import { useDemo } from "@/lib/demo";
 import { useLang } from "@/lib/i18n";
+import { keepLab, readLab } from "@/lib/kept";
 import { serverText } from "@/lib/serverText";
 import { CodeEditor } from "@/components/practice/CodeEditor";
 import { BusyElsewhere } from "@/components/practice/BusyElsewhere";
@@ -63,6 +65,7 @@ function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] })
 // A passed exercise is not set again; the student can still ask to redo it.
 export function PracticePanel({ task, onPassedChange, review, extra }: { task?: string; onPassedChange?: (passed: number, total: number) => void; review?: boolean; extra?: boolean }) {
   const { lang, tr } = useLang();
+  const { email } = useDemo().user;
   const [data, setData] = useState<ListRes | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [list, setList] = useState<Ex[]>([]);
@@ -142,7 +145,7 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
   }
 
   const taskId = data.taskId ?? undefined;
-  const { sql = ex.kind === "sql_dml" ? "" : "SELECT ", result, hint, solution } = outputs[ex.id] ?? {};
+  const { sql = readLab(email, `sql.${ex.id}`) ?? (ex.kind === "sql_dml" ? "" : "SELECT "), result, hint, solution } = outputs[ex.id] ?? {};
   const busy = working?.id === ex.id ? working.what : null;
   const put = (id: number, change: Output) => setOutputs((all) => ({ ...all, [id]: { ...all[id], ...change } }));
   // Said before the student starts: the bank has fewer exercises than the task wants, or only related ones.
@@ -163,6 +166,7 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
 
   function startAgain() {
     select(ex!.id);
+    keepLab(email, `sql.${ex!.id}`, null);
     setOutputs((all) => ({ ...all, [ex!.id]: {} }));
     setAgain(ex!.id);
     setView("code");
@@ -267,7 +271,10 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
         }
         code={
           <>
-            <CodeEditor language="sql" value={sql} onChange={(text) => put(ex.id, { sql: text })} label={tr("Câu SQL của bạn", "Your SQL")} hint={ex.kind === "sql_dml" ? tr("INSERT, UPDATE hoặc DELETE", "INSERT, UPDATE or DELETE") : "SELECT …"} />
+            <CodeEditor language="sql" value={sql} onChange={(text) => {
+                keepLab(email, `sql.${ex.id}`, text);
+                put(ex.id, { sql: text });
+              }} label={tr("Câu SQL của bạn", "Your SQL")} hint={ex.kind === "sql_dml" ? tr("INSERT, UPDATE hoặc DELETE", "INSERT, UPDATE or DELETE") : "SELECT …"} />
           </>
         }
         result={

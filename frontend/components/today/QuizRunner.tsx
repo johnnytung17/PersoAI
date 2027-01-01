@@ -374,11 +374,14 @@ export function goalState(results: QuizResult[], goal: QuizGoal): "met" | "misse
 export function QuizSummary({
   results,
   wrongNote,
+  unsaved,
   goal,
   onReread,
 }: {
   results: QuizResult[];
   wrongNote?: string;
+  /** The server does not have these results yet, so the wrong answers are in no queue. */
+  unsaved?: boolean;
   goal?: QuizGoal | null;
   /** Back to the lesson, offered when the goal was missed. */
   onReread?: () => void;
@@ -445,7 +448,7 @@ export function QuizSummary({
           );
         })}
       </ul>
-      {wrong > 0 && <p className="mt-3 text-sm text-ink-500">{tr(`${wrong} câu sai`, `${wrong} wrong —`)} {wrongNote ?? tr("được đưa vào hàng đợi làm lại, hỏi lại trước buổi học kế tiếp của môn này.", "added to the redo queue and asked again before your next session of this course.")}</p>}
+      {wrong > 0 && <p className="mt-3 text-sm text-ink-500">{tr(`${wrong} câu sai`, `${wrong} wrong —`)} {unsaved ? tr("sẽ vào hàng đợi làm lại sau khi lưu được kết quả.", "they join the redo queue once the results are saved.") : wrongNote ?? tr("được đưa vào hàng đợi làm lại, hỏi lại trước buổi học kế tiếp của môn này.", "added to the redo queue and asked again before your next session of this course.")}</p>}
       {state === "missed" && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {reviewable && firstWrong >= 0 && (

@@ -39,6 +39,8 @@ type Quiz = {
   searching?: boolean;
   /** The task is about something no document of the course teaches, so these questions are about other lessons. */
   outside?: boolean;
+  /** The number of questions the title names, when one quiz cannot hold that many. */
+  asked?: number | null;
   /** Answers of a chapter test submitted before all its questions were written. */
   earlier?: QuizResult[] | null;
 };
@@ -521,7 +523,7 @@ export function TodayView() {
           {current === "retest" &&
             (state.retest !== "todo" ? (
               <div className="space-y-4">
-                {retestResults && <QuizSummary results={retestResults} />}
+                {retestResults && <QuizSummary results={retestResults} unsaved={!!unsaved.retest} />}
                 <button type="button" className="btn-primary" onClick={() => goTo("study")}>
                   {tr("Sang Góc học tập", "Go to Study Corner")}
                 </button>
@@ -649,11 +651,17 @@ export function TodayView() {
             </div>
           )}
 
+          {current === "quiz" && real && !results && !!quizLive?.asked && (
+            <p className="mb-3 text-sm text-ink-700">
+              {tr(`Nhiệm vụ ghi ${quizLive.asked} câu, nhưng mỗi bài ở đây tối đa ${quizLive.want} câu. Phần còn lại bạn làm thêm ở trang Luyện tập.`, `The task says ${quizLive.asked} questions, but one quiz here holds at most ${quizLive.want}. Do the rest on the Practice page.`)}
+            </p>
+          )}
           {current === "quiz" &&
             (results ? (
               <div className="max-w-2xl space-y-4">
                 <QuizSummary
                   results={results}
+                  unsaved={!!unsaved.end_of_session}
                   goal={quizLive?.goal}
                   onReread={() => {
                     setReviewTask(task.id); // a finished card hides the lesson until asked
