@@ -20,6 +20,7 @@ import { LogStep, TaskHeader, TodayCourses, useToday, WeekPanel } from "./TaskCa
 
 import type { Tr } from "@/lib/i18n";
 import { useLang, dayText } from "@/lib/i18n";
+import { takeOverTask } from "@/lib/kept";
 import { serverText } from "@/lib/serverText";
 
 type StepState = "todo" | "done";
@@ -218,6 +219,7 @@ export function TodayView() {
       setHydrated(null);
       return;
     }
+    takeOverTask(user.email!, task.id, task.earlierIds);
     const saved = readSaved(storeKey);
     const restored = { retest: "todo", study: "todo", practice: "todo", log: "todo", quiz: "todo", ...(saved?.state ?? {}) } as Record<SessionStepKey, StepState>;
     if (task.status === "Xong") restored.log = "done";

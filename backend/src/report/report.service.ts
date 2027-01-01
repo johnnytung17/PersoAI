@@ -162,25 +162,27 @@ export class ReportService {
          FROM roadmap r JOIN goal g ON g.id = r.goal_id WHERE g.user_id = $1 AND g.course_id = $2 AND r.status = 'active' LIMIT 1`,
       [userId, course, start, now],
     );
+    const daily = Array.from({ length: 7 }, (_, i) => {
+      const date = addDays(start, i);
+      return {
+        date,
+        planned: tasks.filter((t) => t.date === date).reduce((a, t) => a + t.minutes, 0),
+        logged: logByDay.find((x) => x.date === date)?.minutes ?? 0,
+      };
+    });
     return {
       total: tasks.length,
       done: tasks.filter((t) => t.status === 'done').length,
       planned: tasks.reduce((s, t) => s + t.minutes, 0),
-      logged: tasks.reduce((s, t) => s + t.logged, 0),
+      // By the day of the log, like the chart: time spent on a task that is no longer in the plan was still spent.
+      logged: daily.reduce((s, d) => s + d.logged, 0),
       overdue: tasks.filter((t) => t.status !== 'done' && t.status !== 'skipped' && t.date < now).length,
       missingDays: [...taskDays].filter((d) => !logged.has(d)).length,
       logCount: logs?.n ?? 0,
       quiz,
       exercises,
       retest: retest ?? { pending: 0, cleared: 0, escalated: 0 },
-      daily: Array.from({ length: 7 }, (_, i) => {
-        const date = addDays(start, i);
-        return {
-          date,
-          planned: tasks.filter((t) => t.date === date).reduce((a, t) => a + t.minutes, 0),
-          logged: logByDay.find((x) => x.date === date)?.minutes ?? 0,
-        };
-      }),
+      daily,
       planVersions: versions?.n ?? 0,
       roadmap: rm && rm.week ? { week: rm.week, weeks: rm.weeks, targetMinutes: rm.target ?? 0, behind: rm.behind } : null,
       tasks,

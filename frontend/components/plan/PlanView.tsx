@@ -1267,7 +1267,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
             <span className="text-ink-500">{tr("Mục tiêu: ", "Goal: ")}</span>
             <span className="font-semibold text-ink-900">{meta.goal}</span>
           </p>
-          <p>{tr("PersoAI soạn lại nhiệm vụ từ cột mốc tuần này của lộ trình, tránh giờ bận và vừa quỹ giờ trong hồ sơ. Bản hiện tại được giữ nguyên trong lịch sử; bản mới chỉ có hiệu lực khi bạn bấm Xác nhận.", "PersoAI redrafts the tasks from this week's roadmap milestone, avoiding busy hours and fitting your weekly hours. The current version stays in history; the new one takes effect only when you confirm.")}</p>
+          <p>{tr("PersoAI soạn lại nhiệm vụ từ cột mốc tuần này của lộ trình, tránh giờ bận và vừa quỹ giờ trong hồ sơ. Nhiệm vụ bạn đã làm, đang làm, đã bỏ lỡ hoặc đã hẹn làm bù được giữ lại. Bản hiện tại được giữ nguyên trong lịch sử; bản mới chỉ có hiệu lực khi bạn bấm Xác nhận.", "PersoAI redrafts the tasks from this week's roadmap milestone, avoiding busy hours and fitting your weekly hours. Tasks you have started, finished or missed, and your make-up sessions, are kept. The current version stays in history; the new one takes effect only when you confirm.")}</p>
           {regenBusy && <p className="text-xs text-ink-500">{tr("Mất khoảng 10–20 giây.", "Takes about 10–20 seconds.")}</p>}
           {regenError && (
             <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 font-medium text-rose-700 ring-1 ring-rose-200">
