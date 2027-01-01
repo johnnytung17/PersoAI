@@ -12,6 +12,10 @@ per_question.csv keeps only the top 5 of each ranking. That is enough as long as
 <run>/reviewed/top20.json ({variant: {question: [chunk ids]}}), written by
   ai-service/.venv/Scripts/python.exe experiments/rescore_rq1.py --top20 <results/run_id> dense
 which runs that retrieval again and stops unless the top 5 of every question equals the saved one.
+A question that a reviewer found in the slides ("Có trong slide") stops the script, unless it is named with
+  --in-picture t39
+which is only right when the answer is in a picture of a slide, so that no indexed chunk holds it: the question then
+stays out of the ranking metrics as before, and metrics.json and summary.md name it.
 First it recomputes the saved metrics with the locked labels, to prove that the formulas and the rankings match the run.
 """
 
@@ -82,14 +86,14 @@ def save_top20(run: Path, variant: str) -> None:
     print(f"{path}: {variant}, {len(got)} questions, top 5 equal to the saved run")
 
 
-def main(run: Path, books: list) -> None:
+def main(run: Path, books: list, in_picture: set) -> None:
     labels = list(csv.DictReader((GOLD / "qrels-final.csv").open(encoding="utf-8-sig", newline="")))
     old = defaultdict(dict)
     for x in labels:
         old[x["question_id"]][x["chunk_id"]] = int(x["grade"])
     from openpyxl import load_workbook  # the system Python has it, the ai-service venv does not
 
-    graded = {}
+    graded, found = {}, set()
     for book in books:
         for ws in load_workbook(book, data_only=True):
             head = [str(c.value).replace("\n", " ") for c in ws[1]]
@@ -97,9 +101,13 @@ def main(run: Path, books: list) -> None:
             if "Nhãn của bạn" in head:
                 q, c, g = head.index("Mã câu"), head.index("Mã đoạn"), head.index("Nhãn của bạn")
                 # a chunk id is one word: ignore anything pasted after it in the cell
-                graded.update({(r[q], re.match(r"[\w.-]+", r[c]).group(0)): r[g] for r in rows})
-            elif "Kết luận của bạn" in head and any(r[head.index("Kết luận của bạn")] != "Không có" for r in rows if r[head.index("Mã câu")]):
-                sys.exit("A question marked as not in the materials was changed: the run itself has to be repeated.")
+                graded.update({(r[q], re.match(r"[\w.-]+", r[c]).group(0)): r[g] for r in rows if r[q]})
+            elif "Kết luận của bạn" in head:
+                q, g = head.index("Mã câu"), head.index("Kết luận của bạn")
+                found |= {r[q] for r in rows if r[q] and r[g] != "Không có"}
+    if found != in_picture:
+        sys.exit(f"Questions marked as not in the materials were changed: {sorted(found)}, named with --in-picture: {sorted(in_picture)}. "
+                 "If the indexed text holds the answer, the run itself has to be repeated.")
     if not set(graded) <= {(x["question_id"], x["chunk_id"]) for x in labels} or not set(graded.values()) <= {0, 1, 2}:
         sys.exit("The workbooks hold unknown labels, or some labels are not reviewed.")
     new = {i: {d: int(graded.get((i, d), v)) for d, v in ds.items()} for i, ds in old.items()}
@@ -124,6 +132,7 @@ def main(run: Path, books: list) -> None:
     a, b = per["hybrid"], per["hybrid_rerank"]
     res = {"run": run.name, "reviewed_labels": len(graded), "all_labels": len(labels),
            "changed_labels": [{"question": i, "chunk": d, "from": x, "to": y} for i, d, x, y in changed],
+           "answer_only_in_a_picture": sorted(in_picture),
            "grade_counts": {t: {n: sum(x == n for d in qr.values() for x in d.values()) for n in (2, 1, 0)} for t, qr in (("locked", old), ("reviewed", new))},
            "questions_without_grade2": [i for i, d in new.items() if 2 not in d.values()],
            "variants": {v: {k: sum(x) / len(x) for k, x in m.items()} for v, m in per.items()},
@@ -144,6 +153,8 @@ def main(run: Path, books: list) -> None:
         w.writerows({**x, "grade": new[x["question_id"]][x["chunk_id"]]} for x in labels if new[x["question_id"]][x["chunk_id"]])
     md = [f"# RQ1 với nhãn đã duyệt · {run.name}", "", f"Đã duyệt {len(graded)}/{len(labels)} nhãn, đổi {len(changed)} nhãn:", ""]
     md += [f"- {i} · {d.split('csdl.')[1]}: {x} → {y}" for i, d, x, y in changed]
+    if in_picture:
+        md += ["", f"Câu {', '.join(sorted(in_picture))}: đáp án chỉ nằm trong hình của slide, không có trong văn bản đã lập chỉ mục; vẫn để ngoài các chỉ số xếp hạng."]
     md += ["", "| Chỉ số | Dense | A | B | B − A [95%] |", "|---|---|---|---|---|"]
     for k, d in res["B_minus_A"].items():
         md.append(f"| {k} | " + " | ".join(f"{res['variants'][v][k]:.4f}" for v in ("dense", "hybrid", "hybrid_rerank"))
@@ -158,4 +169,9 @@ if __name__ == "__main__":
     if sys.argv[1] == "--top20":
         save_top20(Path(sys.argv[2]), sys.argv[3])
         sys.exit()
-    main(Path(sys.argv[1]), [Path(x) for x in sys.argv[2:]])
+    args, pictures = sys.argv[1:], set()
+    if "--in-picture" in args:
+        k = args.index("--in-picture")
+        pictures = set(args[k + 1].split(","))
+        del args[k:k + 2]
+    main(Path(args[0]), [Path(x) for x in args[1:]], pictures)

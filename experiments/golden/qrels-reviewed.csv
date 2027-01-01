@@ -23,7 +23,7 @@ d03,u-tung.csdl.chapter2-session2-a92a8b.006,1,pool-sonnet-5-5
 d03,u-tung.csdl.chapter2-session1-5f4957.008,1,pool-sonnet-5-5
 d03,u-tung.csdl.chapter2-session1-5f4957.002,1,pool-sonnet-5-5
 d04,u-tung.csdl.chapter2-session2-a92a8b.005,2,hand
-d04,u-tung.csdl.chapter2-session2-a92a8b.006,1,hand
+d04,u-tung.csdl.chapter2-session2-a92a8b.006,2,hand
 d04,u-tung.csdl.chapter2-session2-a92a8b.009,1,hand
 d04,u-tung.csdl.chapter2-session2-a92a8b.004,1,pool-sonnet-5-5
 d04,u-tung.csdl.chapter2-session2-a92a8b.010,1,pool-sonnet-5-5
@@ -62,7 +62,7 @@ d10,u-tung.csdl.chapter4-session1-395070.014,2,hand
 d10,u-tung.csdl.chapter4-session1-395070.013,2,hand
 d11,u-tung.csdl.chapter4-session2-949ca6.003,2,hand
 d11,u-tung.csdl.chapter4-session2-949ca6.004,1,hand
-d11,u-tung.csdl.chapter4-session2-949ca6.002,2,pool-sonnet-5-5
+d11,u-tung.csdl.chapter4-session2-949ca6.002,1,pool-sonnet-5-5
 d11,u-tung.csdl.chapter4-session3-20294c.003,1,pool-sonnet-5-5
 d12,u-tung.csdl.chapter4-session2-949ca6.006,2,hand
 d12,u-tung.csdl.chapter4-session2-949ca6.005,1,hand
@@ -93,7 +93,7 @@ d16,u-tung.csdl.chapter5-session2-f6ac39.007,2,pool-sonnet-5-5
 d16,u-tung.csdl.chapter5-session2-f6ac39.010,1,pool-sonnet-5-5
 d16,u-tung.csdl.chapter5-session2-f6ac39.012,1,pool-sonnet-5-5
 t21,u-tung.csdl.chapter1-introduction-b452a0.001,2,hand
-t21,u-tung.csdl.chapter1-introduction-b452a0.003,1,pool-sonnet-5-5
+t21,u-tung.csdl.chapter1-introduction-b452a0.003,2,pool-sonnet-5-5
 t21,u-tung.csdl.chapter1-introduction-b452a0.002,1,pool-sonnet-5-5
 t21,u-tung.csdl.chapter4-session1-395070.001,1,pool-sonnet-5-5
 t22,u-tung.csdl.chapter1-introduction-b452a0.002,2,hand
@@ -163,6 +163,7 @@ t43,u-tung.csdl.chapter2-session1-5f4957.008,2,hand
 t43,u-tung.csdl.chapter2-session2-a92a8b.008,1,pool-sonnet-5-5
 t43,u-tung.csdl.chapter2-session2-a92a8b.007,1,pool-sonnet-5-5
 t43,u-tung.csdl.chapter2-session1-5f4957.007,1,pool-sonnet-5-5
+t43,u-tung.csdl.chapter4-session1-395070.004,1,pool-sonnet-5-5
 t44,u-tung.csdl.chapter2-session1-5f4957.011,2,hand
 t44,u-tung.csdl.chapter2-session1-5f4957.010,1,pool-sonnet-5-5
 t44,u-tung.csdl.chapter2-session1-5f4957.013,1,pool-sonnet-5-5

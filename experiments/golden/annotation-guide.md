@@ -44,6 +44,7 @@ Corpus: `data/corpus/chunks-v1.jsonl` (95 đoạn từ 11 PDF slide môn Cơ s�
 
 ## Rà soát nhãn (31/12)
 - Rà 221 nhãn và 12 câu `answerable: false` trong Excel, có công cụ AI hỗ trợ và sau khi đã biết kết quả test. 13 nhãn đổi: 2 → 1 ở d03 (2 nhãn), d04, d05, d08, t21, t45, t52; 1 → 2 ở d10, d11; 1 → 0 ở t41, t43, t48. 12 câu thiếu bằng chứng giữ nguyên.
-- Nhãn d11 (`chapter4-session2-949ca6.002`) nên xem lại: đoạn chỉ giải thích BETWEEN, không có IN và LIKE (câu dev, không ảnh hưởng RQ1).
-- Nhãn sau rà soát: `qrels-reviewed.csv` (81 nhãn 2, 137 nhãn 1). `qrels-final.csv` giữ nguyên vì đã khoá sha256. Tính lại RQ1: `python experiments/rescore_rq1.py <thư mục kết quả> <file Excel>...`.
+- Nhãn d11 (`chapter4-session2-949ca6.002`): đã trả về mức 1 ngày 01/01/2027, đoạn chỉ giải thích BETWEEN, không có IN và LIKE.
+- Nạp lại 01/01/2027 (thay cho lần 31/12): còn 9 nhãn đổi: 2 → 1 ở d03 (2 nhãn), d05, d08, t45, t52; 1 → 2 ở d10; 1 → 0 ở t41, t48. Câu t39 (4NF) có đáp án trong một sơ đồ của slide (`Chapter3_session2.pdf` tr. 4), hình không được lập chỉ mục nên vẫn để ngoài các chỉ số xếp hạng (`--in-picture t39`).
+- Nhãn sau rà soát: `qrels-reviewed.csv` (82 nhãn 2, 137 nhãn 1). `qrels-final.csv` giữ nguyên vì đã khoá sha256. Tính lại RQ1: `python experiments/rescore_rq1.py <thư mục kết quả> <file Excel>...`.
 - **Vẫn chưa có người duyệt độc lập.**
