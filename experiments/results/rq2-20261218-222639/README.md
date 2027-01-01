@@ -5,6 +5,8 @@ Sinh ngày 18/12/2026 bằng `experiments/gen_answers.py` trên `golden/question
 ## Cách chấm (Johnny)
 Có thể chấm trong Excel: `python experiments/rq2_sheet.py to-xlsx <thư mục>` tạo `cham-mu-RQ2.xlsx` (ô chọn giá trị, ô không cần chấm điền sẵn theo quy tắc dưới), chấm xong chạy `to-csv` rồi `score_rq2.py`. Đã chấm 30/12 **có công cụ AI điền giúp**, kết quả ở `scores.json`; chưa có người chấm độc lập.
 
+**Lần chấm 01/01/2027 (số dùng trong báo cáo):** `Cham-RQ2.xlsx`, tính bằng `python experiments/rq2_human_sheet.py score <thư mục> <file>`, kết quả ở `scores-review-20270101.json`. File ghi là bản nháp do AI chấm; vẫn chưa có người chấm độc lập.
+
 1. **Không mở `key.json` và `answers.jsonl`** trước khi chấm xong (hai file này cho biết câu nào là A, câu nào là B).
 2. Mở `blind-sheet.csv` bằng Excel. Thứ tự câu hỏi và thứ tự "trả lời 1/2" đã được xáo ngẫu nhiên (seed 2026).
 3. Với mỗi câu trả lời, điền:

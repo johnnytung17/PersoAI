@@ -1,0 +1,70 @@
+[
+ {
+  "grader": "",
+  "date": "31/12/2026 (bản nháp AI)",
+  "no_ai": "Không — bản nháp do AI chấm đối chiếu, người chấm cần tự kiểm duyệt lại",
+  "file": "Cham-RQ2.xlsx",
+  "A": {
+   "answers": 8,
+   "correct_mean_answerable (refused = 0)": 0.5,
+   "correct_mean_given": 2.0,
+   "supported_mean_given": 1.875,
+   "rubric_all_ge2": "8/8",
+   "refusal_reasonable": "7/32"
+  },
+  "B": {
+   "answers": 26,
+   "correct_mean_answerable (refused = 0)": 1.594,
+   "correct_mean_given": 1.962,
+   "supported_mean_given": 1.846,
+   "rubric_all_ge2": "25/26",
+   "refusal_reasonable": "7/14"
+  },
+  "B_minus_A_correct (refused = 0)": {
+   "n": 32,
+   "b_minus_a": 1.0938,
+   "ci95": [
+    0.7188,
+    1.4688
+   ]
+  },
+  "both_answered": {
+   "n": 7,
+   "A_B_correct": [
+    2.0,
+    2.0
+   ]
+  },
+  "below_top": {
+   "Đúng": [
+    "C32 t21 B: 1"
+   ],
+   "Có nguồn": [
+    "C02 t52 B: 1",
+    "C04 t50 B: 1",
+    "C17 t31 A: 1",
+    "C30 t31 B: 1",
+    "C34 t46 B: 1"
+   ],
+   "Trọng tâm": [],
+   "Cô đọng": [
+    "C04 t50 B: 2",
+    "C06 t54 B: 1",
+    "C07 t52 A: 2",
+    "C10 t57 B: 2",
+    "C14 t54 A: 2",
+    "C15 t49 A: 2",
+    "C18 t53 B: 2",
+    "C20 t33 B: 2",
+    "C25 t30 B: 2",
+    "C33 t58 A: 2"
+   ],
+   "Dễ hiểu": [
+    "C32 t21 B: 2"
+   ]
+  },
+  "differs_from_question_set": [
+   "t39"
+  ]
+ }
+]

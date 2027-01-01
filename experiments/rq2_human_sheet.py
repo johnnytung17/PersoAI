@@ -18,6 +18,8 @@ import random
 import sys
 from pathlib import Path
 
+from score_rq2 import bootstrap  # the same paired bootstrap as the first grading
+
 from openpyxl import Workbook, load_workbook
 from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -232,6 +234,12 @@ def score(run: Path, books: list) -> None:
                          "correct_mean_given": round(sum(x[0] for x in m) / len(m), 3), "supported_mean_given": round(sum(x[1] for x in m) / len(m), 3),
                          "rubric_all_ge2": f"{sum(min(x[2:]) >= 2 for x in m)}/{len(m)}"}
             res[cond]["refusal_reasonable"] = f"{sum(got[c] == 'Không' for c, _, s in refused if cond in s)}/{sum(cond in s for _, _, s in refused)}"
+        mark = {(x["cond"], x["qid"]): got[c] for c, x in items}
+        qids = [r["qid"] for r in all_rows if r["cond"] == "A" and r["answerable"]]
+        res["B_minus_A_correct (refused = 0)"] = bootstrap(*([mark.get((c, q), [0])[0] for q in qids] for c in ("A", "B")))
+        both = [q for q in qids if ("A", q) in mark and ("B", q) in mark]
+        res["both_answered"] = {"n": len(both), "A_B_correct": [sum(mark[c, q][0] for q in both) / len(both) for c in ("A", "B")]}
+        res["below_top"] = {n.split("\n")[0]: [f"{c} {x['qid']} {x['cond']}: {got[c][k]}" for c, x in items if got[c][k] < int(a[-1])] for k, (n, a) in enumerate(CRIT)}
         res["differs_from_question_set"] = [x["qid"] for c, x, _ in refused if (got[c] == "Có") != x["answerable"]]
         out.append(res)
     if len(marks) == 2:

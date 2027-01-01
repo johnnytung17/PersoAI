@@ -16,12 +16,6 @@
    "to": 1
   },
   {
-   "question": "d04",
-   "chunk": "u-tung.csdl.chapter2-session2-a92a8b.006",
-   "from": 2,
-   "to": 1
-  },
-  {
    "question": "d05",
    "chunk": "u-tung.csdl.chapter4-session3-20294c.006",
    "from": 2,
@@ -40,26 +34,8 @@
    "to": 2
   },
   {
-   "question": "d11",
-   "chunk": "u-tung.csdl.chapter4-session2-949ca6.002",
-   "from": 1,
-   "to": 2
-  },
-  {
-   "question": "t21",
-   "chunk": "u-tung.csdl.chapter1-introduction-b452a0.003",
-   "from": 2,
-   "to": 1
-  },
-  {
    "question": "t41",
    "chunk": "u-tung.csdl.chapter4-session2-949ca6.006",
-   "from": 1,
-   "to": 0
-  },
-  {
-   "question": "t43",
-   "chunk": "u-tung.csdl.chapter4-session1-395070.004",
    "from": 1,
    "to": 0
   },
@@ -82,6 +58,9 @@
    "to": 1
   }
  ],
+ "answer_only_in_a_picture": [
+  "t39"
+ ],
  "grade_counts": {
   "locked": {
    "2": 87,
@@ -89,9 +68,9 @@
    "0": 0
   },
   "reviewed": {
-   "2": 81,
+   "2": 82,
    "1": 137,
-   "0": 3
+   "0": 2
   }
  },
  "questions_without_grade2": [],
@@ -104,10 +83,10 @@
    "strict_recall@5_locked": 0.89375,
    "strict_mrr@5_locked": 0.90625,
    "mrr@10_reviewed": 0.9583333333333334,
-   "ndcg@5_reviewed": 0.8363944156601286,
-   "recall@5_reviewed": 0.7787946428571428,
+   "ndcg@5_reviewed": 0.8295215626300759,
+   "recall@5_reviewed": 0.7725446428571429,
    "recall@20_reviewed": 1.0,
-   "strict_recall@5_reviewed": 0.909375,
+   "strict_recall@5_reviewed": 0.89375,
    "strict_mrr@5_reviewed": 0.890625
   },
   "hybrid_rerank": {
@@ -118,10 +97,10 @@
    "strict_recall@5_locked": 0.90625,
    "strict_mrr@5_locked": 0.865625,
    "mrr@10_reviewed": 0.953125,
-   "ndcg@5_reviewed": 0.8533870857937685,
-   "recall@5_reviewed": 0.8301339285714285,
+   "ndcg@5_reviewed": 0.8465424754533006,
+   "recall@5_reviewed": 0.8254464285714286,
    "recall@20_reviewed": 1.0,
-   "strict_recall@5_reviewed": 0.921875,
+   "strict_recall@5_reviewed": 0.90625,
    "strict_mrr@5_reviewed": 0.834375
   },
   "dense": {
@@ -132,10 +111,10 @@
    "strict_recall@5_locked": 0.9302083333333333,
    "strict_mrr@5_locked": 0.828125,
    "mrr@10_reviewed": 0.9375,
-   "ndcg@5_reviewed": 0.814027955930164,
-   "recall@5_reviewed": 0.7767113095238095,
-   "recall@20_reviewed": 0.9624989583333333,
-   "strict_recall@5_reviewed": 0.9458333333333333,
+   "ndcg@5_reviewed": 0.8060161172241695,
+   "recall@5_reviewed": 0.7704613095238095,
+   "recall@20_reviewed": 0.9562489583333333,
+   "strict_recall@5_reviewed": 0.9302083333333333,
    "strict_mrr@5_reviewed": 0.828125
   }
  },
@@ -184,15 +163,15 @@
   },
   "ndcg@5_reviewed": {
    "n": 32,
-   "delta": 0.016992670133639975,
-   "ci95_low": -0.04507251982179768,
-   "ci95_high": 0.08639228507939417
+   "delta": 0.017020912823224772,
+   "ci95_low": -0.0449892858446586,
+   "ci95_high": 0.08619708920353186
   },
   "recall@5_reviewed": {
    "n": 32,
-   "delta": 0.05133928571428572,
-   "ci95_low": -0.02886904761904762,
-   "ci95_high": 0.140625
+   "delta": 0.052901785714285714,
+   "ci95_low": -0.026562500000000003,
+   "ci95_high": 0.1419642857142857
   },
   "recall@20_reviewed": {
    "n": 32,
