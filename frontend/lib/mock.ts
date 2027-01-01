@@ -441,6 +441,7 @@ export type QuizItem = {
   whyWrong?: string[]; // in the order of the wrong options
   source: string;
   generated: boolean;
+  reviewed?: boolean;
 };
 
 // Wrong answers from the previous session of the same course (SES-07): must redo or skip with a reason.
