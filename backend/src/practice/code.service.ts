@@ -5,7 +5,7 @@ import { appNow } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { LlmClient } from '../llm/llm-client.service';
 import { CODE_LANGUAGES, CodeLanguage, CodeRunnerService, ExecResult } from './code-runner.service';
-import { sqlTopics } from './practice.service';
+import { sqlTask } from './practice.service';
 
 export type PracticeLanguage = 'none' | 'sql' | CodeLanguage;
 const PRACTICE_LANGUAGES: PracticeLanguage[] = ['none', 'sql', ...CODE_LANGUAGES];
@@ -94,7 +94,7 @@ export class CodeService {
     // Has this task reached SQL: its text says so, or exercises set for it earlier have already been worked on.
     const usesSql =
       !found ||
-      sqlTopics(found.text).length > 0 ||
+      ((await sqlTask(this.db, uid, found.id))?.skills.length ?? 0) > 0 ||
       (await this.db.query('SELECT 1 FROM task_exercise te JOIN exercise_attempt a ON a.task_id = te.task_id AND a.exercise_id = te.exercise_id WHERE te.task_id = $1 LIMIT 1', [found.id])).length > 0;
     const [row] = await this.db.query<{ language: PracticeLanguage }>('SELECT language FROM course_practice WHERE user_id = $1 AND course_id = $2', [uid, courseId]);
     if (row) return { courseId, language: row.language, usesSql };

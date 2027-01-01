@@ -75,7 +75,8 @@ const COMMON = new Set(
   `phep toan bo het ket tim thanh chuyen lam bai tap cau hoi quiz on lai doc hoc va voi cac cua cho mot hai ba bon nam la co the de tu den trong ve theo qua duoc khi nao nhu nay do phan tom tat ghi chu viet hieu nam vung luyen buoi tuan ngay phut chuong chapter session slide tai lieu muc khai niem co ban nang cao tong hop thi thu kiem tra trac nghiem dat dung it nhat vi du y chinh nhung nhieu hon tren xong hoan thanh san pham tra loi giai thich thuc hanh ap dung su dung dung thuc hien xac dinh so sanh phan biet liet ke ky thuat bang du lieu truy van cau lenh sql co so csdl database the of and to in for with on from read review practice exercise exercises lesson summary notes write do make study questions question test exam`.split(/\s+/),
 );
 
-function fold(text: string): string {
+/** A text in one spelling: no accents, small letters, one word per idea. */
+export function fold(text: string): string {
   let s = text
     .normalize('NFD')
     .replace(/\p{M}/gu, '')

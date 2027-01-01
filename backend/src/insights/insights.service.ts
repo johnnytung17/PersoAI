@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { addDays, ddmm, isoWeekday, today, WEEKDAY } from '../common/dates';
 import { DbService } from '../db/db.service';
+import { courseSections, fold, MIN_SCORE, rankSections } from '../lessons/section-match';
 
 /**
  * Strengths and weaknesses of one student in one course (advisor request #2).
@@ -30,6 +31,8 @@ export type TopicStat = {
   quiz: { correct: number; total: number; hints: number };
   exercise: { passed: number; attempted: number; submits: number };
   retest: { pending: number; escalated: number };
+  /** The lesson of the topic with the lowest share of right answers, when that is below WEAK: the topic's total can hide it. */
+  weakest: { title: string; correct: number; total: number } | null;
   level: TopicLevel;
 };
 
@@ -151,7 +154,53 @@ export class InsightsService {
     };
   }
 
+  /**
+   * Topics the AI found in the ready-made documents of the course ("Dạng chuẩn BCNF"), and the course's own topic ("Chuẩn hoá") each
+   * belongs to: the ready-made questions and the SQL exercises are labelled with the latter, so both must count as one.
+   * The names decide (the closest section of the same document), else the topic most questions of that document have.
+   */
+  private async sameTopics(userId: string, course: string): Promise<{ id: number; topic: string; section: string | null }[]> {
+    const found = await this.db.query<{ id: number; name: string; docs: number[] }>(
+      `SELECT t.id, t.name, array_agg(ts.document_id) AS docs FROM topic_source ts JOIN topic t ON t.id = ts.topic_id
+        WHERE ts.user_id = $1 AND t.course_id = $2 AND t.owner_id = $1 GROUP BY t.id, t.name ORDER BY t.id`,
+      [userId, course],
+    );
+    if (!found.length) return [];
+    const labels = await this.db.query<{ doc: number; section: string; topic: string; n: string }>(
+      `SELECT (q.place->>'documentId')::int AS doc, q.place->>'topic' AS section, t.name AS topic, COUNT(*) AS n
+         FROM quiz_item q JOIN topic t ON t.id = q.topic_id
+        WHERE q.course_id = $1 AND q.content_ref IS NOT NULL AND q.status = 'active' AND q.place->>'topic' IS NOT NULL GROUP BY 1, 2, 3 ORDER BY n DESC, topic`,
+      [course],
+    );
+    const sections = await courseSections(this.db, userId, course);
+    return found.flatMap(({ id, name, docs }) => {
+      const inDocs = labels.filter((l) => docs.includes(l.doc));
+      if (!docs.every((d) => inDocs.some((l) => l.doc === d))) return []; // also in a document of the student's own: it stays a topic
+      const known = labels.find((l) => fold(l.topic) === fold(name));
+      if (known) return [{ id, topic: known.topic, section: null }];
+      const best = rankSections({ title: name }, sections).find((s) => docs.includes(s.documentId));
+      const section = best && best.score >= MIN_SCORE ? best.title : null;
+      const sum = new Map<string, number>();
+      for (const l of inDocs) if (!section || l.section === section) sum.set(l.topic, (sum.get(l.topic) ?? 0) + Number(l.n));
+      const topic = [...sum].sort((a, b) => b[1] - a[1])[0]?.[0];
+      return topic ? [{ id, topic, section }] : [];
+    });
+  }
+
+  /** Answers to the ready-made questions by lesson (section of the document) within each topic. */
+  private lessonStats(userId: string, course: string, start: string, end: string) {
+    return this.db.query<{ topic: string; title: string; correct: string; total: string }>(
+      `SELECT t.name AS topic, i.place->>'topic' AS title, COUNT(*) FILTER (WHERE a.correct) AS correct, COUNT(*) AS total
+         FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id JOIN quiz_item i ON i.id = a.item_id JOIN topic t ON t.id = i.topic_id
+        WHERE s.user_id = $1 AND i.course_id = $2 AND i.content_ref IS NOT NULL AND i.status <> 'flagged' AND i.place->>'topic' IS NOT NULL
+          AND (a.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $3 AND $4
+        GROUP BY 1, 2 HAVING COUNT(*) >= ${MIN_QUIZ} ORDER BY COUNT(*) FILTER (WHERE a.correct)::float / COUNT(*), COUNT(*) DESC, 2`,
+      [userId, course, start, end],
+    );
+  }
+
   private async topicStats(userId: string, course: string, start: string, end: string): Promise<TopicStat[]> {
+    const [same, lessons] = await Promise.all([this.sameTopics(userId, course), this.lessonStats(userId, course, start, end)]);
     const rows = await this.db.query<{
       topic: string;
       topic_id: number | null;
@@ -167,13 +216,13 @@ export class InsightsService {
       r_pending: string;
       r_escalated: string;
     }>(
-      `WITH q AS (
-         SELECT COALESCE(t.name, 'Khác') AS topic, COUNT(*) AS total,
+      `WITH same AS (SELECT * FROM unnest($6::int[], $7::text[]) AS x(id, topic)), q AS (
+         SELECT COALESCE(m.topic, t.name, 'Khác') AS topic, COUNT(*) AS total,
                 COUNT(*) FILTER (WHERE a.correct) AS correct, COUNT(*) FILTER (WHERE a.hint_used) AS hints,
                 COUNT(*) FILTER (WHERE (a.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date > $5::date) AS recent,
                 COUNT(*) FILTER (WHERE (a.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date > $5::date AND a.correct) AS recent_correct
            FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id JOIN quiz_item i ON i.id = a.item_id
-           LEFT JOIN topic t ON t.id = i.topic_id
+           LEFT JOIN topic t ON t.id = i.topic_id LEFT JOIN same m ON m.id = t.id
           WHERE s.user_id = $1 AND COALESCE(i.course_id, $2) = $2 AND i.status <> 'flagged' AND (a.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $3 AND $4
           GROUP BY 1
        ), e AS (
@@ -183,16 +232,16 @@ export class InsightsService {
           WHERE x.user_id = $1 AND x.action = 'submit' AND ex.course_id = $2 AND (x.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $3 AND $4
           GROUP BY 1
        ), r AS (
-         SELECT COALESCE(t.name, 'Khác') AS topic,
+         SELECT COALESCE(m.topic, t.name, 'Khác') AS topic,
                 COUNT(*) FILTER (WHERE ri.status = 'pending') AS pending, COUNT(*) FILTER (WHERE ri.status = 'escalated') AS escalated
            FROM retest_item ri
            LEFT JOIN quiz_item qi ON qi.id = ri.quiz_item_id LEFT JOIN exercise ex ON ex.id = ri.exercise_id
-           LEFT JOIN topic t ON t.id = COALESCE(qi.topic_id, ex.topic_id)
+           LEFT JOIN topic t ON t.id = COALESCE(qi.topic_id, ex.topic_id) LEFT JOIN same m ON m.id = t.id
           WHERE ri.user_id = $1 AND ri.course_id = $2
           GROUP BY 1
        ), src AS (
-         SELECT t.name AS topic, MIN(t.id) AS topic_id, array_agg(DISTINCT d.name) AS documents
-           FROM topic_source ts JOIN topic t ON t.id = ts.topic_id JOIN document d ON d.id = ts.document_id
+         SELECT COALESCE(m.topic, t.name) AS topic, MIN(t.id) AS topic_id, array_agg(DISTINCT d.name) AS documents
+           FROM topic_source ts JOIN topic t ON t.id = ts.topic_id JOIN document d ON d.id = ts.document_id LEFT JOIN same m ON m.id = t.id
           WHERE ts.user_id = $1 AND t.course_id = $2
           GROUP BY 1
        ), names AS (SELECT topic FROM q UNION SELECT topic FROM e UNION SELECT topic FROM r UNION SELECT topic FROM src)
@@ -203,17 +252,21 @@ export class InsightsService {
               COALESCE(r.pending, 0) AS r_pending, COALESCE(r.escalated, 0) AS r_escalated
          FROM names n LEFT JOIN q USING (topic) LEFT JOIN e USING (topic) LEFT JOIN r USING (topic) LEFT JOIN src USING (topic)
         ORDER BY n.topic`,
-      [userId, course, start, end, addDays(end, -RECENT_DAYS)],
+      [userId, course, start, end, addDays(end, -RECENT_DAYS), same.map((s) => s.id), same.map((s) => s.topic)],
     );
     return rows.map((r) => {
+      const low = lessons.find((l) => l.topic === r.topic); // the lowest first
+      const weakest = low && Number(low.correct) / Number(low.total) < WEAK ? { title: low.title, correct: Number(low.correct), total: Number(low.total) } : null;
       const stat: TopicStat = {
         topic: r.topic,
-        topicId: r.topic_id,
+        // "Luyện" writes questions about the weakest lesson when the AI found it in the document.
+        topicId: same.find((s) => weakest && s.topic === r.topic && s.section === weakest.title)?.id ?? r.topic_id,
         documents: r.documents ?? [],
         trend: trendOf(Number(r.q_recent_correct), Number(r.q_recent), Number(r.q_correct), Number(r.q_total)),
         quiz: { correct: Number(r.q_correct), total: Number(r.q_total), hints: Number(r.q_hints) },
         exercise: { passed: Number(r.e_passed), attempted: Number(r.e_attempted), submits: Number(r.e_submits) },
         retest: { pending: Number(r.r_pending), escalated: Number(r.r_escalated) },
+        weakest,
         level: 'insufficient',
       };
       stat.level = levelOf(stat);
@@ -326,7 +379,7 @@ function levelOf(t: TopicStat): TopicLevel {
   const lo = Math.min(...rates);
   const hi = Math.max(...rates);
   if (lo < WEAK) return 'weak';
-  if (lo >= STRONG && hi >= STRONG && t.retest.pending === 0) return 'strong';
+  if (lo >= STRONG && hi >= STRONG && t.retest.pending === 0 && !t.weakest) return 'strong';
   return 'ok';
 }
 
@@ -340,6 +393,7 @@ function trendOf(recentCorrect: number, recent: number, correct: number, total: 
 function describe(t: TopicStat): string {
   const parts: string[] = [];
   if (t.quiz.total) parts.push(`quiz đúng ${t.quiz.correct}/${t.quiz.total}`);
+  if (t.weakest && t.weakest.total < t.quiz.total) parts.push(`yếu nhất ở phần "${t.weakest.title}" ${t.weakest.correct}/${t.weakest.total}`);
   if (t.exercise.attempted) parts.push(`bài SQL đạt ${t.exercise.passed}/${t.exercise.attempted} (${t.exercise.submits} lần nộp)`);
   if (t.retest.escalated) parts.push(`${t.retest.escalated} câu sai 3 lần`);
   if (t.retest.pending) parts.push(`${t.retest.pending} câu chờ làm lại`);

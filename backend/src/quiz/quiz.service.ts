@@ -4,8 +4,9 @@ import { today, appNow } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { nextCard } from './review';
 import { quizGoal, type QuizGoal } from './goal';
-import { chapterDocs, chapterShares, chaptersIn, chaptersOf, courseChapters, isReview, isTest, namedCount, onlySessions, shares, withoutChapters, type ChapterDoc } from './chapters';
+import { chapterDocs, chapterShares, chapterNumbers, chaptersIn, chaptersOf, courseChapters, isReview, isTest, namedCount, onlySessions, shares, withoutChapters, type ChapterDoc } from './chapters';
 import { courseSections, focusOf, MIN_SCORE, outsideCourse, rankSections, subjectsOf } from '../lessons/section-match';
+import { withoutSql } from '../practice/skills';
 
 type ItemRow = {
   id: number;
@@ -30,7 +31,7 @@ export type QuizFocus = { topics: string[]; today: number; earlier: number; othe
 /** A task over several chapters: each chapter's document, its share of the quiz and how many of that share are there. */
 export type QuizChapter = ChapterDoc & { quota: number; have: number };
 type Chapters = { list: QuizChapter[]; missing: number[]; test: boolean };
-type TaskRow = { course: string; minutes: number; material: string | null; title: string; goal: QuizGoal | null; chapters: number[]; /** The one chapter a reading task names: only to say so when it has no document. */ reads: number[]; docs: { id: number; name: string }[]; test: boolean; named: number | null };
+type TaskRow = { course: string; minutes: number; material: string | null; title: string; goal: QuizGoal | null; chapters: number[]; /** The one chapter a reading task names. */ reads: number[]; docs: { id: number; name: string }[]; test: boolean; named: number | null };
 /** Share of an end-of-session quiz taken from the lesson of the day when earlier lessons of the week can be reviewed. */
 const TODAY_SHARE = 0.7;
 
@@ -113,7 +114,7 @@ export class QuizService {
     const available = courseChapters(docs);
     const own = chaptersIn(t.title, available);
     let chapters = own.length >= 2 ? own : chaptersOf(text);
-    // One chapter counts when the task tests or reviews it as a whole; "Đọc chương 3" is about its own document.
+    // One chapter counts as such when the task tests or reviews it; for "Đọc chương 3" see chapterList().
     if (!chapters.length && (isTest(t.title) || isReview(t.title))) chapters = own;
     const reads = chapters.length ? [] : own;
     return { course: t.course_id, minutes: t.minutes, material: t.material, title: t.title, goal, chapters, reads, docs, test, named: test ? namedCount({ title: t.title, output: t.output ?? '' }) : null };
@@ -125,10 +126,16 @@ export class QuizService {
   }
 
   /** The documents of a task's chapters, and the chapters that have none; null for a task about one document. */
-  private async chapterList(userId: string, t: TaskRow): Promise<{ found: ChapterDoc[]; missing: number[] } | null> {
+  private async chapterList(userId: string, taskId: number, t: TaskRow): Promise<{ found: ChapterDoc[]; missing: number[] } | null> {
     if (!t.chapters.length) {
       const read = chapterDocs(t.reads, t.docs);
-      return read.missing.length ? { found: [], missing: read.missing } : null;
+      if (read.missing.length) return { found: [], missing: read.missing };
+      // "Học chương 4" of a chapter with three files is about all three, unless the task names a lesson or the plan gave
+      // the chapter's files to several tasks.
+      const files = onlySessions(t.title, read.found);
+      if (files.length < 2 || (await this.sharedChapter(taskId, t))) return null;
+      const subject = focusOf(rankSections({ title: withoutSql(withoutChapters(t.title)) }, await courseSections(this.db, userId, t.course)));
+      return subject.length ? null : { found: files, missing: [] };
     }
     const out = chapterDocs(t.chapters, t.docs);
     if (t.chapters.length === 1) out.found = onlySessions(t.title, out.found);
@@ -142,6 +149,16 @@ export class QuizService {
     return out;
   }
 
+  /** Another task of the same plan is about the same chapter and has another document of it ("Học chương 4", "Học chương 4 (tiếp)"). */
+  private async sharedChapter(taskId: number, t: TaskRow): Promise<boolean> {
+    const others = await this.db.query<{ title: string; material: string }>(
+      `SELECT o.title, o.material FROM task o JOIN task t ON t.plan_id = o.plan_id WHERE t.id = $1 AND o.id <> t.id AND o.status <> 'skipped' AND o.material IS NOT NULL AND o.material <> COALESCE(t.material, '')`,
+      [taskId],
+    );
+    const files = new Set(chapterDocs(t.reads, t.docs).found.map((d) => d.name));
+    return !!t.material && files.has(t.material) && others.some((o) => files.has(o.material) && chapterNumbers(o.title).join() === t.reads.join());
+  }
+
   /**
    * The questions of a task, for the session and for counting what is still missing. A test over chapters takes the same
    * number from each; another task over chapters does too, but what one chapter lacks is made up from the rest. A task about
@@ -149,7 +166,7 @@ export class QuizService {
    */
   private async choose(userId: string, taskId: number, t: TaskRow): Promise<{ rows: Picked[]; topics: string[]; chapters: Chapters | null; docIds?: number[] }> {
     const want = this.wantFor(t);
-    const found = await this.chapterList(userId, t);
+    const found = await this.chapterList(userId, taskId, t);
     if (!found?.found.length) {
       const split = found ? null : await this.pickBySubject(userId, taskId, t, want);
       if (split) return split;

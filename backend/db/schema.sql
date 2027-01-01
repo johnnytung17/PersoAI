@@ -424,6 +424,9 @@ CREATE INDEX IF NOT EXISTS retest_pending ON retest_item (user_id, course_id, cr
 -- Standard SQL exercises are loaded from tests/fixtures/sql-exercises.json by their stable code (L5).
 ALTER TABLE exercise ADD COLUMN IF NOT EXISTS code TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS exercise_code_uq ON exercise (code);
+-- A task that asks for 8 exercises gets 8 (MAX_TASK_EXERCISES in practice/skills.ts).
+ALTER TABLE task_exercise DROP CONSTRAINT IF EXISTS task_exercise_position_check;
+ALTER TABLE task_exercise ADD CONSTRAINT task_exercise_position_check CHECK (position BETWEEN 1 AND 15);
 
 /* ====================================================================
    Advisor requests (09/12/2026): mentor accounts, reminders, make-up tasks.

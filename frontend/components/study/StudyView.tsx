@@ -520,6 +520,7 @@ function TopicRow({ t, busy, disabled, onPractice }: { t: Topic; busy: string | 
             </span>
           )}
         </p>
+        {t.weakest && <p className="mt-0.5 break-words text-xs text-rose-700">{tr(`Yếu nhất: ${t.weakest.title} (đúng ${t.weakest.correct}/${t.weakest.total})`, `Weakest: ${t.weakest.title} (${t.weakest.correct}/${t.weakest.total} correct)`)}</p>}
         <p className="mt-0.5 break-words text-xs text-ink-500">{[...facts, t.documents.join(", ")].filter(Boolean).join(" · ")}</p>
       </div>
       {pct !== null && (
