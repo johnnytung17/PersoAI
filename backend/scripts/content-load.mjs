@@ -1,9 +1,14 @@
 // Loads the course content (backend/content/csdl) into the database: quiz questions as shared quiz_item rows marked
-// 'generated' (AI written, not reviewed by a person) and SQL exercises into exercise. Written exercises and lessons are
+// 'reviewed' when reviewed.json holds their current text, else 'generated' (AI written, not reviewed by a person), and SQL exercises into exercise. Written exercises and lessons are
 // read from the files by the backend. Safe to run again: rows are matched by their ref.
 // Usage (from the repo root): node backend/scripts/content-load.mjs
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { loadContent } from './content-check.mjs';
+
+// Needs a built backend (`npm run build`, or a running `nest start --watch`).
+const { quizReviewHash, readReviewed } = createRequire(import.meta.url)('../dist/lessons/lesson-content.js');
+const approved = readReviewed().quiz;
 
 const { errors, chapters } = loadContent();
 if (errors.length) { console.error(`${errors.length} lỗi, không nạp. Chạy content-check.mjs để xem.`); process.exit(1); }
@@ -37,7 +42,7 @@ for (const c of chapters) {
     if (!docs.has(s.doc)) { console.error(`Chưa có tài liệu dùng chung "${s.doc}" trong CSDL (khởi động ai-service và backend trước).`); process.exit(1); }
     const topic = topicOf(q.section, s.title);
     if (!topic) { console.error(`${q.ref}: mục ${q.section} chưa được gắn chủ đề.`); process.exit(1); }
-    quiz.push({ ...q, topic, skill: SKILL[q.level] ?? null, place: { documentId: Number(docs.get(s.doc)), doc: s.doc, pages: `tr.${q.page}`, topic: s.title } });
+    quiz.push({ ...q, origin: approved[q.ref] === quizReviewHash(q) ? 'reviewed' : 'generated', topic, skill: SKILL[q.level] ?? null, place: { documentId: Number(docs.get(s.doc)), doc: s.doc, pages: `tr.${q.page}`, topic: s.title } });
   }
   // The same topics as the questions, so that the results of both are counted together.
   for (const x of c.exercises) if (x.kind !== 'written') sql.push({ ...x, topic: topicOf(x.section, c.sections.get(x.section).title) });
@@ -54,9 +59,9 @@ SELECT 'csdl', NULL, x.name, 'seeded' FROM jsonb_array_elements_text(${lit([...n
  WHERE NOT EXISTS (SELECT 1 FROM topic t WHERE t.course_id = 'csdl' AND t.owner_id IS NULL AND t.name = x.name);
 INSERT INTO quiz_item (user_id, course_id, topic_id, skill, origin, stem, options, key, hint, why_correct, why_wrong, status, lang, place, content_ref)
 SELECT NULL, 'csdl', (SELECT MIN(t.id) FROM topic t WHERE t.course_id = 'csdl' AND t.owner_id IS NULL AND t.name = x.topic), skill,
-       'generated', stem, options, key, hint, why_correct, why_wrong, 'active', 'vi', place, ref
-  FROM jsonb_to_recordset(${lit(quiz)}) AS x(ref text, topic text, skill text, stem text, options jsonb, key int, hint text, why_correct text, why_wrong jsonb, place jsonb)
-ON CONFLICT (content_ref) DO UPDATE SET stem = EXCLUDED.stem, options = EXCLUDED.options, key = EXCLUDED.key, hint = EXCLUDED.hint,
+       origin, stem, options, key, hint, why_correct, why_wrong, 'active', 'vi', place, ref
+  FROM jsonb_to_recordset(${lit(quiz)}) AS x(ref text, origin text, topic text, skill text, stem text, options jsonb, key int, hint text, why_correct text, why_wrong jsonb, place jsonb)
+ON CONFLICT (content_ref) DO UPDATE SET origin = EXCLUDED.origin, stem = EXCLUDED.stem, options = EXCLUDED.options, key = EXCLUDED.key, hint = EXCLUDED.hint,
   why_correct = EXCLUDED.why_correct, why_wrong = EXCLUDED.why_wrong, place = EXCLUDED.place, topic_id = EXCLUDED.topic_id, skill = EXCLUDED.skill;
 INSERT INTO exercise (code, course_id, topic_id, owner_id, kind, level, prompt, reference_sql, check_sql, order_matters, hint_concept, origin, status)
 SELECT ref, 'csdl', (SELECT MIN(t.id) FROM topic t WHERE t.course_id = 'csdl' AND t.owner_id IS NULL AND t.name = x.topic), NULL, kind, level, prompt, "referenceSql", "checkSql", COALESCE("orderMatters", FALSE), "conceptHint", 'generated', 'active'
@@ -64,4 +69,4 @@ SELECT ref, 'csdl', (SELECT MIN(t.id) FROM topic t WHERE t.course_id = 'csdl' AN
 ON CONFLICT (code) DO UPDATE SET topic_id = EXCLUDED.topic_id, kind = EXCLUDED.kind, level = EXCLUDED.level, prompt = EXCLUDED.prompt,
   reference_sql = EXCLUDED.reference_sql, check_sql = EXCLUDED.check_sql, order_matters = EXCLUDED.order_matters, hint_concept = EXCLUDED.hint_concept;
 COMMIT;`);
-console.log(`Đã nạp ${quiz.length} câu trắc nghiệm và ${sql.length} bài SQL.`);
+console.log(`Đã nạp ${quiz.length} câu trắc nghiệm (${quiz.filter((q) => q.origin === 'reviewed').length} đã duyệt) và ${sql.length} bài SQL.`);

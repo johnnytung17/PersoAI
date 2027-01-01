@@ -47,6 +47,8 @@ export type QuizItemOut = {
   hint: string;
   source: string;
   generated: boolean;
+  /** Written by the AI and approved by a person (course content). */
+  reviewed?: boolean;
   wrongCount?: number;
 };
 
@@ -90,6 +92,7 @@ function out(r: ItemRow): QuizItemOut {
         ? [r.place.doc, r.place.pages.replace(/^tr\./, 'trang ')].filter(Boolean).join(' · ')
         : 'Tài liệu môn',
     generated: r.origin === 'generated', // reviewed and student-provided questions carry no "AI, not reviewed" label
+    ...(r.origin === 'reviewed' ? { reviewed: true } : {}),
     ...(r.wrong_count ? { wrongCount: r.wrong_count } : {}),
   };
 }

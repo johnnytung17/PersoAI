@@ -169,6 +169,7 @@ export function QuizRunner({
           {item.wrongCount ? <span className="text-rose-700"> · {tr(`sai ${item.wrongCount} lần`, `wrong ${item.wrongCount}×`)}</span> : null}
         </p>
         {item.generated && <span className="text-sm text-ink-500">{tr("AI tạo, chưa duyệt", "AI-made, not reviewed")}</span>}
+        {item.reviewed && <span className="text-sm text-ink-500">{tr("AI soạn, đã duyệt", "AI-written, reviewed")}</span>}
       </div>
 
       <fieldset className="mt-2" disabled={answered}>
@@ -207,7 +208,7 @@ export function QuizRunner({
             <button type="button" className="btn-primary min-h-[44px] flex-1 sm:flex-none" onClick={next} data-autofocus>
               {index === items.length - 1 ? finishLabel ?? tr("Xem kết quả", "See results") : tr("Câu tiếp", "Next question")}
             </button>
-            {item.generated && (
+            {(item.generated || item.reviewed) && (
               <button type="button" className="btn-ghost text-ink-500" aria-pressed={!!flags[item.id]} onClick={() => setFlags((f) => ({ ...f, [item.id]: !f[item.id] }))}>
                 <Flag className="h-4 w-4" aria-hidden />
                 {flags[item.id] ? tr("Đã báo lỗi · không tính điểm", "Reported · not scored") : tr("Báo lỗi câu này", "Report this question")}
