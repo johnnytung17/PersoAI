@@ -115,7 +115,7 @@ export function chaptersIn(text: string, available: number[]): number[] {
 }
 
 /** The text without its chapter names, to see whether it also names a subject ("Ôn chương 4: JOIN"). */
-export const withoutChapters = (text: string) => bare(text).replace(LIST_RE, ' ').replace(/(?<![\p{L}\d])session\s*\d+/giu, ' ');
+export const withoutChapters = (text: string) => bare(text).replace(LIST_RE, ' ').replace(/(?<![\p{L}\d])(?:session|buoi|phan|part)\s*\d+/giu, ' ');
 
 /** The chapters of a task over several of them; empty unless there are at least two. */
 export function chaptersOf(text: string, available: number[] = []): number[] {
@@ -139,9 +139,10 @@ const CHAPTER_NAME = /\b(?:chuong|chapter|chap|ch) ?0?(\d{1,2})(?!\d)/;
 export const courseChapters = (docs: { name: string }[]): number[] =>
   ascending(docs.flatMap((d) => CHAPTER_NAME.exec(plain(d.name))?.[1] ?? []).map(Number).filter((n) => n > 0));
 
-/** "Chapter 2 session 1 và session 2": only those files of the chapter, when the files are named that way. */
+/** "Chapter 2 session 1 và session 2", "Chương 2 (buổi 1)": only those files of the chapter, when the files are named that way. */
 export function onlySessions(text: string, docs: ChapterDoc[]): ChapterDoc[] {
-  const asked = [...withoutFiles(text).matchAll(/(?<![\p{L}\d])session\s*(\d{1,2})/giu)].map((m) => Number(m[1]));
+  // "buổi 1" counts right after the chapter only: in "Buổi 3: học chương 4" it is the student's own third session.
+  const asked = [...withoutFiles(text).matchAll(/(?<![\p{L}\d])(?:session\s*|(?:chuong|chapter)\s*\d{1,2}[\s,:(–-]*(?:buoi|phan|part)\s*)(\d{1,2})/giu)].map((m) => Number(m[1]));
   const kept = docs.filter((d) => asked.some((s) => new RegExp(`\\bsession ?0?${s}(?!\\d)`).test(plain(d.name))));
   return kept.length ? kept : docs;
 }

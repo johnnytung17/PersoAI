@@ -12,7 +12,8 @@ import { Workspace, type WorkView } from "@/components/practice/Workspace";
 type Status = "Đạt" | "Chưa đạt" | "Chưa làm";
 type Ex = { id: number; title: string; topic: string; level: string | null; kind: "sql_select" | "sql_dml"; prompt: string; attempts: number; status: Status };
 type Table = { columns: string[]; rows: string[][]; truncated?: boolean };
-type ListRes = { taskId: number | null; finished?: boolean; schema: { name: string; columns: string[] }[]; exercises: Ex[] };
+/** `asked` = exercises the task wants, `fitting` = those of the list about exactly what it names; null outside a task. */
+type ListRes = { taskId: number | null; finished?: boolean; asked?: number | null; fitting?: number | null; schema: { name: string; columns: string[] }[]; exercises: Ex[] };
 type Result =
   | ({ kind: "rows"; ms: number } & Table)
   | { kind: "changed"; rowCount: number; ms: number; after: Table | null }
@@ -139,6 +140,13 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
   }
 
   const taskId = data.taskId ?? undefined;
+  // Said before the student starts: the bank has fewer exercises than the task wants, or only related ones.
+  const fitting = data.fitting ?? null;
+  const notes = [
+    fitting === 0 && tr("Chưa có bài SQL riêng cho phần này; dưới đây là các bài gần nhất.", "There is no SQL exercise for exactly this part; these are the closest ones."),
+    fitting !== null && fitting > 0 && fitting < list.length && tr(`${fitting} bài đầu đúng phần của nhiệm vụ, các bài sau là bài cùng nhóm để luyện thêm.`, `The first ${fitting} are about exactly this task; the others are related practice.`),
+    !!data.asked && list.length < data.asked && tr(`Nhiệm vụ cần ${data.asked} bài, kho hiện chỉ có ${list.length} bài phù hợp mà bạn chưa đạt.`, `The task asks for ${data.asked} exercises; only ${list.length} suitable ones are left that you have not passed.`),
+  ].filter(Boolean);
   const failedSubmits = ex.status === "Chưa đạt" ? ex.attempts : 0;
   const locked = ex.status === "Đạt" && again !== ex.id;
 
@@ -211,6 +219,7 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
                 {tr("đang đạt", "passed")} {passed}/{list.length}
               </span>
             </p>
+            {notes.length > 0 && <p className="text-sm text-ink-500">{notes.join(" ")}</p>}
           </>
         }
         problem={

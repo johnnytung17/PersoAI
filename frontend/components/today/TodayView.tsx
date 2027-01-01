@@ -565,6 +565,11 @@ export function TodayView() {
                     ))}
                   </div>
                 )}
+                {chapters && !chapters.test && chapters.list.length > 1 && !writing && chapters.list.every((c) => c.n > 0 && c.n === chapters.list[0].n) && (
+                  <p className="mb-3 text-sm text-ink-500">
+                    {tr(`Chương ${chapters.list[0].n} có ${chapters.list.length} tài liệu; bạn đang xem ${chapters.list.findIndex((c) => c.id === chapterDoc?.id) + 1}/${chapters.list.length}.`, `Chapter ${chapters.list[0].n} has ${chapters.list.length} documents; you are on ${chapters.list.findIndex((c) => c.id === chapterDoc?.id) + 1}/${chapters.list.length}.`)}
+                  </p>
+                )}
                 {real ? <TaskStudyCorner task={chapterDoc ? { ...task, material: chapterDoc.name } : task} courseId={today.courseId} practising={writing} onPractise={() => setPractising(true)} /> : <StudyCorner />}
               </div>
               {extraOpen && <PracticePanel key={task.id} task={task.id} extra />}

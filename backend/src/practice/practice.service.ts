@@ -3,9 +3,11 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { DbService } from '../db/db.service';
+import { courseSections } from '../lessons/section-match';
 import { DUE_EXERCISES, MAX_SQL_REVIEWS, nextCard } from '../quiz/review';
 import { Grade, ResultSet, describeDiff, display, grade } from './grader';
 import { GRADING_ROWS, SandboxService, SandboxSqlError } from './sandbox.service';
+import { type Candidate, chooseExercises, exerciseCount, TASK_EXERCISES, taskSkills } from './skills';
 import { checkSql } from './sql-guard';
 
 type ExerciseRow = {
@@ -45,22 +47,24 @@ const SCHEMA = [
 const EXERCISE_SELECT = `SELECT e.id, e.course_id, e.kind, e.level, e.prompt, e.reference_sql, e.check_sql, e.order_matters, e.hint_concept, t.name AS topic
   FROM exercise e LEFT JOIN topic t ON t.id = e.topic_id`;
 
-// Tasks carry no topic of their own, so the bank topics a task is about are read from its title and expected output
-// (2 = basic SQL, 3 = JOIN, 4 = GROUP BY).
-const TOPIC_WORDS: [number, RegExp][] = [
-  [2, /\bselect\b|\bwhere\b|order by|\binsert\b|\bupdate\b|\bdelete\b|sql cơ bản|basic sql/i],
-  [3, /\bjoin\b|phép nối|nối bảng|phép kết nối/i],
-  [4, /group by|\bhaving\b|gom nhóm|hàm gộp|aggregat/i],
-];
-const DML_WORDS = /\binsert\b|\bupdate\b|\bdelete\b/i;
-const TASK_EXERCISES = 5;
+/** The exercises every student can get, and whether this one ($1) has passed them. */
+const BANK = `SELECT x.id, x.kind, x.reference_sql AS sql,
+    EXISTS (SELECT 1 FROM exercise_attempt a WHERE a.user_id = $1 AND a.exercise_id = x.id AND a.action = 'submit' AND a.passed) AS done
+  FROM exercise x WHERE x.owner_id IS NULL AND x.status = 'active' AND x.kind IN ('sql_select', 'sql_dml') AND x.reference_sql IS NOT NULL ORDER BY x.id`;
 
-const SQL_WORD = /\bsql\b/i;
-
-/** The bank topics a task text is about; empty means the task has not reached SQL, so it gets no Lab. */
-export function sqlTopics(text: string): number[] {
-  const named = TOPIC_WORDS.filter(([, words]) => words.test(text)).map(([topic]) => topic);
-  return named.length ? named : SQL_WORD.test(text) ? [2] : [];
+/** The student's own task and the parts of SQL it is about (none: the task has not reached SQL); null for a task of someone else. */
+export async function sqlTask(db: DbService, uid: string, taskId: number): Promise<{ courseId: string; skills: ReturnType<typeof taskSkills>; asked: number } | null> {
+  const [t] = await db.query<{ course_id: string; title: string; output: string; criterion: string }>(
+    `SELECT g.course_id, t.title, COALESCE(t.output, '') AS output, COALESCE(t.done_criterion, '') AS criterion
+       FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
+    [taskId, uid],
+  );
+  if (!t) return null;
+  const docs = await db.query<{ id: number; name: string }>(
+    `SELECT id, name FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL) ORDER BY owner_id NULLS LAST, id DESC`,
+    [uid, t.course_id],
+  );
+  return { courseId: t.course_id, skills: taskSkills(t, await courseSections(db, uid, t.course_id), docs), asked: exerciseCount(`${t.title}. ${t.output}. ${t.criterion}`) };
 }
 
 function cell(v: unknown): string {
@@ -165,43 +169,34 @@ export class PracticeService {
 
   /**
    * Gives a task of an SQL course its exercises the first time they are asked for, so attempts have a task to belong to.
-   * Only exercises not passed yet, taken in turn from each topic the task mentions: a passed one is not set again.
+   * Only exercises not passed yet: a passed one is not set again.
    */
-  private async linkExercises(uid: string, taskId: number): Promise<void> {
-    const [t] = await this.db.query<{ text: string }>(
-      `SELECT t.title || ' ' || COALESCE(t.output, '') AS text FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
-       WHERE t.id = $1 AND g.user_id = $2 AND NOT EXISTS (SELECT 1 FROM task_exercise te WHERE te.task_id = t.id)`,
-      [taskId, uid],
-    );
-    if (!t) return;
-    const topics = sqlTopics(t.text);
-    if (!topics.length) return;
+  private async linkExercises(uid: string, taskId: number, task: { skills: ReturnType<typeof taskSkills>; asked: number }): Promise<void> {
+    if (!task.skills.length || (await this.db.query('SELECT 1 FROM task_exercise WHERE task_id = $1 LIMIT 1', [taskId])).length) return;
+    const bank = await this.db.query<Candidate>(BANK, [uid]);
+    const { ids } = chooseExercises(task.skills, bank.filter((e) => !e.done), task.asked);
+    // Opened twice at once: both make the same choice, and the second insert changes nothing.
     await this.db.query(
-      `INSERT INTO task_exercise (task_id, exercise_id, position)
-       SELECT $2, id, ROW_NUMBER() OVER (ORDER BY turn, topic_id) FROM (
-         SELECT e.id, e.topic_id, ROW_NUMBER() OVER (PARTITION BY e.topic_id ORDER BY done, (e.kind = 'sql_dml') = $4 DESC, e.id) AS turn
-         FROM (SELECT x.id, x.topic_id, x.kind,
-                      EXISTS (SELECT 1 FROM exercise_attempt a WHERE a.user_id = $1 AND a.exercise_id = x.id AND a.action = 'submit' AND a.passed) AS done
-               FROM exercise x WHERE x.owner_id IS NULL AND x.status = 'active' AND x.kind IN ('sql_select', 'sql_dml') AND x.topic_id = ANY($3)) e
-         WHERE NOT done
-       ) picked ORDER BY turn, topic_id LIMIT ${TASK_EXERCISES}
-       ON CONFLICT DO NOTHING`,
-      [uid, taskId, topics, DML_WORDS.test(t.text)],
+      `INSERT INTO task_exercise (task_id, exercise_id, position) SELECT $1, x.id, x.n FROM unnest($2::int[]) WITH ORDINALITY AS x(id, n) ON CONFLICT DO NOTHING`,
+      [taskId, ids],
     );
   }
 
   /**
    * Exercises outside the task's own set, never linked to it: `redo` includes passed ones (the student asked to do
-   * them again), without it only new ones. `topics` null means every topic.
+   * them again), without it only new ones. Without a task they come from every part of SQL.
    */
-  private pick(uid: string, topics: number[] | null, redo: boolean): Promise<ExerciseRow[]> {
-    return this.db.query<ExerciseRow>(
-      `${EXERCISE_SELECT} WHERE e.owner_id IS NULL AND e.status = 'active' AND e.kind IN ('sql_select', 'sql_dml')
-         AND ($2::int[] IS NULL OR e.topic_id = ANY($2))
-         AND ($3 OR NOT EXISTS (SELECT 1 FROM exercise_attempt a WHERE a.user_id = $1 AND a.exercise_id = e.id AND a.action = 'submit' AND a.passed))
-       ORDER BY e.topic_id, e.id LIMIT ${TASK_EXERCISES}`,
-      [uid, topics, redo],
-    );
+  private async pick(uid: string, task: { skills: ReturnType<typeof taskSkills>; asked: number } | null, redo: boolean): Promise<ExerciseRow[]> {
+    if (!task)
+      return this.db.query<ExerciseRow>(
+        `${EXERCISE_SELECT} WHERE e.owner_id IS NULL AND e.status = 'active' AND e.kind IN ('sql_select', 'sql_dml')
+           AND ($2 OR NOT EXISTS (SELECT 1 FROM exercise_attempt a WHERE a.user_id = $1 AND a.exercise_id = e.id AND a.action = 'submit' AND a.passed))
+         ORDER BY e.topic_id, e.id LIMIT ${TASK_EXERCISES}`,
+        [uid, redo],
+      );
+    const bank = await this.db.query<Candidate>(BANK, [uid]);
+    const { ids } = chooseExercises(task.skills, bank.filter((e) => redo || !e.done), task.asked);
+    return this.db.query<ExerciseRow>(`${EXERCISE_SELECT} WHERE e.id = ANY($1) ORDER BY array_position($1::int[], e.id)`, [ids]);
   }
 
   /**
@@ -212,17 +207,13 @@ export class PracticeService {
     await this.ensureBank();
     let taskId: number | null = null;
     let rows: ExerciseRow[] = [];
-    let text: string | null = null; // of the student's own task, when one is asked for
+    let task: Awaited<ReturnType<typeof sqlTask>> = null; // the student's own task, when one is asked for
     const wanted = Number(taskParam);
     if (Number.isInteger(wanted)) {
-      const own = await this.db.query<{ text: string }>(
-        `SELECT t.title || ' ' || COALESCE(t.output, '') AS text FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
-        [wanted, uid],
-      );
-      if (own.length) {
+      task = await sqlTask(this.db, uid, wanted);
+      if (task) {
         taskId = wanted;
-        text = own[0].text;
-        if (!extra) await this.linkExercises(uid, wanted);
+        if (!extra) await this.linkExercises(uid, wanted, task);
       }
     }
     if (taskId === null) {
@@ -244,10 +235,9 @@ export class PracticeService {
       );
     }
     let finished = false;
-    if (!rows.length && (extra || text !== null)) {
-      const topics = extra ? null : sqlTopics(text!);
-      if (redo) rows = await this.pick(uid, topics, true);
-      finished = !rows.length && (extra || topics!.length > 0);
+    if (!rows.length && (extra || task)) {
+      if (redo) rows = await this.pick(uid, extra ? null : task, true);
+      finished = !rows.length && (extra || task!.skills.length > 0);
     } else if (!rows.length) {
       // No task to link exercises to (no plan yet): five standard JOIN exercises.
       taskId = null;
@@ -261,9 +251,13 @@ export class PracticeService {
       [uid, rows.map((r) => r.id)],
     );
     const by = new Map(stats.map((s) => [s.exercise_id, s]));
+    // Told on the screen when the bank has fewer exercises than the task asks for, or only related ones.
+    const fitting = !extra && task?.skills.length ? chooseExercises(task.skills, rows.map((r) => ({ id: r.id, kind: r.kind, sql: r.reference_sql, done: false })), rows.length).fitting : null;
     return {
       taskId,
       finished,
+      asked: fitting === null ? null : task!.asked,
+      fitting,
       schema: SCHEMA,
       exercises: rows.map((r, i) => {
         const s = by.get(r.id);

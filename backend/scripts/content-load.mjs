@@ -29,16 +29,18 @@ const TOPICS = [
 ];
 /** The four levels of the content files as the app's thinking skills; spotting a common mistake needs analysing. */
 const SKILL = { 'nhớ': 'remember', 'hiểu': 'understand', 'vận dụng': 'apply', 'lỗi thường gặp': 'analyze' };
+const topicOf = (section, title) => TOPICS.find(([id, words]) => id.test(section) && (!words || words.test(title)))?.[2];
 const quiz = [], sql = [];
 for (const c of chapters) {
   for (const q of c.items) {
     const s = c.sections.get(q.section);
     if (!docs.has(s.doc)) { console.error(`Chưa có tài liệu dùng chung "${s.doc}" trong CSDL (khởi động ai-service và backend trước).`); process.exit(1); }
-    const topic = TOPICS.find(([id, title]) => id.test(q.section) && (!title || title.test(s.title)))?.[2];
+    const topic = topicOf(q.section, s.title);
     if (!topic) { console.error(`${q.ref}: mục ${q.section} chưa được gắn chủ đề.`); process.exit(1); }
     quiz.push({ ...q, topic, skill: SKILL[q.level] ?? null, place: { documentId: Number(docs.get(s.doc)), doc: s.doc, pages: `tr.${q.page}`, topic: s.title } });
   }
-  sql.push(...c.exercises.filter((x) => x.kind !== 'written'));
+  // The same topics as the questions, so that the results of both are counted together.
+  for (const x of c.exercises) if (x.kind !== 'written') sql.push({ ...x, topic: topicOf(x.section, c.sections.get(x.section).title) });
 }
 const lit = (v) => {
   const s = JSON.stringify(v);
@@ -57,8 +59,8 @@ SELECT NULL, 'csdl', (SELECT MIN(t.id) FROM topic t WHERE t.course_id = 'csdl' A
 ON CONFLICT (content_ref) DO UPDATE SET stem = EXCLUDED.stem, options = EXCLUDED.options, key = EXCLUDED.key, hint = EXCLUDED.hint,
   why_correct = EXCLUDED.why_correct, why_wrong = EXCLUDED.why_wrong, place = EXCLUDED.place, topic_id = EXCLUDED.topic_id, skill = EXCLUDED.skill;
 INSERT INTO exercise (code, course_id, topic_id, owner_id, kind, level, prompt, reference_sql, check_sql, order_matters, hint_concept, origin, status)
-SELECT ref, 'csdl', "topicId", NULL, kind, level, prompt, "referenceSql", "checkSql", COALESCE("orderMatters", FALSE), "conceptHint", 'generated', 'active'
-  FROM jsonb_to_recordset(${lit(sql)}) AS x(ref text, "topicId" int, kind text, level text, prompt text, "referenceSql" text, "checkSql" text, "orderMatters" boolean, "conceptHint" text)
+SELECT ref, 'csdl', (SELECT MIN(t.id) FROM topic t WHERE t.course_id = 'csdl' AND t.owner_id IS NULL AND t.name = x.topic), NULL, kind, level, prompt, "referenceSql", "checkSql", COALESCE("orderMatters", FALSE), "conceptHint", 'generated', 'active'
+  FROM jsonb_to_recordset(${lit(sql)}) AS x(ref text, topic text, kind text, level text, prompt text, "referenceSql" text, "checkSql" text, "orderMatters" boolean, "conceptHint" text)
 ON CONFLICT (code) DO UPDATE SET topic_id = EXCLUDED.topic_id, kind = EXCLUDED.kind, level = EXCLUDED.level, prompt = EXCLUDED.prompt,
   reference_sql = EXCLUDED.reference_sql, check_sql = EXCLUDED.check_sql, order_matters = EXCLUDED.order_matters, hint_concept = EXCLUDED.hint_concept;
 COMMIT;`);

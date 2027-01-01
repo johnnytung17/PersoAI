@@ -20,6 +20,8 @@ export type Insights = {
     quiz: { correct: number; total: number; hints: number };
     exercise: { passed: number; attempted: number; submits: number };
     retest: { pending: number; escalated: number };
+    /** the lesson of the topic that went worst, when less than half was right */
+    weakest?: { title: string; correct: number; total: number } | null;
     level: TopicLevel;
   }[];
   skills?: SkillStat[];
@@ -163,7 +165,9 @@ export function InsightsPanel({ data, who = "self" }: { data: Insights; who?: "s
                       <th scope="row" className="px-4 py-2.5 font-semibold text-ink-900">
                         {t.topic}
                       </th>
-                      <td className="px-4 py-2.5 text-ink-700">{t.quiz.total ? tr(`đúng ${t.quiz.correct}/${t.quiz.total}`, `${t.quiz.correct}/${t.quiz.total} correct`) : "—"}</td>
+                      <td className="px-4 py-2.5 text-ink-700">{t.quiz.total ? tr(`đúng ${t.quiz.correct}/${t.quiz.total}`, `${t.quiz.correct}/${t.quiz.total} correct`) : "—"}
+                        {t.weakest && <span className="block text-xs text-rose-700">{tr(`Yếu nhất: ${t.weakest.title} ${t.weakest.correct}/${t.weakest.total}`, `Weakest: ${t.weakest.title} ${t.weakest.correct}/${t.weakest.total}`)}</span>}
+                      </td>
                       <td className="px-4 py-2.5 text-ink-700">
                         {t.exercise.attempted ? tr(`đạt ${t.exercise.passed}/${t.exercise.attempted} · ${t.exercise.submits} lần nộp`, `passed ${t.exercise.passed}/${t.exercise.attempted} · ${t.exercise.submits} submissions`) : "—"}
                       </td>
