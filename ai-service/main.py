@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from llm import TASK_MODELS, BudgetExceeded, BudgetTracker, LLMJSONError, LLMRefusal, provider_for
@@ -32,6 +33,7 @@ from rag.dense import VectorIndex
 from rag.pipeline import Retrieval
 from rag.rerank import rerank
 from rag.text import content_tokens
+from access import refusal, shared_key
 from base_corpus import base_documents
 from rag.pages import PageStore
 from study import quiz as quiz_gen
@@ -70,6 +72,7 @@ UPLOADS_PATH = Path(os.environ.get("PERSOAI_UPLOADS", ROOT / "data" / "corpus" /
 PAGES = PageStore(Path(os.environ.get("PERSOAI_UPLOAD_FILES", ROOT / "data" / "uploads" / "files")), ROOT / "data" / "raw")
 PAGE_TEXTS = PageTexts()
 OCR_QUOTA = docscan.Quota()
+KEY_FILE = ROOT / "data" / "ai-service.key"
 # Best re-rank score the search in English needs. Higher than the threshold of the first search (0.01, chosen for Vietnamese
 # questions): English questions score higher on English slides, and below 0.1 "cursor", "OOP inheritance" and "MongoDB" got through (0.02–0.09).
 ENGLISH_MIN_SCORE = 0.1
@@ -169,6 +172,19 @@ class AppIngestService(IngestService):
         return {"doc": Path(filename).name, "chunks": len(rows), "warnings": warnings}
 
 
+# Seconds to wait for Claude, tried twice at most. The library waits 10 minutes, three times, which left a student looking at a
+# spinner; a question is normally answered in 2–6 s, and writing or reading a whole page of questions takes the longest.
+CLAUDE_TIMEOUT = {"qa": 30, "json": 40, "feedback": 40, "quiz": 120}
+
+
+def _providers(tracker: BudgetTracker) -> Dict[str, Any]:
+    """One provider per task; "json" is the model of "qa" with more time, for plans and reports (/llm/json)."""
+    import anthropic
+
+    client = lambda name: anthropic.Anthropic(timeout=CLAUDE_TIMEOUT[name], max_retries=1)
+    return {**{t: provider_for(t, tracker, client=client(t)) for t in TASK_MODELS}, "json": provider_for("qa", tracker, client=client("json"))}
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     if sys.platform == "win32" and not isinstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop):
@@ -183,7 +199,7 @@ async def lifespan(_: FastAPI):
     state["llm_cache"] = {}
     if os.environ.get("ANTHROPIC_API_KEY") and os.environ.get("PERSOAI_LLM", "on") != "off":
         tracker = BudgetTracker()  # one tracker for every task so the cost cap is shared
-        state["llm"] = {t: provider_for(t, tracker) for t in TASK_MODELS}
+        state["llm"] = _providers(tracker)
     else:
         state["llm"] = None
         logging.getLogger("main").warning("ANTHROPIC_API_KEY is not set: /qa uses extractive answers, /llm/json is disabled")
@@ -191,7 +207,7 @@ async def lifespan(_: FastAPI):
     state.clear()
 
 
-app = FastAPI(title="PersoAI ai-service", version="3.0.0", lifespan=lifespan)
+app = FastAPI(title="PersoAI ai-service", version="3.0.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
 class ChatTurn(BaseModel):
@@ -442,7 +458,7 @@ async def llm_json(req: LlmJsonRequest) -> Dict:
     if not llm:
         raise HTTPException(503, {"code": "llm_disabled", "message": "Chưa cấu hình ANTHROPIC_API_KEY."})
     try:
-        data, usage = await asyncio.to_thread(complete_json, in_language(llm[req.task], req.lang), req.system, req.user, req.max_tokens)
+        data, usage = await asyncio.to_thread(complete_json, in_language(llm.get("json", llm["qa"]) if req.task == "qa" else llm[req.task], req.lang), req.system, req.user, req.max_tokens)
     except BudgetExceeded:
         raise HTTPException(429, {"code": "budget_exceeded", "message": "Tạm hết hạn mức LLM."})
     except LLMRefusal:
@@ -821,6 +837,9 @@ _waiting = 0  # requests a student is waiting for
 @app.middleware("http")
 async def count_waiting(request, call_next):
     global _waiting
+    refused = refusal(request.url.path, request.headers, shared_key(KEY_FILE))
+    if refused:
+        return JSONResponse({"detail": {"code": "forbidden", "message": refused[1]}}, status_code=refused[0])
     if request.url.path in _BACKGROUND:
         return await call_next(request)
     _waiting += 1

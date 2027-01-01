@@ -322,7 +322,7 @@ export class PracticeService {
     if (!g.ok) return { kind: 'error', blocked: true, message: g.message };
     const taskId = await this.resolveTask(uid, ex.id, body.taskId);
     try {
-      const r = await this.sandbox.run(g.sql, g.kind, { then: g.kind === 'dml' && ex.check_sql ? ex.check_sql : undefined });
+      const r = await this.sandbox.runFor(uid, g.sql, g.kind, { then: g.kind === 'dml' && ex.check_sql ? ex.check_sql : undefined });
       await this.record(uid, ex.id, taskId, 'run', String(body.sql), null, null, 0, r.ms);
       if (g.kind === 'select') {
         return { kind: 'rows', columns: r.columns, rows: r.rows.map((row) => row.map(cell)), truncated: r.truncated, ms: r.ms };
@@ -351,7 +351,7 @@ export class PracticeService {
     let ms = 0;
     let studentColumns = 0;
     try {
-      const r = await this.sandbox.run(g.sql, g.kind, { limit: GRADING_ROWS, then: g.kind === 'dml' ? (ex.check_sql ?? undefined) : undefined });
+      const r = await this.sandbox.runFor(uid, g.sql, g.kind, { limit: GRADING_ROWS, then: g.kind === 'dml' ? (ex.check_sql ?? undefined) : undefined });
       ms = r.ms;
       const student = g.kind === 'dml' ? r.after : r;
       if (!student) throw new SandboxSqlError('Bài này thiếu câu kiểm tra kết quả.');

@@ -35,6 +35,8 @@ type Quiz = {
   /** A task over several chapters: their documents, and for a test each chapter's share. */
   chapters?: { list: { n: number; id: number; name: string; quota: number; have: number }[]; missing: number[]; test: boolean } | null;
   finished?: QuizResult[] | null;
+  /** The topic of the lesson is still being looked for, so these questions may not follow it yet: ask again. */
+  searching?: boolean;
   /** The task is about something no document of the course teaches, so these questions are about other lessons. */
   outside?: boolean;
   /** Answers of a chapter test submitted before all its questions were written. */
@@ -356,6 +358,24 @@ export function TodayView() {
   const [skipping, setSkipping] = useState(false);
   // The offer to write more questions is only for before the first answer.
   const [startedTask, setStartedTask] = useState<string | null>(null);
+  // The lesson's topic was still being looked for: ask again a few times, until the student opens or starts the quiz.
+  const quizOpen = current === "quiz" || startedTask === task.id;
+  const searching = !!quizLive?.searching;
+  useEffect(() => {
+    if (!real || !searching || quizOpen) return;
+    let tries = 0;
+    let alive = true;
+    const timer = setInterval(() => {
+      if (++tries >= 6) clearInterval(timer);
+      api<Quiz>(`/quiz/session?task=${task.id}`).then((s) => {
+        if (alive && s && !s.searching) setQuizLive(s);
+      });
+    }, 8000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [real, searching, quizOpen, task.id]);
   const logged = state.log !== "todo" || task.status !== "Chưa làm";
   // "Xem lại" on a finished task's card; until then the card is folded and the lesson stays out of the way.
   const [reviewTask, setReviewTask] = useState<string | null>(null);

@@ -55,6 +55,14 @@ const BANK = [
   q('Thủ đô của nước Pháp là thành phố nào trong các thành phố sau đây?', ['Paris', 'Lyon', 'Marseille', 'Nice']),
 ];
 
+// The first answer may come before the topic of the task is found (`searching`); the screen then asks again, and so does this.
+async function session(task, max = 120) {
+  for (let i = 0; ; i++) {
+    const r = await call('GET', `/quiz/session?task=${task}`);
+    if (!r.json?.searching || i >= max) return r;
+    await new Promise((d) => setTimeout(d, 1000));
+  }
+}
 async function waitPlaced(max = 240) {
   for (let i = 0; i < max; i++) {
     const o = await call('GET', '/study/overview?course=csdl');
@@ -111,7 +119,7 @@ async function main() {
     check('Sau khi sửa, câu được xếp lại ở nền', first(`SELECT (place IS NOT NULL)::text FROM quiz_item WHERE id = ${target.id}`) === 'true');
 
     console.log('## Bài cuối buổi theo bài học');
-    const s1 = await call('GET', `/quiz/session?task=${todayTask}`);
+    const s1 = await session(todayTask);
     const topicIds = psql(`SELECT topic_id FROM task_topic WHERE task_id = ${todayTask}`).split('\n').filter(Boolean);
     check('Nhiệm vụ hôm nay có chủ đề (tìm theo tiêu đề)', s1.status === 200 && topicIds.length > 0 && s1.json?.focus?.topics?.length > 0, JSON.stringify(s1.json?.focus));
     check('Không ghi vào task.topic_id (chủ đề của người dùng không chặn xoá tài khoản)', first(`SELECT COUNT(*) FROM task WHERE plan_id = ${plan} AND topic_id IS NOT NULL`) === '0');
@@ -123,13 +131,13 @@ async function main() {
     const earlierTopics = psql(`SELECT topic_id FROM task_topic WHERE task_id = ${earlier}`).split('\n').filter((x) => x && !topicIds.includes(x));
     check('Buổi trước có chủ đề riêng và bài có câu ôn lại', earlierTopics.length > 0 && f?.earlier > 0, `${JSON.stringify(f)} · chủ đề buổi trước ${earlierTopics.length}`);
     check('Câu ngoài tài liệu không đứng trước câu theo bài', !(own.length && got.has(String(by('Thủ đô của nước Pháp').id)) && f.today < Math.min(7, own.length)));
-    const s2 = await call('GET', `/quiz/session?task=${todayTask}`);
+    const s2 = await session(todayTask);
     check('Gọi lại cho đúng bộ câu như lần trước', JSON.stringify(s2.json.items.map((i) => i.id)) === JSON.stringify(s1.json.items.map((i) => i.id)));
     check('Câu của bạn hiện vị trí trong tài liệu', s1.json.items.some((i) => /Chapter\d/.test(i.source)), s1.json.items.map((i) => i.source).slice(0, 3).join(' | '));
     check('Câu chưa có chương hiện chủ đề của tài liệu thay cho "Chưa phân chương"', s1.json.items.some((i) => /\.pdf/.test(i.source) && i.topic !== 'Chưa phân chương'), s1.json.items.map((i) => i.topic).slice(0, 4).join(' | '));
     check('Số câu theo độ dài nhiệm vụ (45 phút = 10)', s1.json.want === 10);
 
-    const s3 = await call('GET', `/quiz/session?task=${offTask}`);
+    const s3 = await session(offTask);
     check('Nhiệm vụ ngoài tài liệu không có chủ đề, quiz vẫn chạy như cũ', s3.status === 200 && s3.json.focus === null && Array.isArray(s3.json.items), JSON.stringify(s3.json?.focus));
     const other = await call('GET', `/quiz/session?task=999999`);
     check('Nhiệm vụ không phải của mình bị từ chối', other.status === 404);

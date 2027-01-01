@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { addDays, ddmm, isIsoDate, today, weekStartOf } from '../common/dates';
 import { DataService } from '../data/data.service';
+import { Once } from '../common/once';
 import { DbService } from '../db/db.service';
 import { TranslateService } from '../i18n/translate.service';
 import { LlmClient } from '../llm/llm-client.service';
@@ -88,6 +89,7 @@ Quy tắc:
 @Injectable()
 export class ReportService {
   private readonly logger = new Logger('ReportService');
+  private readonly once = new Once();
 
   constructor(
     private readonly db: DbService,
@@ -263,7 +265,11 @@ export class ReportService {
   }
 
   /** Generate a new version of the report for the week starting `start`. */
-  async generate(userId: string, start: string, courseId?: string) {
+  generate(userId: string, start: string, courseId?: string) {
+    return this.once.run(`${userId}:${start}:${courseId}`, () => this.write(userId, start, courseId));
+  }
+
+  private async write(userId: string, start: string, courseId?: string) {
     if (!isIsoDate(start) || weekStartOf(start) !== start) throw new BadRequestException('Tuần không hợp lệ.');
     const course = await this.data.resolveCourse(userId, courseId);
     const snap = await this.snapshot(userId, course, start);

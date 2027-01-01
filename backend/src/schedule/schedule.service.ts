@@ -105,9 +105,11 @@ export class ScheduleService {
 
   /** Adds minutes to one week only. Open plans of that week take the new budget, so every course is checked against it. */
   async addBudget(userId: string, weekStart: string, extra: number): Promise<number> {
-    const total = (await this.budget(userId, weekStart)) + extra;
-    if (total > 2400) throw new BadRequestException('Quỹ giờ một tuần tối đa 2400 phút.');
+    let total = 0;
     await this.db.tx(async (q) => {
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`budget:${userId}`]); // two additions at once both count
+      total = (await this.budget(userId, weekStart)) + extra;
+      if (total > 2400) throw new BadRequestException('Quỹ giờ một tuần tối đa 2400 phút.');
       await q(
         `INSERT INTO week_budget (user_id, week_start, minutes) VALUES ($1, $2, $3)
          ON CONFLICT (user_id, week_start) DO UPDATE SET minutes = EXCLUDED.minutes`,

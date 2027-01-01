@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { AsyncLocalStorage } from 'async_hooks';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Pool, PoolClient, QueryResultRow, types } from 'pg';
@@ -16,6 +17,9 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
     connectionTimeoutMillis: 3000,
   });
   private ready = false;
+  /** The transaction the running code is in. `query` and `tx` called inside it use its connection: taking a second one while
+   * holding the first leaves everybody waiting as soon as all connections are held that way. */
+  private readonly current = new AsyncLocalStorage<{ client: PoolClient; open: boolean }>();
 
   constructor() {
     // An idle connection that drops (PostgreSQL restarts) is only noted: without a listener the event ends the whole
@@ -50,28 +54,45 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
 
   async query<T extends QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
     if (!this.ready) throw new ServiceUnavailableException('Chưa kết nối được PostgreSQL.');
-    const { rows } = await this.pool.query<T>(sql, params);
+    const t = this.current.getStore();
+    const { rows } = await (t?.open ? t.client : this.pool).query<T>(sql, params);
     return rows;
   }
 
   async tx<T>(fn: (q: <R extends QueryResultRow>(sql: string, params?: unknown[]) => Promise<R[]>) => Promise<T>): Promise<T> {
     if (!this.ready) throw new ServiceUnavailableException('Chưa kết nối được PostgreSQL.');
+    const outer = this.current.getStore();
+    if (outer?.open) return fn(async (sql, params = []) => (await outer.client.query(sql, params)).rows); // part of the same transaction
     const client = await this.pool.connect();
+    const t = { client, open: true };
     let lost: Error | undefined;
     const onLost = (e: Error) => (lost = e); // same for a connection that drops in the middle of a transaction
     client.on('error', onLost);
     try {
       await client.query('BEGIN');
-      const result = await fn(async (sql, params = []) => (await client.query(sql, params)).rows);
+      const result = await this.current.run(t, () => fn(async (sql, params = []) => (await client.query(sql, params)).rows));
+      t.open = false;
       await client.query('COMMIT');
       return result;
     } catch (err) {
+      t.open = false;
       lost ??= await this.rollback(client);
       throw err;
     } finally {
       client.removeListener('error', onLost);
       client.release(lost); // a broken connection is not used again
     }
+  }
+
+  /**
+   * Runs `work` in one transaction, one at a time per `key` (e.g. "goal:<user>"): a check followed by a write then also holds
+   * when the same request arrives several times at once. Everything inside uses that transaction, so keep slow calls out.
+   */
+  alone<T>(key: string, work: () => Promise<T>): Promise<T> {
+    return this.tx(async (q) => {
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+      return work();
+    });
   }
 
   /** The error when the rollback itself fails, so the first error is the one reported. */

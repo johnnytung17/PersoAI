@@ -5,6 +5,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { today } from './common/dates';
+import { aiUrl } from './llm/ai-service';
 import { publicGate } from './reminders/public-gate';
 
 async function bootstrap(): Promise<void> {
@@ -36,7 +37,7 @@ async function bootstrap(): Promise<void> {
   await app.listen(port, '127.0.0.1'); // this machine only; phones come in through the tunnel (scripts/tunnel.ps1)
   const log = new Logger('Bootstrap');
   log.log(`PersoAI API listening on http://localhost:${port}/api (health check: /api/health)`);
-  log.log(`AI service: ${process.env.PY_URL || 'http://localhost:5000'}`);
+  log.log(`AI service: ${aiUrl()}`);
   if (process.env.DEMO_TODAY) log.warn(`Date is pinned to ${today()} by DEMO_TODAY`);
 }
 

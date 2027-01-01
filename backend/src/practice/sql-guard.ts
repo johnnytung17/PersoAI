@@ -12,6 +12,7 @@ const BLOCKED_WORDS = [
   'listen', 'notify', 'unlisten', 'vacuum', 'analyze', 'cluster', 'reindex', 'lock', 'begin', 'commit', 'rollback', 'savepoint',
   'declare', 'discard', 'load', 'import', 'refresh', 'comment', 'checkpoint', 'security', 'explain',
   'ts_stat', 'ts_rewrite', // run SQL given as a string
+  'array_fill', // one short call can ask for gigabytes
   'generate_series', 'repeat', 'lpad', 'rpad', 'dblink', 'current_setting', 'set_config', 'information_schema', 'current_database',
 ];
 const BLOCKED_WORD_RE = new RegExp(`\\b(${BLOCKED_WORDS.join('|')})\\b`);

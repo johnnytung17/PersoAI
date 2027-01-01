@@ -1,4 +1,4 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { HttpException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { readFileSync } from 'fs';
 import { randomBytes } from 'crypto';
 import { Socket } from 'net';
@@ -13,6 +13,11 @@ export const DISPLAY_ROWS = 200;
 export const GRADING_ROWS = 1000;
 /** Most bytes one run may send back. The row limit alone lets a single cell be hundreds of MB, more than Node can hold. */
 export const MAX_RESULT_BYTES = 2 * 1024 * 1024;
+
+/** How long a run waits for its turn when everybody is running slow statements: four run at a time, each for 2 s at most. */
+const QUEUE_MS = 15_000;
+/** Runs of one student that may wait behind the one that is running. */
+const MAX_WAITING = 3;
 
 export type SandboxResult = {
   columns: string[];
@@ -67,6 +72,7 @@ export class SandboxService {
   private readonly logger = new Logger('SandboxService');
   private pool: Pool | null = null;
   private ensuring: Promise<void> | null = null;
+  private readonly turns = new Map<string, { last: Promise<unknown>; n: number }>();
 
   /** Create the database, role and sample data when missing (idempotent), then open the student pool. */
   ensure(): Promise<void> {
@@ -111,7 +117,7 @@ export class SandboxService {
         DECLARE f regprocedure;
         BEGIN
           FOR f IN SELECT oid FROM pg_proc WHERE pronamespace = 'pg_catalog'::regnamespace
-            AND (proname ~ '^(query|table|cursor|schema|database)_to_xml' OR proname IN ('ts_stat', 'ts_rewrite', 'set_config'))
+            AND (proname ~ '^(query|table|cursor|schema|database)_to_xml' OR proname IN ('ts_stat', 'ts_rewrite', 'set_config', 'array_fill'))
           LOOP
             EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f);
           END LOOP;
@@ -123,7 +129,7 @@ export class SandboxService {
     this.pool = new Pool({
       connectionString: dbUrl(base, { database: SANDBOX_DB, user: SANDBOX_ROLE, password }),
       max: 4,
-      connectionTimeoutMillis: 3000,
+      connectionTimeoutMillis: QUEUE_MS,
       stream: () => new CappedSocket(),
     });
     this.pool.on('error', (e) => this.logger.warn(`Kết nối sandbox lỗi: ${e.message}`));
@@ -137,6 +143,21 @@ export class SandboxService {
     return dbUrl(base, { database: SANDBOX_DB, user: SANDBOX_ROLE, password: sandboxPassword() });
   }
 
+  /** One run at a time per student, so that nobody can hold all the connections; the next ones wait behind it. */
+  async runFor(uid: string, ...args: Parameters<SandboxService['run']>): ReturnType<SandboxService['run']> {
+    const t = this.turns.get(uid) ?? { last: Promise.resolve(), n: 0 };
+    if (t.n > MAX_WAITING) throw new HttpException('Các câu lệnh trước của bạn vẫn đang chạy. Bạn đợi một lát nhé.', 429);
+    t.n++;
+    const mine = t.last.then(() => this.run(...args));
+    t.last = mine.catch(() => undefined);
+    this.turns.set(uid, t);
+    try {
+      return await mine;
+    } finally {
+      if (--t.n === 0) this.turns.delete(uid);
+    }
+  }
+
   /**
    * Run one checked statement in a transaction that is always rolled back.
    * `kind` 'select' wraps the text so at most `limit`+1 rows are fetched; 'dml' returns the affected row count.
@@ -145,7 +166,10 @@ export class SandboxService {
   async run(sql: string, kind: 'select' | 'dml', opts: { limit?: number; then?: string } = {}): Promise<SandboxResult & { after?: SandboxResult }> {
     await this.ensure();
     const limit = opts.limit ?? DISPLAY_ROWS;
-    const client = await (this.pool as Pool).connect();
+    const client = await (this.pool as Pool).connect().catch((e: Error) => {
+      this.logger.warn(`Không lấy được kết nối sandbox: ${e.message}`);
+      throw new ServiceUnavailableException('Nhiều người đang chạy SQL cùng lúc nên chưa tới lượt bạn. Bạn thử lại sau ít giây.');
+    });
     // Dropping mid-query is reported by the query itself; without a listener the event would end the whole process.
     client.on('error', (e) => this.logger.warn(`Kết nối sandbox lỗi: ${e.message}`));
     let broken = true; // always drop the connection: prepared statement names and session state must not live on
@@ -161,6 +185,7 @@ export class SandboxService {
       if ((client as unknown as { connection?: { stream?: CappedSocket } }).connection?.stream?.tooBig)
         throw new SandboxSqlError(`Kết quả lớn hơn ${MAX_RESULT_BYTES / 1024 / 1024} MB nên bị dừng. Hãy chọn ít cột hoặc ít dòng hơn.`);
       if (e.code === '57014') throw new SandboxSqlError(`Câu lệnh chạy quá ${STATEMENT_TIMEOUT_MS / 1000} giây nên bị dừng.`, true);
+      if (e.code === '53200') throw new SandboxSqlError('Câu lệnh dùng quá nhiều bộ nhớ nên bị dừng.'); // the limit is set in docker-compose.yml
       if (e.code && /^(22|23|42|40|55|0A|54)/.test(e.code)) throw new SandboxSqlError(e.message ?? 'Lỗi SQL.');
       throw new ServiceUnavailableException('Sandbox gặp lỗi, bạn thử lại sau.');
     } finally {

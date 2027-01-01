@@ -1,5 +1,7 @@
 import { BadGatewayException, HttpException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { DataService } from '../data/data.service';
+import { AiQuotaService } from './ai-quota.service';
+import { aiFetch } from './ai-service';
 
 export type LlmJsonResult = { data: unknown; model: string; tokensIn: number; tokensOut: number; costUsd: number };
 
@@ -10,22 +12,23 @@ export type LlmJsonResult = { data: unknown; model: string; tokensIn: number; to
 @Injectable()
 export class LlmClient {
   private readonly logger = new Logger('LlmClient');
-  private readonly pyUrl = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
 
-  constructor(private readonly data: DataService) {}
+  constructor(
+    private readonly data: DataService,
+    private readonly quota: AiQuotaService,
+  ) {}
 
-  async json(userId: string, purpose: string, system: string, user: string, maxTokens = 1500, task: 'qa' | 'feedback' = 'qa'): Promise<LlmJsonResult> {
+  json(userId: string, purpose: string, system: string, user: string, maxTokens = 1500, task: 'qa' | 'feedback' = 'qa'): Promise<LlmJsonResult> {
+    return this.quota.use(userId, purpose, () => this.call(userId, purpose, system, user, maxTokens, task));
+  }
+
+  private async call(userId: string, purpose: string, system: string, user: string, maxTokens: number, task: 'qa' | 'feedback'): Promise<LlmJsonResult> {
     // The survey prompt sets the language field by field (the time fields stay in the form profile-checks.ts reads), and a
     // translation call names its own target language, so neither is wrapped.
     const lang = purpose === 'profile_extract' || purpose === 'translate' ? 'vi' : await this.data.userLang(userId);
     let res: Response;
     try {
-      res = await fetch(`${this.pyUrl}/llm/json`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, system, user, max_tokens: maxTokens, lang }),
-        signal: AbortSignal.timeout(90000),
-      });
+      res = await aiFetch('/llm/json', { method: 'POST', body: { task, system, user, max_tokens: maxTokens, lang }, timeoutMs: 90_000 });
     } catch (e) {
       this.logger.warn(`${purpose}: không gọi được ai-service: ${(e as Error).message}`);
       throw new ServiceUnavailableException('Dịch vụ AI đang tạm dừng nên chưa thực hiện được. Bạn thử lại sau ít phút.');

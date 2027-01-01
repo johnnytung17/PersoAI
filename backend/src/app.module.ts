@@ -20,6 +20,7 @@ import { DataService } from './data/data.service';
 import { SharedDocsService } from './data/shared-docs.service';
 import { LessonController } from './lessons/lesson.controller';
 import { LessonService } from './lessons/lesson.service';
+import { AiQuotaService } from './llm/ai-quota.service';
 import { LlmClient } from './llm/llm-client.service';
 import { ProfileExtractService } from './profile/profile-extract.service';
 import { RoadmapController } from './roadmap/roadmap.controller';
@@ -94,6 +95,7 @@ import { TeachService } from './study/teach.service';
     PlanValidatorService,
     DataService,
     SharedDocsService,
+    AiQuotaService,
     LlmClient,
     ProfileExtractService,
     RoadmapService,

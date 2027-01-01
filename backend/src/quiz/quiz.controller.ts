@@ -3,6 +3,8 @@ import { CurrentUser } from '../auth/auth.guard';
 import { StudyService } from '../study/study.service';
 import { QuizService } from './quiz.service';
 
+const FOCUS_WAIT_MS = 3000;
+
 // End-of-session quiz and the redo queue. Every route needs a session; tasks and questions are checked against the student.
 @Controller('quiz')
 export class QuizController {
@@ -26,8 +28,11 @@ export class QuizController {
 
   @Get('session')
   async session(@CurrentUser() uid: string, @Query('task', ParseIntPipe) task: number) {
-    await this.study.taskFocus(uid, task); // finds today's topic once, so the questions can follow the lesson
-    return this.quiz.sessionItems(uid, task);
+    // Finds today's topic once, so the questions can follow the lesson. The first time it needs the AI, which may be slow or
+    // down: after a few seconds the questions are sent without it, and the screen asks again while the search goes on.
+    const found = await Promise.race([this.study.taskFocus(uid, task).then(() => true), new Promise<false>((r) => setTimeout(r, FOCUS_WAIT_MS, false))]);
+    const session = await this.quiz.sessionItems(uid, task);
+    return found ? session : { ...session, searching: true };
   }
 
   /** Lock in one answer and get its feedback (key, explanations); the first choice of the day is final. */

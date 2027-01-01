@@ -28,6 +28,8 @@ docker pull eclipse-temurin:21-jdk-alpine
 docker pull gcc:14
 ```
 
+The backend and ai-service share a key in `data/ai-service.key`, created at the first start; ai-service refuses any other caller. AI limits per student are set in `backend/.env.example` (`AI_USER_DAILY_USD`, `AI_DAILY_USD`).
+
 ## Run
 
 ```powershell

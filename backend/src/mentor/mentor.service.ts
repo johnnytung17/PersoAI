@@ -203,18 +203,16 @@ export class MentorService {
     if (!message) throw new BadRequestException('Hãy viết lời nhắc.');
     const [m] = await this.db.query<{ display_name: string }>(`SELECT display_name FROM app_user WHERE id = $1`, [mentorId]);
     // At most 3 nudges per mentor per student per day, so a student is not flooded.
-    const [{ n }] = await this.db.query<{ n: string }>(
-      `SELECT COUNT(*) AS n FROM notification WHERE user_id = $1 AND sender_id = $2 AND kind = 'mentor_nudge' AND created_at > now() - interval '1 day'`,
-      [studentId, mentorId],
-    );
-    if (Number(n) >= 3) throw new BadRequestException('Bạn đã nhắc học viên này 3 lần trong 24 giờ qua.');
-    await this.reminders.notify(studentId, {
-      kind: 'mentor_nudge',
-      title: `Lời nhắc từ ${m.display_name}`,
-      body: message,
-      senderId: mentorId,
-      dedupeKey: null,
+    const title = `Lời nhắc từ ${m.display_name}`;
+    const id = await this.db.alone(`nudge:${mentorId}:${studentId}`, async () => {
+      const [{ n }] = await this.db.query<{ n: string }>(
+        `SELECT COUNT(*) AS n FROM notification WHERE user_id = $1 AND sender_id = $2 AND kind = 'mentor_nudge' AND created_at > now() - interval '1 day'`,
+        [studentId, mentorId],
+      );
+      if (Number(n) >= 3) throw new BadRequestException('Bạn đã nhắc học viên này 3 lần trong 24 giờ qua.');
+      return this.reminders.notify(studentId, { kind: 'mentor_nudge', title, body: message, senderId: mentorId, dedupeKey: null }, false);
     });
+    if (id) await this.reminders.emailEvent(studentId, title, message, id); // outside the lock: sending takes seconds
     return { ok: true };
   }
 

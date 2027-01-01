@@ -338,6 +338,12 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
 
   /** Creates the make-up task on one of the offered days. */
   async makeup(userId: string, taskId: number, body: { date?: unknown }) {
+    const { notice, ...booked } = await this.db.alone(`makeup:${userId}`, () => this.bookMakeup(userId, taskId, body));
+    await this.notify(userId, notice); // afterwards: it may send an email, which takes seconds
+    return booked;
+  }
+
+  private async bookMakeup(userId: string, taskId: number, body: { date?: unknown }) {
     const date = typeof body.date === 'string' ? body.date : '';
     const t = await this.ownTask(userId, taskId);
     if (t.status !== 'skipped' || !t.miss_reason) throw new BadRequestException('Hãy đánh dấu lý do bỏ lỡ trước khi làm bù.');
@@ -357,13 +363,13 @@ export class RemindersService implements OnModuleInit, OnModuleDestroy {
     );
     await this.db.query('INSERT INTO task_exercise (task_id, exercise_id, position) SELECT $1, exercise_id, position FROM task_exercise WHERE task_id = $2', [created.id, taskId]);
     await this.db.query('INSERT INTO task_code_exercise (task_id, exercise_id, position) SELECT $1, exercise_id, position FROM task_code_exercise WHERE task_id = $2', [created.id, taskId]);
-    await this.notify(userId, {
+    const notice: NewNotification = {
       kind: 'makeup',
       title: `Đã xếp buổi làm bù: ${slot.label}`,
       body: `• ${title} (${t.minutes} phút)`,
       taskId: created.id,
       dedupeKey: `makeup:${taskId}`,
-    });
-    return { taskId: String(created.id), date, label: slot.label };
+    };
+    return { taskId: String(created.id), date, label: slot.label, notice };
   }
 }

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { randomBytes } from 'crypto';
 import { appNow, addDays, daysBetween, ddmm, ddmmyyyy, isoWeekday, parseDeadline, today, weekStartOf, WEEKDAY, WEEKDAY_SHORT } from '../common/dates';
 import { DbService } from '../db/db.service';
+import { aiFetch } from '../llm/ai-service';
 import { parseBusySlots } from '../profile/busy-slots';
 import { canonicalValue } from '../profile/time-words';
 import { fieldNumber, NUMERIC_FIELDS, profileIssues } from '../profile/profile-checks';
@@ -429,6 +430,7 @@ export class DataService {
     source: PlanRow,
     note: string,
   ): Promise<number> {
+    await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`plan:${source.goal_id}`]); // one new version at a time
     await q(`UPDATE plan SET status = 'discarded' WHERE goal_id = $1 AND week_start = $2 AND status = 'draft'`, [source.goal_id, source.week_start]);
     const [{ max }] = await q<{ max: number }>(`SELECT MAX(version) AS max FROM plan WHERE goal_id = $1 AND week_start = $2`, [
       source.goal_id,
@@ -461,6 +463,14 @@ export class DataService {
       let targetTask = taskId;
       // Editing an applied plan creates a new draft and keeps the old snapshot unchanged (PLN-05).
       if (row.status !== 'draft') {
+        await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`plan:${row.goal_id}`]);
+        // The same change sent again (a double click) is already in the draft the first one made.
+        const [made] = await q<{ id: number }>(
+          `SELECT t.id FROM task t JOIN plan p ON p.id = t.plan_id WHERE t.copied_from = $1 AND p.status = 'draft' AND p.parent_id = $2
+            AND t.title = $3 AND t.minutes = $4 AND t.date = $5 AND t.start_time IS NOT DISTINCT FROM $6::time`,
+          [taskId, row.id, title, minutes, date, time],
+        );
+        if (made) return { taskId: String(made.id) };
         const draftId = await this.cloneAsDraft(q, row, 'Sửa nhiệm vụ giữa tuần');
         const [copy] = await q<{ id: number }>(
           `SELECT t2.id FROM task t1 JOIN task t2 ON t2.plan_id = $2 AND t2.date = t1.date AND t2.title = t1.title
@@ -595,12 +605,14 @@ export class DataService {
       await this.db.query('INSERT INTO course_enrollment (user_id, course_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, builtIn.id]);
       return { id: builtIn.id, builtIn: true, courses: await this.courses(userId) };
     }
-    const visible = await this.courses(userId);
-    if (visible.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw new BadRequestException('Bạn đã có môn học cùng tên.');
-    if (visible.filter((c) => !c.builtIn).length >= 20) throw new BadRequestException('Mỗi tài khoản có tối đa 20 môn học.');
     const id = `c${randomBytes(6).toString('hex')}`; // 13 chars: fits ai-service's 32-char course limit
-    const code = generateCourseCode(name, visible.map((c) => c.code));
-    await this.db.query(`INSERT INTO course (id, code, name, owner_id) VALUES ($1, $2, $3, $4)`, [id, code, name, userId]);
+    await this.db.alone(`course:${userId}`, async () => {
+      const visible = await this.courses(userId);
+      if (visible.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw new BadRequestException('Bạn đã có môn học cùng tên.');
+      if (visible.filter((c) => !c.builtIn).length >= 20) throw new BadRequestException('Mỗi tài khoản có tối đa 20 môn học.');
+      const code = generateCourseCode(name, visible.map((c) => c.code));
+      await this.db.query(`INSERT INTO course (id, code, name, owner_id) VALUES ($1, $2, $3, $4)`, [id, code, name, userId]);
+    });
     return { id, courses: await this.courses(userId) };
   }
 
@@ -730,16 +742,18 @@ export class DataService {
     if (!priority) throw new BadRequestException('Mức ưu tiên không hợp lệ.');
     const horizon = this.goalHorizon(deadline);
     // One goal per course: the roadmap and the weekly plan follow a single goal, so a second one would never get a plan.
-    const [open] = await this.db.query(`SELECT 1 FROM goal WHERE user_id = $1 AND course_id = $2 AND status = 'active'`, [userId, course]);
-    if (open) throw new BadRequestException('Môn này đã có một mục tiêu đang theo đuổi. Hãy thêm môn khác, hoặc dùng mục tiêu hiện có.');
-    await this.db.query(`INSERT INTO goal (user_id, course_id, output, deadline, priority, horizon) VALUES ($1, $2, $3, $4, $5, $6)`, [
-      userId,
-      course,
-      output,
-      deadline,
-      priority,
-      horizon,
-    ]);
+    await this.db.alone(`goal:${userId}`, async () => {
+      const [open] = await this.db.query(`SELECT 1 FROM goal WHERE user_id = $1 AND course_id = $2 AND status = 'active'`, [userId, course]);
+      if (open) throw new BadRequestException('Môn này đã có một mục tiêu đang theo đuổi. Hãy thêm môn khác, hoặc dùng mục tiêu hiện có.');
+      await this.db.query(`INSERT INTO goal (user_id, course_id, output, deadline, priority, horizon) VALUES ($1, $2, $3, $4, $5, $6)`, [
+        userId,
+        course,
+        output,
+        deadline,
+        priority,
+        horizon,
+      ]);
+    });
     return this.goals(userId, course);
   }
 
@@ -763,8 +777,6 @@ export class DataService {
     }));
   }
 
-  private readonly pyUrl = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
-
   /** The student's own document or a built-in one of the course (owner comes from the session, so another student's id is a 404). */
   private async ownDocument(userId: string, id: number): Promise<{ name: string; course_id: string }> {
     const [d] = await this.db.query<{ name: string; course_id: string }>('SELECT name, course_id FROM document WHERE id = $1 AND (owner_id = $2 OR owner_id IS NULL)', [id, userId]);
@@ -777,7 +789,7 @@ export class DataService {
     const q = new URLSearchParams({ owner: userId, course: d.course_id, doc: d.name, ...extra });
     let res: Response;
     try {
-      res = await fetch(`${this.pyUrl}/doc/${path}?${q}`, { signal: AbortSignal.timeout(20000) });
+      res = await aiFetch(`/doc/${path}?${q}`, { timeoutMs: 20_000 });
     } catch {
       throw new ServiceUnavailableException('Chưa kết nối được dịch vụ AI để hiển thị slide.');
     }
@@ -813,7 +825,7 @@ export class DataService {
   async documentText(userId: string, id: number) {
     const d = await this.scannedDocument(userId, id);
     const q = new URLSearchParams({ owner: userId, course: d.course_id, doc: d.name });
-    const res = await fetch(`${this.pyUrl}/doc/text?${q}`, { signal: AbortSignal.timeout(30000) }).catch(() => null);
+    const res = await aiFetch(`/doc/text?${q}`, { timeoutMs: 30_000 }).catch(() => null);
     if (!res) throw new ServiceUnavailableException('Chưa kết nối được dịch vụ AI.');
     if (!res.ok) throw new NotFoundException('Chưa có bản gốc PDF của tài liệu này.');
     // `content`, not `text`: the student's document is shown as it is, never translated with the VI | EN switch.
@@ -832,19 +844,8 @@ export class DataService {
 
   /** Call ai-service; errors are returned as {code, message} (FastAPI wraps them in `detail`). */
   private async callAi(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, timeoutMs = 120000): Promise<{ ok: boolean; status: number; data: any }> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(`${this.pyUrl}${path}`, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: controller.signal,
-      });
-      return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
-    } finally {
-      clearTimeout(timer);
-    }
+    const res = await aiFetch(path, { method, body, timeoutMs });
+    return { ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) };
   }
 
   async addDocument(userId: string, body: { name?: unknown; kind?: unknown; size?: unknown; contentB64?: unknown }, courseId?: string) {
@@ -862,17 +863,19 @@ export class DataService {
     };
     if (size > 20 * 1024 * 1024) return fail('File vượt quá 20 MB.');
     if (!content) throw new BadRequestException('Thiếu nội dung file.');
-    const dup = await this.db.query<{ shared: boolean }>(
-      `SELECT (owner_id IS NULL) AS shared FROM document WHERE (owner_id = $1 OR owner_id IS NULL) AND course_id = $2 AND name = $3 AND status <> 'failed'`,
-      [userId, course, name],
-    );
-    if (dup.some((d) => d.shared)) throw new BadRequestException('Tài liệu này đã có sẵn trong môn học, không cần tải lên.');
-    if (dup.length) throw new BadRequestException('Đã có tài liệu cùng tên. Hãy xoá bản cũ trước khi tải lại.');
-
-    const [doc] = await this.db.query<{ id: number }>(
-      `INSERT INTO document (owner_id, course_id, name, kind, status) VALUES ($1, $2, $3, $4, 'processing') RETURNING id`,
-      [userId, course, name, kind],
-    );
+    const doc = await this.db.alone(`document:${userId}`, async () => {
+      const dup = await this.db.query<{ shared: boolean }>(
+        `SELECT (owner_id IS NULL) AS shared FROM document WHERE (owner_id = $1 OR owner_id IS NULL) AND course_id = $2 AND name = $3 AND status <> 'failed'`,
+        [userId, course, name],
+      );
+      if (dup.some((d) => d.shared)) throw new BadRequestException('Tài liệu này đã có sẵn trong môn học, không cần tải lên.');
+      if (dup.length) throw new BadRequestException('Đã có tài liệu cùng tên. Hãy xoá bản cũ trước khi tải lại.');
+      const [created] = await this.db.query<{ id: number }>(
+        `INSERT INTO document (owner_id, course_id, name, kind, status) VALUES ($1, $2, $3, $4, 'processing') RETURNING id`,
+        [userId, course, name, kind],
+      );
+      return created;
+    });
     // owner comes from the login session; ai-service only accepts it from NestJS. "Reference material" goes into the trusted source group (course).
     let status = 'failed';
     let error: string | null = null;
@@ -946,6 +949,8 @@ export class DataService {
         await q(`UPDATE suggestion SET status = 'rejected' WHERE id = $1`, [id]);
         return { status: 'rejected' };
       }
+      // Before the plan is locked below: an edit of the same plan takes its locks in this order too.
+      await q(`SELECT pg_advisory_xact_lock(hashtext('plan:' || id)) FROM goal WHERE user_id = $1 AND course_id = $2 ORDER BY id`, [userId, s.course_id]);
       // The plan of the report's own course: a student with several courses has one active plan in each.
       const [active] = await q<PlanRow>(
         `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND g.course_id = $3 AND p.status = 'active' AND p.week_start <= $2 ORDER BY p.week_start DESC LIMIT 1 FOR UPDATE OF p`,
@@ -1047,6 +1052,7 @@ export class DataService {
     // The fixed busy hours are copied into busy_slot in the same transaction: the weekly plan and its validator read that table.
     const slots = parseBusySlots(data.busy_slots);
     await this.db.tx(async (q) => {
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`profile:${userId}`]); // the version number follows the last one saved
       await q(
         `INSERT INTO profile_version (user_id, version, data, origins, source_text, confirmed_at)
          SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, COALESCE($4, (SELECT source_text FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 1)), now()
