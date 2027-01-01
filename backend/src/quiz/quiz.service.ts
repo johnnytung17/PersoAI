@@ -4,8 +4,8 @@ import { today, appNow } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { nextCard } from './review';
 import { quizGoal, type QuizGoal } from './goal';
-import { chapterDocs, chapterNumbers, chapterShares, chaptersOf, isReview, isTest, namedCount, withoutChapters, type ChapterDoc } from './chapters';
-import { courseSections, focusOf, rankSections } from '../lessons/section-match';
+import { chapterDocs, chapterShares, chaptersIn, chaptersOf, courseChapters, isReview, isTest, namedCount, onlySessions, shares, withoutChapters, type ChapterDoc } from './chapters';
+import { courseSections, focusOf, MIN_SCORE, rankSections, subjectsOf } from '../lessons/section-match';
 
 type ItemRow = {
   id: number;
@@ -30,7 +30,7 @@ export type QuizFocus = { topics: string[]; today: number; earlier: number; othe
 /** A task over several chapters: each chapter's document, its share of the quiz and how many of that share are there. */
 export type QuizChapter = ChapterDoc & { quota: number; have: number };
 type Chapters = { list: QuizChapter[]; missing: number[]; test: boolean };
-type TaskRow = { course: string; minutes: number; material: string | null; title: string; goal: QuizGoal | null; chapters: number[]; test: boolean; named: number | null };
+type TaskRow = { course: string; minutes: number; material: string | null; title: string; goal: QuizGoal | null; chapters: number[]; /** The one chapter a reading task names: only to say so when it has no document. */ reads: number[]; docs: { id: number; name: string }[]; test: boolean; named: number | null };
 /** Share of an end-of-session quiz taken from the lesson of the day when earlier lessons of the week can be reviewed. */
 const TODAY_SHARE = 0.7;
 
@@ -105,10 +105,18 @@ export class QuizService {
     const goal = quizGoal({ title: t.title, output: t.output ?? '', criterion: t.done_criterion ?? '' });
     const text = `${t.title} ${t.output ?? ''}`;
     const test = isTest(text);
-    let chapters = chaptersOf(text);
+    const docs = await this.db.query<{ id: number; name: string }>(
+      `SELECT id, name FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL)
+        ORDER BY owner_id NULLS LAST, id DESC`,
+      [userId, t.course_id],
+    );
+    const available = courseChapters(docs);
+    const own = chaptersIn(t.title, available);
+    let chapters = own.length >= 2 ? own : chaptersOf(text);
     // One chapter counts when the task tests or reviews it as a whole; "Đọc chương 3" is about its own document.
-    if (!chapters.length && (isTest(t.title) || isReview(t.title))) chapters = chapterNumbers(t.title);
-    return { course: t.course_id, minutes: t.minutes, material: t.material, title: t.title, goal, chapters, test, named: test ? namedCount({ title: t.title, output: t.output ?? '' }) : null };
+    if (!chapters.length && (isTest(t.title) || isReview(t.title))) chapters = own;
+    const reads = chapters.length ? [] : own;
+    return { course: t.course_id, minutes: t.minutes, material: t.material, title: t.title, goal, chapters, reads, docs, test, named: test ? namedCount({ title: t.title, output: t.output ?? '' }) : null };
   }
 
   /** How many questions the task's quiz should have: the score or number it names, else by its length. */
@@ -118,13 +126,12 @@ export class QuizService {
 
   /** The documents of a task's chapters, and the chapters that have none; null for a task about one document. */
   private async chapterList(userId: string, t: TaskRow): Promise<{ found: ChapterDoc[]; missing: number[] } | null> {
-    if (!t.chapters.length) return null;
-    const docs = await this.db.query<{ id: number; name: string }>(
-      `SELECT id, name FROM document WHERE course_id = $2 AND status = 'indexed' AND kind <> 'own_work' AND (owner_id = $1 OR owner_id IS NULL)
-        ORDER BY owner_id NULLS LAST, id DESC`,
-      [userId, t.course],
-    );
-    const out = chapterDocs(t.chapters, docs);
+    if (!t.chapters.length) {
+      const read = chapterDocs(t.reads, t.docs);
+      return read.missing.length ? { found: [], missing: read.missing } : null;
+    }
+    const out = chapterDocs(t.chapters, t.docs);
+    if (t.chapters.length === 1) out.found = onlySessions(t.title, out.found);
     if (t.chapters.length === 1 && out.found.length > 1) {
       // "Ôn tập chương 4: JOIN" names one lesson of the chapter, so it stays with that lesson's document.
       const files = new Set(out.found.map((d) => d.id));
@@ -137,12 +144,15 @@ export class QuizService {
 
   /**
    * The questions of a task, for the session and for counting what is still missing. A test over chapters takes the same
-   * number from each; another task over chapters does too, but what one chapter lacks is made up from the rest.
+   * number from each; another task over chapters does too, but what one chapter lacks is made up from the rest. A task about
+   * two subjects taught in different documents ("ER và chuẩn hoá") takes the same number from each of those documents.
    */
-  private async choose(userId: string, taskId: number, t: TaskRow): Promise<{ rows: Picked[]; topics: string[]; chapters: Chapters | null }> {
+  private async choose(userId: string, taskId: number, t: TaskRow): Promise<{ rows: Picked[]; topics: string[]; chapters: Chapters | null; docIds?: number[] }> {
     const want = this.wantFor(t);
     const found = await this.chapterList(userId, t);
     if (!found?.found.length) {
+      const split = found ? null : await this.pickBySubject(userId, taskId, t, want);
+      if (split) return split;
       const { rows, topics } = await this.pickItems(userId, taskId, t, want);
       return { rows, topics, chapters: found && { list: [], missing: found.missing, test: false } };
     }
@@ -154,6 +164,25 @@ export class QuizService {
       rows.push(...(await this.pickItems(userId, taskId, t, want)).rows.filter((r) => !have.has(r.id)).slice(0, want - rows.length));
     }
     return { rows, topics: [], chapters: { list: found.found.map((d) => ({ ...d, quota: 0, have: 0 })), missing: found.missing, test: false } };
+  }
+
+  /** The questions of a task about several subjects, each from the document that teaches it; null when one document is enough. */
+  private async pickBySubject(userId: string, taskId: number, t: TaskRow, want: number): Promise<{ rows: Picked[]; topics: string[]; chapters: Chapters; docIds: number[] } | null> {
+    const sections = await courseSections(this.db, userId, t.course);
+    const among = chapterDocs(t.reads, t.docs).found.map((d) => d.name);
+    const subjects = subjectsOf({ title: withoutChapters(t.title), material: t.material }, sections, among);
+    if (!subjects.length) return null;
+    const rows: Picked[] = [];
+    const topics: string[] = [];
+    const quotas = shares(want, subjects.length);
+    for (const [i, s] of subjects.entries()) {
+      const got = await this.pickItems(userId, taskId, t, quotas[i], { ...s, skip: rows.map((r) => r.id) });
+      rows.push(...got.rows);
+      topics.push(...got.topics.slice(0, 2));
+    }
+    if (rows.length < want) rows.push(...(await this.pickItems(userId, taskId, t, want - rows.length, { skip: rows.map((r) => r.id) })).rows);
+    const list = subjects.map((s) => ({ n: 0, id: s.documentId, name: s.doc, quota: 0, have: 0 }));
+    return { rows, topics: topics.slice(0, 4), chapters: { list, missing: [], test: false }, docIds: list.map((d) => d.id) };
   }
 
   /**
@@ -201,7 +230,7 @@ export class QuizService {
   }
 
   /** `have` = questions of this task's course already usable now (the provided bank first), so only the rest is generated. */
-  async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; topicIds: number[]; count: number; have: number; chapters: QuizChapter[] | null }> {
+  async taskInfo(userId: string, taskId: number): Promise<{ course: string; material: string | null; topicIds: number[]; count: number; have: number; chapters: QuizChapter[] | null; docIds: number[] }> {
     if (!Number.isInteger(taskId)) throw new BadRequestException('Thiếu nhiệm vụ.');
     const t = await this.courseOfTask(userId, taskId);
     const count = this.wantFor(t);
@@ -209,7 +238,7 @@ export class QuizService {
     const chapters = chosen.chapters?.test ? chosen.chapters.list : null;
     const have = chapters ? chapters.reduce((n, c) => n + c.have, 0) : chosen.rows.length;
     const topics = await this.db.query<{ topic_id: number }>('SELECT topic_id FROM task_topic WHERE task_id = $1 ORDER BY topic_id', [taskId]);
-    return { course: t.course, material: t.material, topicIds: topics.map((r) => r.topic_id), count, have, chapters };
+    return { course: t.course, material: t.material, topicIds: topics.map((r) => r.topic_id), count, have, chapters, docIds: chosen.docIds ?? [] };
   }
 
   /**
@@ -221,19 +250,22 @@ export class QuizService {
    * document; they are left out of a task about another document.
    * Within each part the student's own uploaded questions come first, then reviewed ones, then AI-generated ones; stable for a given task.
    * Questions waiting in the redo queue are left out.
+   * `part` = one subject of the task (its words and its document), and the questions already chosen for the others.
    */
-  private async pickItems(userId: string, taskId: number, task: TaskRow, count: number): Promise<{ rows: Picked[]; topics: string[] }> {
+  private async pickItems(userId: string, taskId: number, task: TaskRow, count: number, part: { title?: string; documentId?: number; skip: number[] } = { skip: [] }): Promise<{ rows: Picked[]; topics: string[] }> {
     const { course } = task;
     const [t] = await this.db.query<{ plan_id: number; date: string; output: string | null; doc: number | null }>(
       `SELECT t.plan_id, t.date::text AS date, t.output, COALESCE((SELECT document_id FROM task_document WHERE task_id = t.id ORDER BY document_id LIMIT 1),
               (SELECT id FROM document WHERE owner_id IS NULL AND name = t.material ORDER BY id LIMIT 1)) AS doc FROM task t WHERE t.id = $1`,
       [taskId],
     );
+    if (t && part.documentId !== undefined) t.doc = part.documentId;
     const todayTopics = await this.db.query<{ id: number; name: string }>(`SELECT tp.id, tp.name FROM task_topic tt JOIN topic tp ON tp.id = tt.topic_id WHERE tt.task_id = $1 ORDER BY tp.id`, [taskId]);
     const todayIds = todayTopics.map((r) => r.id);
-    const ranked = rankSections({ title: task.title, output: t?.output }, await courseSections(this.db, userId, course)).filter((s) => t?.doc == null || s.documentId === t.doc);
+    const ranked = rankSections({ title: part.title ?? task.title, output: part.title ? null : t?.output }, await courseSections(this.db, userId, course)).filter((s) => t?.doc == null || s.documentId === t.doc);
     const lesson = focusOf(ranked);
-    const closest = ranked.map((s) => s.title);
+    // A weak match only shares a common word, so it does not decide which sections fill the quiz.
+    const closest = ranked.length && ranked[0].score >= MIN_SCORE ? ranked.map((s) => s.title) : [];
     const earlier = todayIds.length
       ? (await this.db.query<{ topic_id: number }>(
           `SELECT DISTINCT tt.topic_id FROM task k JOIN task_topic tt ON tt.task_id = k.id
@@ -259,7 +291,7 @@ export class QuizService {
                    (COALESCE(q.place->>'documentId', q.source->>'documentId') = $6::text) DESC NULLS LAST,
                    CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END,
                    ${bucket === 'other' ? `array_position($9::text[], q.place->>'topic') NULLS LAST,` : '($9::text[] IS NULL),'} md5(q.id::text || $2::text) LIMIT ${limit}`,
-        [userId, String(taskId), course, picked.map((p) => p.id), topics, t?.doc == null ? null : String(t.doc), bucket === 'today', lesson, closest],
+        [userId, String(taskId), course, [...part.skip, ...picked.map((p) => p.id)], topics, t?.doc == null ? null : String(t.doc), bucket === 'today', lesson, closest],
       );
       for (const r of rows) picked.push({ ...r, bucket });
     };

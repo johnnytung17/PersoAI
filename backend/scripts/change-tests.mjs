@@ -101,3 +101,56 @@ test('report: task ids written by the model become the task day; an id alone in 
   assert.equal(hideTaskIds('Task 683 is overdue; moving the task 683 to 01/01.', tasks, 'en'), 'The task of 29/12 is overdue; moving the task of 29/12 to 01/01.');
   assert.equal(hideTaskIds('Task 999 and 683 minutes stay as they are.', tasks, 'en'), 'Task 999 and 683 minutes stay as they are.');
 });
+
+test('report: counts that the data does not support are found, right ones are not', () => {
+  const { wrongNumbers, plainNarrative } = require('../dist/report/report-numbers.js');
+  const mk = (n, status, logged = 0) => Array.from({ length: n }, (_, i) => ({ id: i, date: '2027-01-01', title: 'x', minutes: 45, status, logged }));
+  const s = {
+    total: 6, done: 1, planned: 270, logged: 30, overdue: 0, missingDays: 0, logCount: 3,
+    quiz: [{ topic: 'GROUP BY', correct: 1, total: 3 }, { topic: 'SQL cơ bản', correct: 3, total: 7 }],
+    exercises: [], retest: { pending: 6, cleared: 0, escalated: 0 }, daily: [{ date: '2027-01-01', planned: 90, logged: 30 }],
+    planVersions: 1, roadmap: null, tasks: [...mk(1, 'done'), ...mk(2, 'in_progress', 15), ...mk(3, 'planned')],
+  };
+  // The first four are sentences the model really wrote.
+  for (const bad of [
+    'Hiện còn 6 nhiệm vụ chờ làm với 270 phút kế hoạch.',
+    'Còn 6 nhiệm vụ đang chờ kiểm tra lại (retest).',
+    'Hiện có 6 nhiệm vụ ôn lại đang chờ xử lý.',
+    'Một nhiệm vụ đang làm dở, còn 5 nhiệm vụ khác chưa bắt đầu.',
+    'Còn sáu nhiệm vụ chưa xong.',
+    'You still have 6 unfinished tasks.',
+    'GROUP BY làm đúng 2/3 câu.',
+    'Bạn đã học 45/270 phút.',
+    'Bạn có 2 nhiệm vụ quá hạn.',
+  ])
+    assert.ok(wrongNumbers(bad, s).length, bad);
+  for (const good of [
+    'Tuần 28/12 – 03/01 bạn hoàn thành 1/6 nhiệm vụ và ghi nhận 30/270 phút học.',
+    'Còn 5 nhiệm vụ chưa xong, trong đó 3 nhiệm vụ chưa bắt đầu và 2 nhiệm vụ đang làm.',
+    'GROUP BY làm đúng 1/3 câu, SQL cơ bản 3/7; có 6 câu cần làm lại.',
+    'Overdue since 01/02; GROUP BY was last seen on 12/28.',
+    'You completed 1 of 6 planned tasks and studied 30 of 270 minutes; 5 tasks are left.',
+    plainNarrative(s),
+  ])
+    assert.deepEqual(wrongNumbers(good, s), [], good);
+  assert.deepEqual(wrongNumbers('GROUP BY đúng 1/3 câu, thêm 25 phút cho 2 nhiệm vụ.', s, 'questions'), []);
+});
+
+test('plan: a chapter left out is sent back once; the good draft is kept when the repair is worse', async () => {
+  const { draftWeek } = require('../dist/plan/plan-draft.js');
+  const days = Array.from({ length: 7 }, (_, i) => ({ key: `d${i}`, short: 'T', full: `Ngày ${i}`, date: '', iso: `2026-11-0${i + 2}`, busy: [], tasks: [] }));
+  const input = (answers, calls) => ({
+    baseDays: days, usable: new Set(days.map((d) => d.iso)), budget: 300, deadline: '2026-12-20', docs: [], opts: {}, payload: {}, validate: true,
+    gaps: (tasks) => (tasks.some((t) => t.title.includes('chương 1')) ? [] : ['thiếu chương 1']),
+    callLlm: async (_s, user) => { calls.push(user); return { tasks: answers[Math.min(calls.length, answers.length) - 1] }; },
+  });
+  const t = (title, date = '2026-11-03') => ({ date, time: '19:00', minutes: 30, title, output: 'x', criteria: 'x', material: '' });
+  let calls = [];
+  let r = await draftWeek(new PlanValidatorService(), input([[t('Đọc chương 2')], [t('Đọc chương 1')]], calls));
+  assert.deepEqual([r.tasks[0].title, calls.length, r.fallbackNote], ['Đọc chương 1', 2, '']);
+  assert.match(calls[1], /thiếu chương 1/);
+  calls = [];
+  r = await draftWeek(new PlanValidatorService(), input([[t('Đọc chương 2')], [t('Đọc chương 1', '2026-12-30')]], calls));
+  assert.deepEqual([r.tasks[0].title, calls.length, r.problems], ['Đọc chương 2', 3, []]);
+  assert.match(r.fallbackNote, /thiếu chương 1/);
+});

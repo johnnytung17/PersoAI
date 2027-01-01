@@ -18,6 +18,8 @@ export type DraftInput = {
   validate: boolean;
   /** Moves the tasks into free time before they are checked (app only; not part of the RQ3 measurements). */
   place?: (tasks: DraftTask[]) => DraftTask[];
+  /** What the draft leaves out of the milestone (app only; not part of the RQ3 measurements). Sent back once, never blocks a plan. */
+  gaps?: (tasks: DraftTask[]) => string[];
   /** Calls the LLM with the system prompt and the <data> block; returns the parsed JSON. */
   callLlm: (system: string, user: string) => Promise<unknown>;
 };
@@ -100,14 +102,23 @@ export async function draftWeek(validator: PlanValidatorService, input: DraftInp
   const attempts: DraftAttempt[] = [];
   let tasks: DraftTask[] = [];
   let problems: string[] = [];
+  let gaps: string[] = [];
+  let passed: DraftTask[] | null = null; // a draft that only left something out: kept if its repair turns out worse
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const payload = { ...input.payload, ...(problems.length ? { problems } : {}) };
+    const payload = { ...input.payload, ...(problems.length || gaps.length ? { problems: [...problems, ...gaps] } : {}) };
     tasks = parseTasks(await input.callLlm(PLAN_SYSTEM, `<data>\n${JSON.stringify(payload)}\n</data>`));
     if (input.place) tasks = input.place(tasks);
     const r = checkDraft(validator, input, tasks);
     attempts.push({ attempt: attempt + 1, checks: r.checks });
     problems = r.problems;
-    if (!problems.length) break;
+    gaps = input.gaps?.(tasks) ?? [];
+    if (problems.length) continue;
+    if (!gaps.length || passed) break; // one repair for what was left out, no more
+    passed = tasks;
+  }
+  if (problems.length && passed) {
+    tasks = passed;
+    problems = [];
   }
   let fallbackNote = '';
   if (input.validate && problems.length && tasks.length) {
@@ -121,5 +132,6 @@ export async function draftWeek(validator: PlanValidatorService, input: DraftInp
       attempts.push({ attempt: attempts.length + 1, checks: r.checks, kind: 'fallback' });
     }
   }
+  for (const gap of tasks.length ? input.gaps?.(tasks) ?? [] : []) fallbackNote += ` · ${gap}`;
   return { tasks, attempts, problems, fallbackNote };
 }

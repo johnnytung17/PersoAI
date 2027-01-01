@@ -114,6 +114,32 @@ try {
     assert.deepEqual([s.chapters.missing, s.chapters.list, s.chapters.test], [[9], [], false]);
   });
 
+  for (const title of ['Ôn tập 3 chương đầu', 'Ôn chương I-III', 'Ôn tập chương 1 2 3', 'Ôn tập C1, C2, C3', 'Kiểm tra chương 1, 2 và 3 lần 2'])
+    await check(`đủ 3 chương: ${title}`, async () => {
+      const s = await session(mkTask(title, '', { minutes: 90 }));
+      assert.deepEqual(count(place(s.items).map(([doc]) => doc[7])), { 1: 5, 2: 5, 3: 5 });
+      assert.equal(s.chapters.list.length, 6);
+    });
+  await check('"toàn bộ môn học" có câu và slide của cả 5 chương', async () => {
+    const s = await session(mkTask('Ôn tập toàn bộ môn học', '', { minutes: 90 }));
+    assert.deepEqual(count(place(s.items).map(([doc]) => doc[7])), { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 });
+    assert.equal(s.chapters.list.length, 11);
+  });
+  await check('đọc một chương chưa có tài liệu cũng được báo', async () => assert.deepEqual((await session(mkTask('Đọc chương 6', ''))).chapters.missing, [6]));
+
+  /* ---------------- Two subjects in one task ---------------- */
+  for (const [title, doc, want] of [
+    ['Ôn lý thuyết mô hình ER và phụ thuộc hàm', 'Chapter3_session1.pdf', { 'Chapter2_session1.pdf': 5, 'Chapter3_session1.pdf': 5 }],
+    ['BCNF, sau đó JOIN hai bảng', 'Chapter3_session2.pdf', { 'Chapter3_session2.pdf': 5, 'Chapter4_session3.pdf': 5 }],
+  ])
+    await check(`hai chủ đề: ${title}`, async () => {
+      const s = await session(mkTask(title, doc));
+      assert.deepEqual(count(place(s.items).map(([d]) => d)), want);
+      assert.equal(new Set(s.items.map((i) => i.id)).size, 10);
+      assert.deepEqual(s.chapters.list.map((c) => c.name).sort(), Object.keys(want));
+      assert.deepEqual([s.chapters.test, s.chapters.missing], [false, []]);
+    });
+
   /* ---------------- Questions follow the lesson ---------------- */
   for (const [title, doc, re, min] of [
     ['Phép JOIN trong SQL', 'Chapter4_session3.pdf', /join/i, 8],
@@ -182,6 +208,17 @@ try {
     await new Promise((r) => setTimeout(r, 500));
     assert.equal((await opened(`&task=${a}`)).task.id, String(a));
     assert.match(JSON.stringify(await run('SELECT 2 AS hai')), /hai/);
+  });
+
+  /* ---------------- Deleting a goal ---------------- */
+  await check('xoá mục tiêu đã có báo cáo tuần; báo cáo vẫn đọc được', async () => {
+    const report = one(`INSERT INTO report (user_id, course_id, period_start, period_end, plan_id, snapshot, narrative, version) VALUES ('${uid}', 'csdl', '${monday(now)}', DATE '${monday(now)}' + 6, ${plan}, '{"quiz":[],"tasks":[],"logCount":1}', 'Nhận xét', 1) RETURNING id`);
+    psql(`INSERT INTO suggestion (report_id, title, reason, evidence_ids, diff, target, base_version_id, new_plan_id) VALUES (${report}, 's', 'r', '{}', '{"from":"a","to":"b"}', 'plan', ${plan}, ${plan})`);
+    const r = await call('DELETE', `/goals/${goal}`);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(one(`SELECT COUNT(*) FROM goal WHERE id = ${goal}`), '0');
+    const rep = (await call('GET', `/reports/${monday(now)}?course=csdl`)).json;
+    assert.deepEqual([rep.generated, rep.narrative, rep.suggestions.length], [true, 'Nhận xét', 1]);
   });
 } finally {
   psql(`DELETE FROM app_user WHERE email = '${EMAIL}'`);
