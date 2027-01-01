@@ -44,13 +44,14 @@ export class PlanValidatorService {
   check(week: PlanDayInput[], budget: number, deadline?: string | null, opts: ValidateOptions = {}): ValidationReport {
     const days = week.map((d) => ({ ...d, tasks: d.tasks.filter((t) => !t.missed) }));
     const tasks = days.flatMap((d) => d.tasks.map((t) => ({ t, d })));
+    const open = tasks.filter(({ t }) => !t.done); // finished work only counts as minutes: a rule cannot ask to change it
     const total = tasks.reduce((s, x) => s + (Number(x.t.minutes) || 0), 0);
     const checks: RuleCheck[] = [];
     const add = (c: RuleCheck) => checks.push(c);
     const list = (xs: string[]) => (xs.length ? xs.slice(0, 5).join('; ') + (xs.length > 5 ? ` (+${xs.length - 5})` : '') : undefined);
 
     // V1 Schema: every task has a title and minutes > 0 (and output + criterion in strict mode).
-    const missing = tasks.filter(
+    const missing = open.filter(
       ({ t }) => !t.title?.trim() || !(Number(t.minutes) > 0) || (opts.strictFields && (!t.output?.trim() || !t.criterion?.trim())),
     );
     add({
@@ -83,7 +84,7 @@ export class PlanValidatorService {
 
     // V4 Day capacity: minutes of each day ≤ free minutes of that day.
     const over = days
-      .map((d) => ({ d, used: d.tasks.reduce((s, t) => s + (Number(t.minutes) || 0), 0), cap: dayCapacity(d) }))
+      .map((d) => ({ d, used: d.tasks.filter((t) => !t.done).reduce((s, t) => s + (Number(t.minutes) || 0), 0), cap: dayCapacity(d) }))
       .filter((x) => x.used > 0 && x.used > x.cap);
     add({
       id: 'capacity',
@@ -113,7 +114,7 @@ export class PlanValidatorService {
 
     // V6 Deadline: no task on or after the goal's deadline (the exam day).
     if (deadline) {
-      const late = tasks.filter(({ d }) => d.iso && d.iso >= deadline);
+      const late = open.filter(({ d }) => d.iso && d.iso >= deadline);
       add({ id: 'deadline', rule: 'V6', ok: late.length === 0, blocking: true, label: late.length === 0 ? 'Trước hạn chót' : 'Có nhiệm vụ vào hoặc sau ngày hạn chót', detail: list(late.map(({ t, d }) => `${t.title} (${d.full})`)) });
     } else {
       add({ id: 'deadline', rule: 'V6', ok: true, blocking: false, skipped: true, label: 'Hạn chót: chưa kiểm tra (mục tiêu không có hạn)' });
@@ -122,7 +123,7 @@ export class PlanValidatorService {
     // V7 Ownership: a task's material must be one of the student's own documents for this course.
     if (opts.ownedDocs) {
       const owned = new Set(opts.ownedDocs);
-      const foreign = tasks.filter(({ t }) => t.material && !owned.has(t.material));
+      const foreign = open.filter(({ t }) => t.material && !owned.has(t.material));
       add({ id: 'owner', rule: 'V7', ok: foreign.length === 0, blocking: true, label: foreign.length === 0 ? 'Tài liệu thuộc người dùng' : 'Có tài liệu không thuộc người dùng', detail: list(foreign.map(({ t }) => `${t.title}: "${t.material}"`)) });
     }
 

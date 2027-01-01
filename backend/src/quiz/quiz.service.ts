@@ -595,7 +595,7 @@ export class QuizService {
   }
 
   /** The copy of a task in the version of the plan in use now; the task itself when there is none. */
-  private async currentTask(userId: string, taskId: number): Promise<number> {
+  async currentTask(userId: string, taskId: number): Promise<number> {
     const [t] = await this.db.query<{ id: number }>(
       `WITH RECURSIVE copies AS (
          SELECT t.id, p.status FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2
@@ -606,13 +606,13 @@ export class QuizService {
     return t?.id ?? taskId;
   }
 
-  /** Results already stored for this task with exactly these questions (a redo: today); null when there are none. */
-  private async alreadyStored(userId: string, taskId: number, kind: string, answers: Answer[], q: Tx = (sql, params) => this.db.query(sql, params)): Promise<{ itemId: string; correct: boolean }[] | null> {
+  /** Results already stored for this task with exactly these questions (a redo or a practice round: today); null when there are none. */
+  private async alreadyStored(userId: string, taskId: number | null, kind: string, answers: Answer[], q: Tx = (sql, params) => this.db.query(sql, params)): Promise<{ itemId: string; correct: boolean }[] | null> {
     const ids = answers.map((a) => a.itemId).sort((a, b) => a - b);
     const rows = await q<{ item_id: number; correct: boolean }>(
       `SELECT a.item_id, a.correct FROM quiz_attempt a WHERE a.session_id = (
          SELECT s.id FROM quiz_session s JOIN quiz_attempt x ON x.session_id = s.id
-          WHERE s.user_id = $1 AND s.task_id = $2 AND s.kind = $3 AND (s.kind = 'end_of_session' OR (s.finished_at ${VN})::date = $4::date)
+          WHERE s.user_id = $1 AND s.task_id IS NOT DISTINCT FROM $2::int AND s.kind = $3 AND (s.kind = 'end_of_session' OR (s.finished_at ${VN})::date = $4::date)
           GROUP BY s.id HAVING array_agg(x.item_id ORDER BY x.item_id) = $5::int[] ORDER BY s.id DESC LIMIT 1)
        ORDER BY a.id`,
       [userId, taskId, kind, today(), ids],
@@ -670,6 +670,8 @@ export class QuizService {
     const results = await this.db.tx(async (q) => {
       // One finish at a time per student: a double click must not record the same answers twice.
       await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`practice:${userId}`]);
+      const stored = await this.alreadyStored(userId, null, 'practice', answers, q); // sent again because the reply was lost
+      if (stored) return stored;
       const again = await q(
         `SELECT 1 FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id
           WHERE s.user_id = $1 AND s.kind = 'practice' AND a.item_id = ANY($2) AND (a.created_at ${VN})::date = $3::date LIMIT 1`,

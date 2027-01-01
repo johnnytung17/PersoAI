@@ -11,6 +11,8 @@ import { BankPractice } from "@/components/study/BankPractice";
 import { QuestionBankPanel } from "@/components/study/QuestionBankPanel";
 import { apiOrError } from "@/lib/api";
 import { useCourseChoice } from "@/lib/courses";
+import { useDemo } from "@/lib/demo";
+import { forgetRound, keepRound, unsavedRounds, type PracticeRound } from "@/lib/kept";
 import type { QuizItem } from "@/lib/mock";
 
 import type { Pair } from "@/lib/i18n";
@@ -51,6 +53,11 @@ export function StudyView() {
   const [bankOpen, setBankOpen] = useState(false);
   const [results, setResults] = useState<QuizResult[] | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const { user } = useDemo();
+  const email = user.email;
+  const [unsaved, setUnsaved] = useState<PracticeRound[]>([]); // finished rounds the server does not have yet, also from an earlier visit
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setUnsaved(email ? unsavedRounds(email) : []), [email]);
   const top = useRef<HTMLDivElement>(null);
   // The course on screen when a request started: an answer for another course is dropped.
   const current = useRef(courseId);
@@ -141,19 +148,47 @@ export function StudyView() {
 
   async function finish(rs: QuizResult[]) {
     setResults(rs);
-    await save(rs);
+    const round = { id: `${Date.now()}`, course: quiz?.all ? "all" : courseId, results: rs };
+    setUnsaved((list) => [...list, round]);
+    if (email) keepRound(email, round); // before the request: closing the page while it runs must not lose it
+    await save([round]);
   }
 
-  async function save(rs: QuizResult[]) {
+  function drop(id: string) {
+    if (email) forgetRound(email, id);
+    setUnsaved((list) => list.filter((r) => r.id !== id));
+  }
+
+  /** Each round is sent on its own, so one the server refuses does not hold back the others. */
+  async function save(rounds: PracticeRound[]) {
     const course = courseId;
     setSaveError(null);
-    const answers = rs.filter((r) => !r.flagged).map((r) => ({ itemId: Number(r.id), choice: r.choice, hintUsed: r.hintUsed }));
-    if (answers.length) {
-      const r = await apiOrError("/study/finish", { method: "POST", body: { course: quiz?.all ? "all" : course, answers } });
-      if (r.error) return setSaveError(r.error);
+    setSaving(true);
+    for (const round of rounds) {
+      const answers = round.results.filter((r) => !r.flagged).map((r) => ({ itemId: Number(r.id), choice: r.choice, hintUsed: r.hintUsed }));
+      const r = answers.length ? await apiOrError("/study/finish", { method: "POST", body: { course: round.course, answers } }) : null;
+      if (r?.error) setSaveError(r.error);
+      else drop(round.id);
     }
+    setSaving(false);
     await load(course);
   }
+
+  const saveBanner = unsaved.length > 0 && !saving && (
+    <div className="mb-5 flex flex-wrap items-center gap-3 rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+      <span className="min-w-[220px] flex-1">
+        {tr(`Có ${unsaved.length} bài luyện chưa lưu được nên chưa tính vào điểm mạnh và lịch ôn.`, `${unsaved.length} practice ${unsaved.length === 1 ? "round is" : "rounds are"} not saved, so they do not count towards your strengths and review schedule.`)} {saveError}
+      </span>
+      <button type="button" className="btn-secondary px-3 py-1.5" onClick={() => void save(unsaved)}>
+        {tr("Lưu lại", "Save again")}
+      </button>
+      {saveError && (
+        <button type="button" className="btn-ghost px-3 py-1.5" onClick={() => unsaved.forEach((r) => drop(r.id))}>
+          {tr("Bỏ kết quả này", "Discard")}
+        </button>
+      )}
+    </div>
+  );
 
   if (courses === undefined) return <Plain>{tr("Đang tải…", "Loading…")}</Plain>;
   if (courses === null) return <Plain card>{tr("Không kết nối được máy chủ nên chưa tải được dữ liệu luyện tập. Hãy thử tải lại trang.", "Cannot reach the server, so practice data is not loaded. Try reloading the page.")}</Plain>;
@@ -182,14 +217,7 @@ export function StudyView() {
         ) : (
           <div className="space-y-4">
             <QuizSummary results={results} wrongNote={tr("vào lịch ôn: làm lại từ ngày mai, trả lời đúng thì hỏi lại sau 3, 7 rồi 16 ngày.", "they go to the review schedule: redo from tomorrow; a correct answer is asked again after 3, 7, then 16 days.")} />
-            {saveError && (
-              <p className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
-                {tr("Chưa lưu được kết quả:", "Results not saved:")} {saveError}{" "}
-                <button type="button" className="font-semibold underline" onClick={() => void save(results)}>
-                  {tr("Lưu lại", "Save again")}
-                </button>
-              </p>
-            )}
+            {saveBanner}
             <button type="button" className="btn-primary" onClick={() => setQuiz(null)}>
               {tr("Xem điểm mạnh và phần cần ôn", "See strengths and what to review")}
             </button>
@@ -249,6 +277,7 @@ export function StudyView() {
   return (
     <div ref={top} className="scroll-mt-32">
       {head}
+      {saveBanner}
       {due && (
         <section aria-label={tr("Việc cần ôn hôm nay", "To review today")} className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border-l-4 border-amber-500 bg-amber-50 px-4 py-3">
           <RotateCcw className="h-5 w-5 shrink-0 text-amber-700" aria-hidden />

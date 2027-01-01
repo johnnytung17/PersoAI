@@ -15,7 +15,8 @@ import { serverText } from "@/lib/serverText";
 
 const STATUS_TEXT: Record<LogStatus, Pair> = { Xong: ["Xong", "Done"], "Đang làm": ["Đang làm", "In progress"], "Bỏ qua": ["Bỏ qua", "Skipped"] };
 
-export type Task = typeof mockTask & { id: string };
+/** `earlierIds`: the same task in earlier versions of the plan, newest first. */
+export type Task = typeof mockTask & { id: string; earlierIds?: string[] };
 /** A task of the open week, in date order. */
 export type WeekTask = { id: string; title: string; minutes: number; day: string; date: string; current: boolean; dueToday: boolean; state: "done" | "skipped" | "overdue" | "today" | "next" };
 export type TodayCourse = { courseId: string; courseName: string; tasksToday: number; openToday: number };
@@ -356,11 +357,15 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
   const [minutes, setMinutes] = useState(String(task.minutes));
   const [note, setNote] = useState("");
   const [submitted, setSubmitted] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     if (live) {
+      setSaving(true);
       const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: task.id, status, minutes: Number(minutes), note } });
+      setSaving(false);
       if (error) return toast.show(error);
     }
     toast.show(tr("Đã ghi nhật ký", "Log saved"));
@@ -370,9 +375,9 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
   return (
     <form onSubmit={save} className="space-y-5">
       <LogFields idPrefix="log" status={status} setStatus={setStatus} minutes={minutes} setMinutes={setMinutes} note={note} setNote={setNote} submitted={submitted} setSubmitted={setSubmitted} />
-      <button type="submit" className="btn-primary">
+      <button type="submit" className="btn-primary" disabled={saving}>
         <NotebookPen className="h-4 w-4" aria-hidden />
-        {tr("Lưu nhật ký", "Save log")}
+        {saving ? tr("Đang lưu…", "Saving…") : tr("Lưu nhật ký", "Save log")}
       </button>
     </form>
   );
@@ -387,12 +392,15 @@ export function WeekPanel({ week, hasFree, reload, onOpen }: { week: WeekTask[];
   const [minutes, setMinutes] = useState("30");
   const [note, setNote] = useState("");
   const [missing, setMissing] = useState<WeekTask | null>(null);
+  const [saving, setSaving] = useState(false);
   const link = "focus-ring rounded text-sm font-semibold text-indigo-600 hover:underline";
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!target) return;
+    if (!target || saving) return;
+    setSaving(true);
     const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: target.id, status, minutes: Number(minutes), note } });
+    setSaving(false);
     if (error) return toast.show(error);
     await reload();
     toast.show(tr(`Đã ghi nhật ký muộn cho "${target.title}"`, `Late log saved for "${target.title}"`));

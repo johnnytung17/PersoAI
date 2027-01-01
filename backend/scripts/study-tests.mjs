@@ -151,7 +151,8 @@ async function body(a, b, uid, created) {
   const cheat = answers.map((x) => ({ ...x, choice: keyOf(x.itemId) }));
   const fin = await a.call('POST', '/study/finish', { course, answers: cheat });
   check('Lưu kết quả; câu đã khoá không đổi lại thành đúng được', fin.status === 200 && fin.json.wrong === 1 && fin.json.correct === items.length - 1, JSON.stringify(fin.json)?.slice(0, 160));
-  check('Nộp lại cùng bài trong ngày → 409', (await a.call('POST', '/study/finish', { course, answers })).status === 409);
+  const sentAgain = await a.call('POST', '/study/finish', { course, answers });
+  check('Nộp lại cùng bài trong ngày → trả kết quả cũ, không tính hai lần', sentAgain.status < 300 && sentAgain.json.results.length === answers.length && Number(psql(`SELECT COUNT(*) FROM quiz_session WHERE user_id = '${uid}' AND kind = 'practice'`)) === 1, JSON.stringify(sentAgain.json));
 
   section('Điểm mạnh / yếu và làm lại');
   const ov2 = (await a.call('GET', `/study/overview${q}`)).json;

@@ -1,9 +1,11 @@
 "use client";
 
 import { ArrowRight, ChevronDown, Circle, Lightbulb, Loader2, MessageSquare, MessageSquareText, Pencil } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiOrError } from "@/lib/api";
+import { useDemo } from "@/lib/demo";
 import { useLang } from "@/lib/i18n";
+import { keepWritten, readWritten } from "@/lib/kept";
 import { Workspace, type WorkView } from "@/components/practice/Workspace";
 import type { Lesson } from "./LessonView";
 import { Rich } from "./Rich";
@@ -21,11 +23,20 @@ const MET = {
 };
 
 // The written exercises of one lesson in the same frame as the SQL practice. Nothing is graded: a question is
-// untouched, being written, or commented on. Answers and comments live here until the page is left.
+// untouched, being written, or commented on. Answers and the last comments are kept in this browser; the server stores neither.
 export function WrittenPanel({ exercises, sections }: { exercises: Lesson["exercises"]; sections: Lesson["sections"] }) {
   const { tr } = useLang();
   const [index, setIndex] = useState(0);
-  const [entries, setEntries] = useState<Record<string, Entry>>({});
+  const { user } = useDemo();
+  const email = user.email;
+  // What an earlier visit left, and on top of it what changed since the page opened.
+  const earlier = useMemo(() => Object.fromEntries(exercises.map((x) => [x.ref, (email && readWritten<Entry>(email, x.ref)) || { answer: "" }])), [exercises, email]);
+  const [changed, setEntries] = useState<Record<string, Entry>>({});
+  const entries: Record<string, Entry> = { ...earlier, ...changed };
+  useEffect(() => {
+    if (!email) return;
+    for (const [ref, { answer, result }] of Object.entries(changed)) keepWritten(email, ref, answer.trim() || result ? { answer, result } : null);
+  }, [email, changed]);
   const [view, setView] = useState<WorkView>("problem");
   const [hintOpen, setHintOpen] = useState(false);
   const [sending, setSending] = useState<string | null>(null); // one at a time: the server refuses a second one
@@ -38,7 +49,7 @@ export function WrittenPanel({ exercises, sections }: { exercises: Lesson["exerc
   const commented = exercises.filter((x) => entries[x.ref]?.result).length;
   const promptId = `${exercise.ref}-prompt`;
 
-  const patch = (ref: string, change: Partial<Entry>) => setEntries((all) => ({ ...all, [ref]: { ...(all[ref] ?? { answer: "" }), ...change } }));
+  const patch = (ref: string, change: Partial<Entry>) => setEntries((all) => ({ ...all, [ref]: { ...(all[ref] ?? earlier[ref] ?? { answer: "" }), ...change } }));
 
   function pick(i: number) {
     setIndex(i);
@@ -56,6 +67,7 @@ export function WrittenPanel({ exercises, sections }: { exercises: Lesson["exerc
       patch(ref, { error: res.error });
       return;
     }
+    if (email) keepWritten(email, ref, { answer, result: res.data }); // also when the page was left while the AI was writing
     patch(ref, { result: res.data });
     setLeft(res.data.left);
     setView("result");

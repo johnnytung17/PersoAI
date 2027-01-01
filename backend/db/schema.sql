@@ -602,6 +602,10 @@ ALTER TABLE mentor_message DROP CONSTRAINT IF EXISTS mentor_message_content_chec
 ALTER TABLE mentor_message ADD CONSTRAINT mentor_message_content_check
   CHECK (char_length(body) <= 1000 AND (char_length(body) >= 1 OR image IS NOT NULL) AND ((image IS NULL) = (image_type IS NULL)));
 
+-- When the log was written (empty for logs made before this column): the same log twice within a minute is stored once.
+ALTER TABLE study_log ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ;
+ALTER TABLE study_log ALTER COLUMN created_at SET DEFAULT clock_timestamp();
+
 -- A task copied into a new plan version points at the task it came from, so its progress follows when the version is confirmed.
 ALTER TABLE task ADD COLUMN IF NOT EXISTS copied_from INT REFERENCES task(id) ON DELETE SET NULL;
 

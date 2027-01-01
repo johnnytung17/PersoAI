@@ -10,7 +10,7 @@ import { courseSections, documentTopics, materialFor, subjectsOf, type CourseSec
 import { StudyService } from '../study/study.service';
 import { InsightsService } from '../insights/insights.service';
 import { ScheduleService } from '../schedule/schedule.service';
-import { freeRanges, placeTasks, subtract, toMin, toTime, totalMinutes } from '../schedule/slots';
+import { findStart, freeRanges, placeTasks, subtract, toMin, toTime, totalMinutes } from '../schedule/slots';
 
 
 /** Added to PLAN_SYSTEM by the app only, so the prompt measured in RQ3 stays as it was. */
@@ -18,6 +18,9 @@ const MATERIAL_RULE = '\n- "documentTopics" cho biết mỗi file trong "documen
 
 /** Only for a milestone that names chapters. */
 const COVER_RULE = '\n- "mustCover" là các chương của cột mốc: mỗi chương phải có ít nhất một nhiệm vụ dùng một file của chương đó, không bỏ chương nào.';
+
+/** Only when the week already has work the student did. */
+const KEPT_RULE = '\n- "kept" là các nhiệm vụ được giữ nguyên trong kế hoạch tuần này ("done": đã làm xong). KHÔNG đưa chúng vào "tasks" và không xếp lại nội dung đã xong; chỉ xếp phần còn lại của cột mốc.';
 
 @Injectable()
 export class PlanGeneratorService {
@@ -70,7 +73,8 @@ export class PlanGeneratorService {
     const { goal, weekStart, ms } = await this.target(userId, courseId, week);
     const budget = await this.schedule.budget(userId, weekStart);
     const { otherMinutes } = await this.data.validationContext(userId, { id: 0, goal_id: goal.id, week_start: weekStart });
-    const used = otherMinutes ?? 0;
+    const keep = await this.data.tasksToKeep(goal.id, weekStart);
+    const used = (otherMinutes ?? 0) + (keep?.tasks ?? []).reduce((s, t) => s + (t.status === 'skipped' ? 0 : t.minutes), 0);
     return { weekStart, budget, used, left: Math.max(0, budget - used), needed: ms.target_minutes };
   }
 
@@ -93,6 +97,15 @@ export class PlanGeneratorService {
     const budget = await this.schedule.budget(userId, weekStart);
     // The week with busy hours, drawn free hours and the tasks of the student's other courses.
     const baseDays = await this.schedule.week(userId, weekStart, { goalId: goal.id });
+    // What the student already did this week (and make-up sessions they chose) stays in the new plan; its hours are taken.
+    const keep = await this.data.tasksToKeep(goal.id, weekStart);
+    const kept = (keep?.tasks ?? []).filter((t) => t.status !== 'skipped');
+    const keptMinutes = kept.reduce((s, t) => s + t.minutes, 0);
+    for (const t of kept) {
+      const day = baseDays.find((d) => d.iso === t.date);
+      const at = !day || t.status === 'done' ? null : t.start_time ? toMin(t.start_time) : findStart(freeRanges(day), t.minutes, null);
+      if (at !== null) day!.busy.push({ label: t.title, start: toTime(at), end: toTime(Math.min(at + t.minutes, 24 * 60 - 1)) });
+    }
     // Days the plan may use: from today to Sunday, before the goal deadline, not a rest day, with some free time.
     // The model gets every hour outside the free time as busy, so it needs no extra rule for the hours the student drew.
     const dayInfos = baseDays.map((d, i) => {
@@ -109,18 +122,21 @@ export class PlanGeneratorService {
 
     const context = await this.data.validationContext(userId, { id: 0, goal_id: goal.id, week_start: weekStart });
     // V3 counts the minutes of the student's other courses this week, so the model gets only what is left of the budget.
-    const left = Math.max(0, budget - (context.otherMinutes ?? 0));
+    const left = Math.max(0, budget - (context.otherMinutes ?? 0) - keptMinutes);
+    if (left < 15 && keptMinutes)
+      throw new BadRequestException(`Quỹ giờ tuần này đã dùng hết (${(context.otherMinutes ?? 0) + keptMinutes}/${budget} phút, gồm ${keptMinutes} phút nhiệm vụ đã làm hoặc đã hẹn làm bù của môn này). Hãy thêm quỹ giờ cho tuần này.`);
     if (left < 15) throw new BadRequestException(`Quỹ giờ tuần này đã dùng hết cho môn khác (${context.otherMinutes}/${budget} phút). Hãy thêm quỹ giờ cho tuần này hoặc bớt nhiệm vụ môn khác.`);
     // With several courses being studied, each gets its share of the budget (priority, deadline), so the first one planned does not take it all.
     const shares = await this.schedule.shares(userId, budget);
     // When the student added minutes to this week, the course may use all that is left.
     const added = (await this.schedule.weekBudget(userId, weekStart)) !== null;
-    const share = shares.size > 1 && !added ? Math.max(30, shares.get(course) ?? left) : left;
-    const target = Math.min(ms.target_minutes, left, share);
+    const share = shares.size > 1 && !added ? Math.max(30, (shares.get(course) ?? left + keptMinutes) - keptMinutes) : left;
+    const target = Math.min(Math.max(30, ms.target_minutes - keptMinutes), left, share);
     const measured = await this.measuredWeaknesses(userId, course);
     const sections = await courseSections(this.db, userId, course);
     const topics = documentTopics(sections);
-    const cover = milestoneChapters(`${ms.topic ?? ''}. ${ms.output}`, docs);
+    const keptDrafts = kept.map((t) => ({ date: t.date, time: null, minutes: t.minutes, title: t.title, output: '', criteria: '', material: t.material ?? '' }));
+    const cover = milestoneChapters(`${ms.topic ?? ''}. ${ms.output}`, docs).filter((c) => !kept.length || missingChapters([c.chapter], keptDrafts, sections, docs).length);
 
     // PLN-04: the first draft plus at most 2 repairs, then code reduces the scope (plan-draft.ts, shared with the RQ3 harness).
     // With the validator switched off (RQ3 baseline) the first draft is kept as it is; its checks are still logged.
@@ -128,10 +144,10 @@ export class PlanGeneratorService {
     const draft = await draftWeek(this.validator, {
       baseDays,
       usable,
-      budget,
+      budget: budget - keptMinutes,
       deadline: goal.deadline,
       docs: docs.map((d) => d.name),
-      opts: { ...context, strictFields: true, strictFree: true },
+      opts: { ...context, milestone: context.milestone && { ...context.milestone, minutes: Math.max(0, context.milestone.minutes - keptMinutes) }, strictFields: true, strictFree: true },
       validate,
       // Code has the last word on the hours: every task is moved into free time (the RQ3 harness does not pass this step).
       place: validate ? (tasks) => placeTasks(baseDays, usable, withMaterials(tasks, sections, docs), { date: now, minute: toMin(appNow().slice(11, 16)) }) : undefined,
@@ -149,9 +165,10 @@ export class PlanGeneratorService {
         documents: docs.map((d) => d.name),
         ...(topics ? { documentTopics: topics } : {}),
         ...(cover.length ? { mustCover: cover } : {}),
+        ...(kept.length ? { kept: kept.map((t) => ({ date: t.date, title: t.title, minutes: t.minutes, done: t.status === 'done' })) } : {}),
         days: dayInfos.filter((d) => d.usable).map((d) => ({ date: d.date, weekday: d.weekday, busy: d.busy })),
       },
-      callLlm: async (system, user) => (await this.llm.json(userId, 'plan_week', system + (topics ? MATERIAL_RULE : '') + (cover.length ? COVER_RULE : ''), user, 3500)).data,
+      callLlm: async (system, user) => (await this.llm.json(userId, 'plan_week', system + (topics ? MATERIAL_RULE : '') + (cover.length ? COVER_RULE : '') + (kept.length ? KEPT_RULE : ''), user, 3500)).data,
     });
     const { tasks, attempts, problems, fallbackNote } = draft;
     if (!tasks.length) throw new BadGatewayException('AI chưa xếp được nhiệm vụ hợp lệ. Bạn thử lại nhé.');
@@ -162,7 +179,7 @@ export class PlanGeneratorService {
       const [{ max }] = await q<{ max: number | null }>(`SELECT MAX(version) AS max FROM plan WHERE goal_id = $1 AND week_start = $2`, [goal.id, weekStart]);
       const [plan] = await q<{ id: number }>(
         `INSERT INTO plan (goal_id, version, profile_version_id, status, week_start, budget_minutes, note) VALUES ($1, $2, $3, 'draft', $4, $5, $6) RETURNING id`,
-        [goal.id, (max ?? 0) + 1, profile.id, weekStart, budget, `AI soạn từ cột mốc tuần ${ms.week_index} của lộ trình (${ddmm(weekStart)})${validate ? '' : ' · validator tắt (thí nghiệm RQ3)'}${fallbackNote}`],
+        [goal.id, (max ?? 0) + 1, profile.id, weekStart, budget, `AI soạn từ cột mốc tuần ${ms.week_index} của lộ trình (${ddmm(weekStart)})${keep ? ` · Giữ lại ${keep.tasks.length} nhiệm vụ đã làm, đã bỏ lỡ hoặc đã hẹn làm bù` : ''}${validate ? '' : ' · validator tắt (thí nghiệm RQ3)'}${fallbackNote}`],
       );
       for (const t of tasks) {
         const [row] = await q<{ id: number }>(
@@ -172,6 +189,7 @@ export class PlanGeneratorService {
         const doc = docs.find((d) => d.name === t.material);
         if (doc) await q(`INSERT INTO task_document (task_id, document_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [row.id, doc.id]);
       }
+      if (keep) await this.data.copyTasks(q, { id: keep.planId, status: 'active' }, plan.id, keep.tasks.map((t) => t.id));
       for (const a of attempts) {
         await q(
           `INSERT INTO plan_validation_run (user_id, plan_id, draft_kind, attempt, results, passed) VALUES ($1, $2, 'plan', $3, $4, $5)`,

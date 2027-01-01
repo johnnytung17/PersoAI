@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { appNow, addDays, daysBetween, ddmm, ddmmyyyy, isoWeekday, parseDeadline, today, weekStartOf, WEEKDAY, WEEKDAY_SHORT } from '../common/dates';
 import { DbService } from '../db/db.service';
@@ -60,6 +60,14 @@ type TaskRow = {
   status: string;
   copied_from: number | null;
 };
+type Tx = <R extends object>(sql: string, params?: unknown[]) => Promise<R[]>;
+/** The copies `n` in plan $2 of the tasks `o` of plan $1 ($3 = status of plan $1, $4 = only these tasks): a copy of a draft's task points at the task the draft was made from. */
+const COPY_OF = `task n JOIN task o ON o.plan_id = $1 AND n.copied_from = CASE WHEN $3 = 'draft' THEN COALESCE(o.copied_from, o.id) ELSE o.id END AND ($4::int[] IS NULL OR o.id = ANY($4))`;
+/** What a student did for a task; it moves to the task's copy when a new version of the plan is confirmed. */
+const PROGRESS_TABLES = ['study_log', 'quiz_session', 'exercise_attempt', 'code_attempt', 'interaction', 'notification', 'mentor_message'];
+/** A task that a new version of the plan must not lose: started, finished, missed, or a make-up session the student chose. */
+const WORTH_KEEPING = `(t.status <> 'planned' OR t.makeup_of IS NOT NULL OR EXISTS (SELECT 1 FROM study_log l WHERE l.task_id = t.id) OR EXISTS (SELECT 1 FROM quiz_session s WHERE s.task_id = t.id))`;
+export type KeptTask = { id: number; date: string; start_time: string | null; minutes: number; title: string; material: string | null; status: string };
 type PlanRow = { id: number; goal_id: number; version: number; status: string; week_start: string; budget_minutes: number; note: string | null; created_at: Date };
 
 @Injectable()
@@ -112,6 +120,14 @@ export class DataService {
     const done = tasks.filter((t) => t.status === 'done').length;
     const due = tasks.filter((t) => t.date === now);
     const current = due.find((t) => t.id === asked?.id) ?? due.find((t) => t.status !== 'done' && t.status !== 'skipped') ?? due[0] ?? null;
+    // The same task in earlier versions of the plan, newest first: the browser kept its steps and answers under those ids.
+    const earlier = current
+      ? await this.db.query<{ id: number }>(
+          `WITH RECURSIVE up AS (SELECT copied_from AS id FROM task WHERE id = $1 UNION SELECT t.copied_from FROM up JOIN task t ON t.id = up.id)
+           SELECT id FROM up WHERE id IS NOT NULL ORDER BY id DESC`,
+          [current.id],
+        )
+      : [];
     return {
       hasPlan: true,
       dateLabel,
@@ -121,6 +137,7 @@ export class DataService {
       weekLabel: `Tuần ${n} · ${done}/${tasks.length} nhiệm vụ xong`,
       task: current && {
         id: String(current.id),
+        earlierIds: earlier.map((e) => String(e.id)),
         title: current.title,
         minutes: current.minutes,
         status: TASK_STATUS[current.status],
@@ -153,23 +170,34 @@ export class DataService {
   }
 
   async addLog(userId: string, body: { taskId?: unknown; status?: unknown; minutes?: unknown; note?: unknown }) {
-    const taskId = Number(body.taskId);
+    const sentFor = Number(body.taskId);
     const status = LOG_STATUS_IN[String(body.status)];
     const minutes = Number(body.minutes);
-    if (!Number.isInteger(taskId)) throw new BadRequestException('Nhật ký phải gắn với một nhiệm vụ.');
+    if (!Number.isInteger(sentFor)) throw new BadRequestException('Nhật ký phải gắn với một nhiệm vụ.');
     if (!status) throw new BadRequestException('Trạng thái không hợp lệ.');
     if (!Number.isFinite(minutes) || minutes < 0 || minutes > 600) throw new BadRequestException('Số phút phải từ 0 đến 600.');
+    const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
+    const owned = await this.db.query<{ id: number; course_id: string }>(
+      `SELECT t.id, g.course_id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
+      [sentFor, userId],
+    );
+    if (!owned.length) throw new NotFoundException('Không tìm thấy nhiệm vụ.');
+    // Wrong quiz answers of an earlier day must be redone before a new session can be logged (409 otherwise).
+    await this.quiz.assertNoBlocking(userId, owned[0].course_id);
+    // A page opened before the plan got a new version still sends the old task.
+    const taskId = await this.quiz.currentTask(userId, sentFor);
     return this.db.tx(async (q) => {
-      const owned = await q<{ id: number; course_id: string }>(
-        `SELECT t.id, g.course_id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
-        [taskId, userId],
+      // One log at a time per student; the same log again within a minute is a double click or a retry, not a second session.
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`log:${userId}`]);
+      const [same] = await q<{ id: number }>(
+        `SELECT id FROM study_log WHERE task_id = $1 AND user_id = $2 AND date = $3 AND minutes = $4 AND status = $5 AND note IS NOT DISTINCT FROM $6
+           AND created_at > clock_timestamp() - interval '1 minute' ORDER BY id DESC LIMIT 1`,
+        [taskId, userId, today(), minutes, status, note],
       );
-      if (!owned.length) throw new NotFoundException('Không tìm thấy nhiệm vụ.');
-      // Wrong quiz answers of an earlier day must be redone before a new session can be logged (409 otherwise).
-      await this.quiz.assertNoBlocking(userId, owned[0].course_id);
+      if (same) return { id: same.id };
       const [log] = await q<{ id: number }>(
         `INSERT INTO study_log (task_id, user_id, date, minutes, status, note) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [taskId, userId, today(), minutes, status, typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null],
+        [taskId, userId, today(), minutes, status, note],
       );
       await q('UPDATE task SET status = $1 WHERE id = $2', [status, taskId]);
       return { id: log.id };
@@ -306,6 +334,10 @@ export class DataService {
       [planId, userId],
     );
     if (!plan) throw new NotFoundException('Không tìm thấy kế hoạch.');
+    const applied = { version: plan.version, status: PLAN_STATUS.active };
+    const notDraft = () => new ConflictException('Bản kế hoạch này đã được thay bằng bản khác nên không xác nhận được nữa. Hãy tải lại trang để xem bản mới nhất.');
+    if (plan.status === 'active') return applied; // a second click
+    if (plan.status !== 'draft') throw notDraft();
     const days = await this.planDays(userId, plan);
     const [goal] = await this.db.query<{ deadline: string }>('SELECT deadline FROM goal WHERE id = $1', [plan.goal_id]);
     const report = this.validator.check(days as PlanDayInput[], plan.budget_minutes, goal?.deadline, await this.validationContext(userId, plan));
@@ -315,21 +347,85 @@ export class DataService {
       throw new BadRequestException(`Kế hoạch còn vi phạm quy tắc chặn, chưa thể xác nhận: ${why.join('; ')}.`);
     }
     await this.db.tx(async (q) => {
+      const versions = await q<{ id: number; status: string }>(`SELECT id, status FROM plan WHERE goal_id = $1 AND week_start = $2 ORDER BY id FOR UPDATE`, [plan.goal_id, plan.week_start]);
+      const now = versions.find((v) => v.id === plan.id)?.status;
+      if (now === 'active') return;
+      if (now !== 'draft') throw notDraft();
+      const old = versions.find((v) => v.status === 'active');
       await q(`UPDATE plan SET status = 'superseded' WHERE goal_id = $1 AND week_start = $2 AND status = 'active'`, [plan.goal_id, plan.week_start]);
       await q(`UPDATE plan SET status = 'active' WHERE id = $1`, [plan.id]);
-      // Progress made on the old version, also after the draft was created, continues on the confirmed one.
-      await q(
-        `UPDATE task n SET status = o.status, miss_reason = o.miss_reason, miss_note = o.miss_note FROM task o WHERE n.plan_id = $1 AND o.id = n.copied_from AND o.status <> 'planned'`,
-        [plan.id],
-      );
-      await q(`UPDATE study_log l SET task_id = n.id FROM task n WHERE n.plan_id = $1 AND l.task_id = n.copied_from`, [plan.id]);
+      if (old) await this.carryProgress(q, old.id, plan.id);
     });
-    return { version: plan.version, status: PLAN_STATUS.active };
+    return applied;
+  }
+
+  /** What the student did on the version in use until now, also after the draft was written, continues on the confirmed one. */
+  private async carryProgress(q: Tx, from: number, to: number): Promise<void> {
+    // Two tasks are the same one when they were copied from the same first task, over however many versions.
+    const pairs = () =>
+      q<{ old_id: number; new_id: number }>(
+        `WITH RECURSIVE up AS (
+           SELECT id AS task, plan_id, id AS at, copied_from FROM task WHERE plan_id IN ($1, $2)
+           UNION ALL SELECT up.task, up.plan_id, t.id, t.copied_from FROM up JOIN task t ON t.id = up.copied_from)
+         SELECT o.task AS old_id, n.task AS new_id FROM up o JOIN up n ON n.at = o.at WHERE o.plan_id = $1 AND n.plan_id = $2 AND o.copied_from IS NULL AND n.copied_from IS NULL`,
+        [from, to],
+      );
+    const copied = (await pairs()).map((p) => p.old_id);
+    const left = await q<{ id: number }>(`SELECT t.id FROM task t WHERE t.plan_id = $1 AND NOT (t.id = ANY($2)) AND ${WORTH_KEEPING}`, [from, copied]);
+    if (left.length) await this.copyTasks(q, { id: from, status: 'superseded' }, to, left.map((t) => t.id));
+
+    const all = await pairs();
+    const ids = [all.map((p) => p.old_id), all.map((p) => p.new_id)];
+    const same = 'unnest($1::int[], $2::int[]) AS m(old_id, new_id)';
+    await q(
+      `UPDATE task n SET status = o.status, miss_reason = o.miss_reason, miss_note = o.miss_note FROM ${same} JOIN task o ON o.id = m.old_id WHERE n.id = m.new_id AND o.status <> 'planned'`,
+      ids,
+    );
+    for (const table of PROGRESS_TABLES) await q(`UPDATE ${table} x SET task_id = m.new_id FROM ${same} WHERE x.task_id = m.old_id`, ids);
+    // The topics found for a lesson still hold while the task is about the same thing.
+    await q(
+      `INSERT INTO task_topic (task_id, topic_id) SELECT n.id, k.topic_id FROM ${same} JOIN task o ON o.id = m.old_id JOIN task n ON n.id = m.new_id JOIN task_topic k ON k.task_id = o.id
+        WHERE n.title = o.title AND n.material IS NOT DISTINCT FROM o.material ON CONFLICT DO NOTHING`,
+      ids,
+    );
+  }
+
+  /** Tasks of the plan in use that a newly written plan for the same week keeps. */
+  async tasksToKeep(goalId: number, weekStart: string): Promise<{ planId: number; tasks: KeptTask[] } | null> {
+    const [plan] = await this.db.query<{ id: number }>(`SELECT id FROM plan WHERE goal_id = $1 AND week_start = $2 AND status = 'active'`, [goalId, weekStart]);
+    if (!plan) return null;
+    const tasks = await this.db.query<KeptTask>(
+      `SELECT t.id, t.date, t.start_time, t.minutes, t.title, t.material, t.status FROM task t WHERE t.plan_id = $1 AND ${WORTH_KEEPING} ORDER BY t.date, t.start_time, t.id`,
+      [plan.id],
+    );
+    return tasks.length ? { planId: plan.id, tasks } : null;
+  }
+
+  /** Copies tasks (all of them, or only `ids`) into another plan with their documents and exercises. */
+  async copyTasks(q: Tx, source: { id: number; status: string }, to: number, ids: number[] | null = null): Promise<void> {
+    const params = [source.id, to, source.status, ids];
+    // Finished and skipped tasks stay finished and skipped in the copy.
+    await q(
+      `INSERT INTO task (plan_id, date, start_time, minutes, title, output, done_criterion, material, status, topic_id, miss_reason, miss_note, makeup_of, copied_from)
+       SELECT $2, date, start_time, minutes, title, output, done_criterion, material, status, topic_id, miss_reason, miss_note, makeup_of,
+              CASE WHEN $3 = 'draft' THEN COALESCE(copied_from, id) ELSE id END FROM task WHERE plan_id = $1 AND ($4::int[] IS NULL OR id = ANY($4))`,
+      params,
+    );
+    // A make-up inside the copy points at the copied missed task, which may have been copied earlier.
+    await q(
+      `UPDATE task m SET makeup_of = n.id FROM task n, task o WHERE m.plan_id = $2 AND n.plan_id = $2 AND o.id = m.makeup_of AND o.plan_id = $1
+        AND n.copied_from = CASE WHEN $3 = 'draft' THEN COALESCE(o.copied_from, o.id) ELSE o.id END`,
+      params.slice(0, 3),
+    );
+    await q(`INSERT INTO task_document (task_id, document_id) SELECT n.id, d.document_id FROM ${COPY_OF} JOIN task_document d ON d.task_id = o.id WHERE n.plan_id = $2 ON CONFLICT DO NOTHING`, params);
+    // Same exercises on the new version, so what the student passed still belongs to the task.
+    for (const table of ['task_exercise', 'task_code_exercise'])
+      await q(`INSERT INTO ${table} (task_id, exercise_id, position) SELECT n.id, e.exercise_id, e.position FROM ${COPY_OF} JOIN ${table} e ON e.task_id = o.id WHERE n.plan_id = $2 ON CONFLICT DO NOTHING`, params);
   }
 
   /** Create a new draft version copied from a plan; the old draft (if any) is discarded. */
   private async cloneAsDraft(
-    q: <R extends object>(sql: string, params?: unknown[]) => Promise<R[]>,
+    q: Tx,
     source: PlanRow,
     note: string,
   ): Promise<number> {
@@ -343,38 +439,7 @@ export class DataService {
        SELECT goal_id, $2, profile_version_id, id, 'draft', week_start, budget_minutes, $3 FROM plan WHERE id = $1 RETURNING id`,
       [source.id, max + 1, note],
     );
-    // Finished and skipped tasks stay finished and skipped in the copy.
-    await q(
-      `INSERT INTO task (plan_id, date, start_time, minutes, title, output, done_criterion, material, status, topic_id, miss_reason, miss_note, makeup_of, copied_from)
-       SELECT $2, date, start_time, minutes, title, output, done_criterion, material, status, topic_id, miss_reason, miss_note, makeup_of,
-              CASE WHEN $3 = 'draft' THEN COALESCE(copied_from, id) ELSE id END FROM task WHERE plan_id = $1`,
-      [source.id, created.id, source.status],
-    );
-    // A make-up inside the copy points at the copied missed task.
-    await q(
-      `UPDATE task m SET makeup_of = n.id FROM task n, task o WHERE m.plan_id = $2 AND n.plan_id = $2 AND o.id = m.makeup_of AND o.plan_id = $1
-        AND n.copied_from = CASE WHEN $3 = 'draft' THEN COALESCE(o.copied_from, o.id) ELSE o.id END`,
-      [source.id, created.id, source.status],
-    );
-    await q(
-      `INSERT INTO task_document (task_id, document_id)
-       SELECT n.id, d.document_id FROM task n JOIN task o ON o.plan_id = $1 AND n.copied_from = CASE WHEN $3 = 'draft' THEN COALESCE(o.copied_from, o.id) ELSE o.id END
-         JOIN task_document d ON d.task_id = o.id WHERE n.plan_id = $2 ON CONFLICT DO NOTHING`,
-      [source.id, created.id, source.status],
-    );
-    // Same exercises on the new version, so what the student passed still belongs to the task.
-    await q(
-      `INSERT INTO task_exercise (task_id, exercise_id, position)
-       SELECT n.id, e.exercise_id, e.position FROM task n JOIN task o ON o.plan_id = $1 AND n.copied_from = CASE WHEN $3 = 'draft' THEN COALESCE(o.copied_from, o.id) ELSE o.id END
-         JOIN task_exercise e ON e.task_id = o.id WHERE n.plan_id = $2 ON CONFLICT DO NOTHING`,
-      [source.id, created.id, source.status],
-    );
-    await q(
-      `INSERT INTO task_code_exercise (task_id, exercise_id, position)
-       SELECT n.id, e.exercise_id, e.position FROM task n JOIN task o ON o.plan_id = $1 AND n.copied_from = CASE WHEN $3 = 'draft' THEN COALESCE(o.copied_from, o.id) ELSE o.id END
-         JOIN task_code_exercise e ON e.task_id = o.id WHERE n.plan_id = $2 ON CONFLICT DO NOTHING`,
-      [source.id, created.id, source.status],
-    );
+    await this.copyTasks(q, source, created.id);
     return created.id;
   }
 
