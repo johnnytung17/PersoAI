@@ -6,7 +6,7 @@ import "@fontsource/be-vietnam-pro/700.css";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { AppShell } from "@/components/shell/AppShell";
-import { themeScript } from "@/lib/theme";
+import { themeScript } from "@/lib/theme-script";
 
 export const metadata: Metadata = {
   title: "PersoAI — Trợ lý học tập cá nhân",
