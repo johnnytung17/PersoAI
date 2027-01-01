@@ -1,7 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
-import { CurrentUser } from '../auth/auth.guard';
+import { AnyRole, CurrentUser } from '../auth/auth.guard';
 import { MentorService } from './mentor.service';
 
+@AnyRole()
 @Controller()
 export class MentorController {
   constructor(private readonly mentor: MentorService) {}

@@ -192,7 +192,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
                   {chosenDir?.name ?? tr("Đã chọn hướng học", "Direction chosen")}{" "}
                   <button
                     type="button"
-                    className="focus-ring rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+                    className="focus-ring inline-flex min-h-[28px] items-center rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
                     onClick={() => setChangeDir(true)}
                     disabled={busy !== null || goal.overdue}
                   >

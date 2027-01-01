@@ -35,6 +35,7 @@ type Msg =
       followups?: string[];
       sources: ChatSource[];
       expanded?: string;
+      expandError?: string;
       /** Answer from general knowledge, outside the course documents. */
       general?: boolean;
       /** The question this answer is for, and the call it used: tr("Giải thích kỹ hơn", "Explain more")/tr("Cho ví dụ", "Give an example") re-use them (CHAT-09). */
@@ -199,10 +200,11 @@ export function ChatWidget({ pathname }: { pathname: string }) {
   // CHAT-09: a longer explanation or an example on the same Top-5 sources, shown under the answer (≤ 300 words, checked in ai-service).
   async function followUp(m: Extract<Msg, { role: "assistant" }>, kind: "expand" | "example") {
     if (!m.question) return;
-    patch(m.id, () => ({ expanding: kind }));
+    patch(m.id, () => ({ expanding: kind, expandError: undefined }));
     const r = await askQuestion(m.question, m.taskId ?? todayTaskId, m.course, kind, [], m.searchedAs);
-    if (!r || r.fallback) {
-      patch(m.id, () => ({ expanding: undefined, expanded: tr("Chưa lấy được phần giải thích thêm (trợ lý AI chưa bật hoặc đang bận). Bạn thử lại sau.", "Could not get the longer explanation (the AI assistant is off or busy). Please try again later.") }));
+    // A failure is shown beside the buttons, which stay so it can be tried again.
+    if (!r || r.fallback || r.aiFailed) {
+      patch(m.id, () => ({ expanding: undefined, expandError: r?.aiFailed === "budget" ? r.answer : tr("Chưa lấy được phần giải thích thêm (trợ lý AI chưa bật hoặc đang bận). Bạn thử lại sau.", "Could not get the longer explanation (the AI assistant is off or busy). Please try again later.") }));
       return;
     }
     const extra = r.sources.map((s) => toChatSource(s, tr)).filter((s) => !m.sources.some((x) => x.id === s.id));
@@ -323,7 +325,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.8, opacity: 0 }}
             onClick={() => setOpen(true)}
-            className={`focus-ring fixed bottom-6 right-6 z-40 ${overFull ? "inline-flex" : "hidden lg:inline-flex"} h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-indigo-600 px-0 text-white shadow-lift transition-colors hover:bg-indigo-700 sm:px-4`}
+            className={`focus-ring fixed bottom-6 right-6 z-40 ${overFull ? "inline-flex" : "hidden 2xl:inline-flex"} h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-indigo-600 px-0 text-white shadow-lift transition-colors hover:bg-indigo-700 sm:px-4`}
             aria-label={tr("Mở Trợ lý học tập", "Open the study assistant")}
           >
             <Sparkles className="h-[18px] w-[18px]" aria-hidden />
@@ -400,14 +402,14 @@ export function ChatWidget({ pathname }: { pathname: string }) {
               {messages.map((m) =>
                 m.role === "user" ? (
                   <div key={m.id} className="flex flex-col items-end">
-                    <p className="max-w-[85%] rounded-lg bg-indigo-600 px-3.5 py-2 text-sm text-white">
+                    <p className="max-w-[85%] rounded-lg bg-indigo-600 px-3.5 py-2 text-sm text-white [overflow-wrap:anywhere]">
                       <span className="sr-only">{tr("Bạn: ", "You: ")}</span>
                       {m.text}
                     </p>
                     {m.understood && <p className="mt-1 max-w-[85%] break-words text-right text-xs text-ink-500">{tr("Đã hiểu là:", "Understood as:")} {m.understood}</p>}
                   </div>
                 ) : (
-                  <article key={m.id} className={`rounded-lg border p-3.5 text-sm leading-relaxed text-ink-700 ${m.mode === "refusal" || m.mode === "error" ? "border-amber-300 bg-amber-50/40" : "border-line bg-muted"}`}>
+                  <article key={m.id} className={`rounded-lg border p-3.5 text-sm leading-relaxed text-ink-700 [overflow-wrap:anywhere] ${m.mode === "refusal" || m.mode === "error" ? "border-amber-300 bg-amber-50/40" : "border-line bg-muted"}`}>
                     <span className="sr-only">{tr("Trợ lý: ", "Assistant: ")}</span>
                     {m.mode === "refusal" && (
                       <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
@@ -542,6 +544,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
                       </button>
                     )}
 
+                    {m.expandError && <p className="mt-3 text-xs text-amber-800" role="alert">{m.expandError}</p>}
                     {m.mode === "rag" && (!m.expanded || !m.beyond) && (
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                         {!m.expanded && (

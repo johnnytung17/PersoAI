@@ -28,6 +28,8 @@ export interface PlanDayInput {
   iso?: string;
   /** Rest day from the profile: no study time (V4). */
   rest?: boolean;
+  /** Rest day from the profile that holds tasks the student put there: allowed, but warned about. */
+  restDay?: boolean;
   /** Free minutes of the day when the caller knows them; otherwise computed from 07:00–22:30 minus busy slots (V4). */
   capacityMin?: number;
   busy: BusySlot[];

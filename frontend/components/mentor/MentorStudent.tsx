@@ -91,7 +91,7 @@ export function MentorStudent({ id }: { id: string }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link href="/mentor" className="focus-ring inline-flex items-center gap-1 rounded text-sm font-semibold text-indigo-600 hover:underline">
+          <Link href="/mentor" className="focus-ring inline-flex min-h-[28px] items-center gap-1 rounded text-sm font-semibold text-indigo-600 hover:underline">
             <ArrowLeft className="h-4 w-4" aria-hidden />
             {tr("Danh sách học viên", "Students")}
           </Link>
@@ -100,13 +100,13 @@ export function MentorStudent({ id }: { id: string }) {
           </h1>
           <p className="text-sm text-ink-500">{data.student.email}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {data.courses.length > 1 && (
             <select
               aria-label={tr("Chọn môn", "Choose course")}
               value={data.course}
               onChange={(e) => setCourse(e.target.value)}
-              className="focus-ring rounded-lg border border-line-strong bg-white px-3 py-2 text-sm font-semibold"
+              className="focus-ring min-w-0 max-w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm font-semibold"
             >
               {data.courses.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -141,7 +141,28 @@ export function MentorStudent({ id }: { id: string }) {
         {data.tasks.length === 0 ? (
           <p className="px-5 pb-5 pt-2 text-sm text-ink-500">{tr("Tuần này học viên chưa có kế hoạch đang áp dụng.", "The student has no active plan this week.")}</p>
         ) : (
-          <div className="mt-3 overflow-x-auto">
+          <>
+          <ul className="mt-3 divide-y divide-line border-t border-line sm:hidden">
+            {data.tasks.map((t) => (
+              <li key={t.id} className="px-5 py-3 text-sm">
+                <p className="text-ink-900 [overflow-wrap:anywhere]">{t.title}</p>
+                <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-500">
+                  <span>
+                    {ddmm(t.date)} · {t.minutes} {tr("phút", "min")}
+                  </span>
+                  <span className={`pill ${STATUS_CLS[t.statusLabel] ?? "bg-slate-100 text-ink-700"}`}>{statusText(t.statusLabel, tr)}</span>
+                  {t.makeup && <span className="pill bg-indigo-50 text-indigo-700">{tr("Làm bù", "Makeup")}</span>}
+                </p>
+                {(t.missReason || t.missNote) && (
+                  <p className="mt-1 text-ink-500 [overflow-wrap:anywhere]">
+                    {tr("Lý do bỏ lỡ: ", "Reason missed: ")}
+                    {[t.missReason, t.missNote && `“${t.missNote}”`].filter(Boolean).join(" ")}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[620px] text-left text-sm">
               <thead className="bg-muted text-ink-500">
                 <tr>
@@ -173,6 +194,7 @@ export function MentorStudent({ id }: { id: string }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 

@@ -27,6 +27,7 @@ export class QaService {
     try {
       // Counted until the answer and its cost are saved.
       return await this.quota.use(userId, 'qa', async () => {
+        const started = Date.now();
         const res = await aiFetch('/qa', {
           method: 'POST',
           body: { question, owner: userId, course, course_name: info.name, task_id: taskId, mode, history, lang, searched_as: searchedAs, ...style },
@@ -35,6 +36,7 @@ export class QaService {
         if (res.status === 503 && mode !== 'answer') throw new ServiceUnavailableException('Giải thích thêm cần trợ lý AI, hiện chưa bật.');
         if (!res.ok) throw new Error(`ai-service HTTP ${res.status}`);
         const data = (await res.json()) as Omit<QaResponse, 'fallback'>;
+        data.latencyMs = Date.now() - started; // ai-service starts its clock again when it searches a second time
         this.logger.log(`task=${taskId ?? '-'} config=${data.config} sources=${data.sources.length} ${data.latencyMs}ms`);
         // Save the Q&A turn with the task, cited sources, config and latency (RAG-07).
         await this.data

@@ -567,6 +567,11 @@ export function TodayView() {
             <div className="space-y-5">
               {/* Hidden, not removed, under the extra practice, so the slide page and the written answers stay. */}
               <div className={extraOpen ? "hidden" : ""}>
+                {real && quizLive === null && !writing && (
+                  <p className="mb-3 text-sm text-ink-500" role="status">
+                    {tr("Đang tìm tài liệu của bài này…", "Finding the documents of this lesson…")}
+                  </p>
+                )}
                 {chapters && chapters.missing.length > 0 && !writing && (
                   <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-ink-900" role="status">
                     <MissingChapters missing={chapters.missing} />

@@ -1,8 +1,9 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { clearSessionCookie, CurrentUser } from '../auth/auth.guard';
+import { AnyRole, clearSessionCookie, CurrentUser } from '../auth/auth.guard';
 import { AccountService } from './account.service';
 
+@AnyRole()
 @Controller('account')
 export class AccountController {
   constructor(private readonly account: AccountService) {}

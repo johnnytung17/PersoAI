@@ -265,7 +265,7 @@ export function MentorChat({ linkId, otherName }: { linkId: string; otherName: s
           )}
           <div className="flex items-end gap-2">
             <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
-            <button type="button" className="btn-secondary" onClick={() => fileRef.current?.click()} disabled={sending || preparing} aria-label={tr("Đính kèm ảnh", "Attach an image")}>
+            <button type="button" className="btn-secondary px-3 sm:px-4" onClick={() => fileRef.current?.click()} disabled={sending || preparing} aria-label={tr("Đính kèm ảnh", "Attach an image")}>
               <ImagePlus className="h-4 w-4" aria-hidden />
             </button>
             <textarea
@@ -290,9 +290,9 @@ export function MentorChat({ linkId, otherName }: { linkId: string; otherName: s
               placeholder={tr("Nhập tin nhắn…", "Type a message…")}
               className="focus-ring min-w-0 flex-1 resize-none rounded-lg border border-line-strong p-2 text-sm"
             />
-            <button type="submit" className="btn-primary" disabled={sending || preparing || (!text.trim() && !picked)}>
+            <button type="submit" className="btn-primary px-3 sm:px-4" disabled={sending || preparing || (!text.trim() && !picked)}>
               {sending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
-              {tr("Gửi", "Send")}
+              <span className="sr-only sm:not-sr-only">{tr("Gửi", "Send")}</span>
             </button>
           </div>
           <p className="mt-1 flex justify-between text-[11px] text-ink-400">

@@ -156,6 +156,16 @@ class FailedSearchTests(unittest.TestCase):
         self.assertIn("failed while searching", english_answer({"answer": SEARCH_FAILED})["answer"])
 
 
+class FailedExplanationTests(unittest.TestCase):
+    def test_a_failed_call_is_reported_as_a_failure(self):
+        def broken(*a, **k):
+            raise TimeoutError()
+
+        with patch.object(main.qa_llm, "respond_followup", broken), patch.object(main.qa_llm, "_base", lambda rag, p, text, refusal, sources: {"answer": text, "refusal": refusal, "sources": sources}):
+            out = main._followup(None, None, "View là gì?", main.AskRequest(question="View là gì?", mode="example"), None, {})
+        self.assertEqual((out["refusal"], main._ai_failure(out)), (True, "error"))
+
+
 class FollowUpTests(unittest.TestCase):
     """"Cho ví dụ" under an answer found with the English search uses the same passages."""
 

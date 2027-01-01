@@ -44,6 +44,12 @@ class EvidenceTest(unittest.TestCase):
         bad = reply("số liên kết C-H ở vị trí alpha", passage="C9")
         self.assertEqual(run(bad, bad)[0], {"verdict": "none"})
 
+    def test_next_passages_are_read_when_the_first_prove_nothing(self):
+        other = CHUNK.model_copy(update={"id": "x", "quote": "Đoạn không liên quan."}) if hasattr(CHUNK, "model_copy") else __import__("dataclasses").replace(CHUNK, id="x", quote="Đoạn không liên quan.")
+        out, calls = run({"verdict": "none"}, reply("số liên kết C-H ở vị trí alpha càng nhiều"), chunks=[other] * 6 + [CHUNK])
+        self.assertEqual((out["verdict"], calls), ("supports", 2))
+        self.assertEqual(run({"verdict": "none"}, {"verdict": "none"}, chunks=[other] * 30), ({"verdict": "none"}, 2))
+
     def test_none_stops_at_once_and_no_passage_means_no_call(self):
         self.assertEqual(run({"verdict": "none"}), ({"verdict": "none"}, 1))
         self.assertEqual(run(chunks=()), ({"verdict": "none"}, 0))

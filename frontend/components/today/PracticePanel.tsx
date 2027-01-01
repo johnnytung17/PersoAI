@@ -31,11 +31,11 @@ const PASS_RATE = 0.8;
 function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] }) {
   return (
     <div className="scrollbar-thin max-h-64 overflow-auto rounded-lg border border-line">
-      <table className="w-full text-left text-sm">
+      <table className="w-max min-w-full text-left text-sm">
         <thead className="sticky top-0 bg-muted">
           <tr>
             {columns.map((c, i) => (
-              <th key={`${c}-${i}`} scope="col" className="border-b border-line px-3 py-2 font-semibold text-ink-700">
+              <th key={`${c}-${i}`} scope="col" className="max-w-[20rem] border-b border-line px-3 py-2 font-semibold text-ink-700 [overflow-wrap:anywhere]">
                 {c}
               </th>
             ))}
@@ -45,7 +45,7 @@ function ResultTable({ columns, rows }: { columns: string[]; rows: string[][] })
           {rows.map((r, i) => (
             <tr key={i} className="border-b border-line last:border-0">
               {r.map((v, j) => (
-                <td key={j} className={`px-3 py-1.5 font-mono text-[13px] ${v === "NULL" ? "italic text-ink-400" : "text-ink-900"}`}>
+                <td key={j} className={`max-w-[20rem] px-3 py-1.5 align-top font-mono text-[13px] [overflow-wrap:anywhere] ${v === "NULL" ? "italic text-ink-400" : "text-ink-900"}`}>
                   {v}
                 </td>
               ))}

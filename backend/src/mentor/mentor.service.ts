@@ -1,5 +1,6 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { addDays, ddmm, today, weekStartOf } from '../common/dates';
+import { RateLimit } from '../auth/login-throttle';
 import { DbService } from '../db/db.service';
 import { COURSE } from '../data/data.service';
 import { InsightsService } from '../insights/insights.service';
@@ -17,6 +18,11 @@ const LINK_STATUS: Record<string, string> = { pending: 'Chờ học viên đồn
 
 @Injectable()
 export class MentorService {
+  /** Invitations to an email that has no student account, per mentor and day: each answer says whether an email is registered. */
+  private readonly misses = new RateLimit(10, 24 * 60 * 60_000);
+  /** Invitations per mentor and student and day, so cancelling and inviting again cannot flood the student. */
+  private readonly invites = new RateLimit(3, 24 * 60 * 60_000);
+
   constructor(
     private readonly db: DbService,
     private readonly insights: InsightsService,
@@ -42,8 +48,14 @@ export class MentorService {
     const mentor = await this.assertMentor(mentorId);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     if (!email) throw new BadRequestException('Hãy nhập email của học viên.');
+    if (this.misses.full(mentorId)) throw new HttpException('Bạn đã nhập quá nhiều email không có học viên. Hãy thử lại vào ngày mai.', 429);
     const [s] = await this.db.query<{ id: string }>(`SELECT id FROM app_user WHERE email = $1 AND role = 'student'`, [email]);
-    if (!s) throw new NotFoundException('Không có học viên nào dùng email này.');
+    if (!s) {
+      this.misses.add(mentorId);
+      throw new NotFoundException('Không có học viên nào dùng email này.');
+    }
+    const pair = `${mentorId}|${s.id}`;
+    if (this.invites.full(pair)) throw new HttpException('Bạn đã mời học viên này 3 lần trong 24 giờ qua. Hãy đợi đến ngày mai.', 429);
     const [link] = await this.db.query<{ id: number; status: string }>(
       `INSERT INTO mentor_link (mentor_id, student_id) VALUES ($1, $2)
        ON CONFLICT (mentor_id, student_id) DO UPDATE SET status = 'pending', created_at = now(), decided_at = NULL
@@ -52,6 +64,7 @@ export class MentorService {
       [mentorId, s.id],
     );
     if (!link) throw new BadRequestException('Bạn đã gửi lời mời hoặc đang theo dõi học viên này.');
+    this.invites.add(pair);
     await this.reminders.notify(s.id, {
       kind: 'mentor_request',
       title: `${mentor.display_name} muốn theo dõi tiến độ học của bạn`,
@@ -218,11 +231,13 @@ export class MentorService {
 
   async removeLink(mentorId: string, linkId: number) {
     await this.assertMentor(mentorId);
-    const rows = await this.db.query(
-      `UPDATE mentor_link SET status = 'revoked', decided_at = now() WHERE id = $1 AND mentor_id = $2 AND status IN ('pending', 'accepted') RETURNING id`,
+    const rows = await this.db.query<{ student_id: string }>(
+      `UPDATE mentor_link SET status = 'revoked', decided_at = now() WHERE id = $1 AND mentor_id = $2 AND status IN ('pending', 'accepted') RETURNING student_id`,
       [linkId, mentorId],
     );
     if (!rows.length) throw new NotFoundException('Không tìm thấy liên kết.');
+    // The invitation is gone, so the student is no longer asked to answer it.
+    await this.db.query(`DELETE FROM notification WHERE user_id = $1 AND sender_id = $2 AND kind = 'mentor_request'`, [rows[0].student_id, mentorId]);
     return { ok: true };
   }
 

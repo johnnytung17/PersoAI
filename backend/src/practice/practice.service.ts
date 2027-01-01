@@ -411,12 +411,12 @@ export class PracticeService {
     };
   }
 
-  /** Hint level 2 (concept). Level 3 (AI hint without the answer) moves to N8; level 1 is the diff returned by submit. */
+  /** Hint level 2 (concept). Level 3 (AI hint without the answer) does not exist yet; level 1 is the diff returned by submit. */
   async hint(uid: string, body: { exerciseId?: unknown; level?: unknown }) {
     const ex = await this.load(uid, body.exerciseId);
     const level = Number(body.level);
     if (level === 2) return { level, available: true, text: ex.hint_concept ?? 'Đọc lại đề và xác định bảng, điều kiện và kiểu nối cần dùng.' };
-    if (level === 3) return { level, available: false, text: 'Gợi ý bằng AI chưa mở (việc N8).' };
+    if (level === 3) return { level, available: false, text: 'Chưa có gợi ý bằng AI. Bạn xem lại gợi ý khái niệm hoặc mở lời giải mẫu.' };
     throw new BadRequestException('Bậc gợi ý phải là 2 hoặc 3.');
   }
 

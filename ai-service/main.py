@@ -290,7 +290,7 @@ async def qa(req: AskRequest) -> Dict:
             if req.mode == "beyond":
                 out = await _outside_the_documents(rag, prep, req, in_language(llm["qa"], written_in), llm.get("quiz"))
             else:
-                out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, asked, req.mode, provider, cache, explain_language=req.explain_language)
+                out = await asyncio.to_thread(_followup, rag, prep, asked, req, provider, cache)
         else:
             out = await asyncio.to_thread(answer_or_explain, rag, prep, req, provider, cache)
             # In EN mode an English question over English documents needs no Vietnamese rewrite: translating it would not help.
@@ -316,6 +316,15 @@ async def qa(req: AskRequest) -> Dict:
         out["standaloneQuestion"] = req.question
     out["taskId"] = req.task_id
     return english_answer(out) if req.lang == "en" else out
+
+
+def _followup(rag, prep, asked: str, req: AskRequest, provider, cache) -> Dict:
+    """"Giải thích kỹ hơn" / "Cho ví dụ". A failed call is reported as a failure of the AI, not as an error of the server."""
+    try:
+        return qa_llm.respond_followup(rag, prep, asked, req.mode, provider, cache, explain_language=req.explain_language)
+    except Exception as e:
+        logging.getLogger("main").warning("%s failed: %s", req.mode, type(e).__name__)
+        return {**qa_llm._base(rag, prep, qa_llm.REFUSAL, True, []), "mode": req.mode, "llm": {"called": True, "searchFailed": "error"}}
 
 
 async def _outside_the_documents(rag, prep, req: AskRequest, provider, reviewer) -> Dict:
@@ -794,6 +803,7 @@ class EvidenceRequest(BaseModel):
     stem: str = Field(..., min_length=1, max_length=2000)
     options: List[str] = Field(..., min_length=2, max_length=5)
     key: int = Field(..., ge=0, le=4)
+    chunk: str = Field("", max_length=200)
 
 
 @app.post("/study/evidence")
@@ -806,6 +816,9 @@ async def study_evidence(req: EvidenceRequest) -> Dict:
     # torch: main thread (see /qa). The answer is part of the query: many stems ("Đặc điểm của …:") say little on their own.
     ranked = rag.retrieve(f"{req.stem} {req.options[req.key]}"[:500], req.owner, req.course).ranked
     chunks = [rag.chunks[i] for i, _ in ranked if rag.chunks[i].kind != "own_work"]
+    # The passage the question was filed under when it was uploaded is read first.
+    placed = [c for c in _readable_chunks(req.owner, req.course) if c.id == req.chunk and c.kind != "own_work"] if req.chunk else []
+    chunks = placed + [c for c in chunks if c.id != req.chunk]
     out, usage = await _study_call(evidence.find, provider, req.course_name, req.stem, req.options, req.key, chunks)
     src = out.get("source")
     if src:  # PyMuPDF: main thread

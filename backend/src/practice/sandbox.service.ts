@@ -19,6 +19,9 @@ const QUEUE_MS = 15_000;
 /** Runs of one student that may wait behind the one that is running. */
 const MAX_WAITING = 3;
 
+/** The database repeats the offending value in its message, however long that is. */
+const MAX_ERROR = 500;
+
 export type SandboxResult = {
   columns: string[];
   rows: unknown[][]; // at most `limit` rows
@@ -32,7 +35,7 @@ export class SandboxSqlError extends Error {
     message: string,
     readonly timeout = false,
   ) {
-    super(message);
+    super(message.length > MAX_ERROR ? `${message.slice(0, MAX_ERROR)}…` : message);
   }
 }
 

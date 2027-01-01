@@ -113,20 +113,22 @@ function DailyBars({ d }: { d: NonNullable<ChartData["daily"]> }) {
       <div className="flex items-end justify-between gap-1.5 sm:gap-3" role="img" aria-label={d.map((x) => tr(`${dayName(x.date)} ${ddmm(x.date)}: ghi ${x.logged} phút trên ${x.planned} dự kiến`, `${dayText(dayName(x.date), "en")} ${ddmm(x.date)}: ${x.logged} of ${x.planned} planned minutes logged`)).join("; ")}>
         {d.map((x, i) => (
           <div key={x.date} className="flex min-w-0 flex-1 flex-col items-center">
-            <p className="mb-1 h-4 text-[11px] font-semibold text-ink-700">{x.logged > 0 ? x.logged : ""}</p>
-            <div className="flex items-end gap-1" style={{ height: H }}>
+            <div className="flex items-end gap-1" style={{ height: H + 20 }}>
               <motion.div
                 className="w-3 rounded-t bg-blue-200 dark:bg-blue-300/50 sm:w-5"
                 initial={{ height: 0 }}
                 animate={{ height: (x.planned / max) * H }}
                 transition={{ duration: 0.7, delay: 0.04 * i, ease: [0.22, 1, 0.36, 1] }}
               />
-              <motion.div
-                className="w-3 rounded-t bg-indigo-600 sm:w-5"
-                initial={{ height: 0 }}
-                animate={{ height: (x.logged / max) * H }}
-                transition={{ duration: 0.7, delay: 0.04 * i + 0.08, ease: [0.22, 1, 0.36, 1] }}
-              />
+              <div className="relative">
+                {x.logged > 0 && <p className="absolute bottom-full left-1/2 mb-0.5 -translate-x-1/2 text-[11px] font-semibold leading-4 text-ink-700">{x.logged}</p>}
+                <motion.div
+                  className="w-3 rounded-t bg-indigo-600 sm:w-5"
+                  initial={{ height: 0 }}
+                  animate={{ height: (x.logged / max) * H }}
+                  transition={{ duration: 0.7, delay: 0.04 * i + 0.08, ease: [0.22, 1, 0.36, 1] }}
+                />
+              </div>
             </div>
             <div className="mt-1.5 h-px w-full bg-line" />
             <p className="mt-1.5 text-xs font-semibold text-ink-700">{dayText(dayName(x.date), lang)}</p>

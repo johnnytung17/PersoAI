@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useLang } from "@/lib/i18n";
 
 type ModalProps = {
@@ -91,7 +92,9 @@ export function Modal({
     };
   }, [open]);
 
-  return (
+  if (typeof document === "undefined") return null;
+  // In the body, not where it is written: the spacing of a surrounding list (space-y) would push the overlay down.
+  return createPortal(
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
@@ -129,11 +132,11 @@ export function Modal({
               )}
               <div className="min-w-0 flex-1">
                 {top && <div className="mb-6 flex min-h-[36px] flex-col justify-center">{top}</div>}
-                <h2 id={titleId} className="text-xl font-semibold text-ink-900">
+                <h2 id={titleId} className="text-xl font-semibold text-ink-900 [overflow-wrap:anywhere]">
                   {title}
                 </h2>
                 {description && (
-                  <p id={descId} className="mt-0.5 text-sm text-ink-500">
+                  <p id={descId} className="mt-0.5 text-sm text-ink-500 [overflow-wrap:anywhere]">
                     {description}
                   </p>
                 )}
@@ -156,6 +159,7 @@ export function Modal({
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

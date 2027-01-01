@@ -71,6 +71,7 @@ const WORTH_KEEPING = `(t.status <> 'planned' OR t.makeup_of IS NOT NULL OR EXIS
 export type KeptTask = { id: number; date: string; start_time: string | null; minutes: number; title: string; material: string | null; status: string };
 type PlanRow = { id: number; goal_id: number; version: number; status: string; week_start: string; budget_minutes: number; note: string | null; created_at: Date };
 
+const MAX_TASK_TITLE = 200;
 const CUT_OFF = 'Việc xử lý bị ngắt giữa chừng nên chưa lập chỉ mục xong. Hãy xoá rồi tải lại tài liệu.';
 
 @Injectable()
@@ -91,7 +92,7 @@ export class DataService {
 
   /**
    * Today's session. With several active plans this week (one per course) the page shows one course at a time:
-   * the requested course if it has a plan, else the first course that has a task today, else the first plan.
+   * the requested course if it has a plan, else the first course with a task still open today, else one with a task today, else the first plan.
    * `taskId` opens one of today's tasks (its course comes with it); without it the first one still open today is shown.
    * `courses` lists every course with an active plan so the page can show all of them and how many tasks are due today.
    */
@@ -102,7 +103,7 @@ export class DataService {
     const rows = await this.db.query<PlanRow & { course_id: string; course_name: string; today_tasks: string; open_today: string }>(
       `SELECT p.*, g.course_id, c.name AS course_name,
               (SELECT COUNT(*) FROM task t WHERE t.plan_id = p.id AND t.date = $3)                          AS today_tasks,
-              (SELECT COUNT(*) FROM task t WHERE t.plan_id = p.id AND t.date = $3 AND t.status <> 'done') AS open_today
+              (SELECT COUNT(*) FROM task t WHERE t.plan_id = p.id AND t.date = $3 AND t.status NOT IN ('done', 'skipped')) AS open_today
          FROM plan p JOIN goal g ON g.id = p.goal_id JOIN course c ON c.id = g.course_id
         WHERE g.user_id = $1 AND p.week_start = $2 AND p.status = 'active'
         ORDER BY c.name, (g.status = 'active') DESC, p.id`,
@@ -113,7 +114,7 @@ export class DataService {
     const [asked] = Number.isSafeInteger(taskId) && plans.length
       ? await this.db.query<{ id: number; plan_id: number }>('SELECT id, plan_id FROM task WHERE id::text = $1 AND plan_id = ANY($2) AND date = $3', [String(taskId), plans.map((p) => p.id), now])
       : [];
-    const plan = plans.find((p) => p.id === asked?.plan_id) ?? plans.find((p) => p.course_id === courseId) ?? plans.find((p) => Number(p.today_tasks) > 0) ?? plans[0];
+    const plan = plans.find((p) => p.id === asked?.plan_id) ?? plans.find((p) => p.course_id === courseId) ?? plans.find((p) => Number(p.open_today) > 0) ?? plans.find((p) => Number(p.today_tasks) > 0) ?? plans[0];
     if (!plan) return { hasPlan: false, dateLabel, weekLabel: 'Chưa có kế hoạch đang áp dụng', courses, task: null, others: [], week: [] };
     const tasks = await this.db.query<TaskRow>('SELECT * FROM task WHERE plan_id = $1 ORDER BY date, start_time', [plan.id]);
     // Week number of this course's goal (counted per course, not across every goal).
@@ -281,7 +282,8 @@ export class DataService {
           missed: t.status === 'skipped' || undefined,
           done: t.status === 'done' || undefined,
         })),
-        rest: wd === 7 && dayTasks.length === 0 ? true : undefined,
+        rest: (wd === 7 || week[i].rest) && dayTasks.length === 0 ? true : undefined,
+        restDay: week[i].rest,
       };
     });
   }
@@ -466,7 +468,8 @@ export class DataService {
     const minutes = Number(body.minutes);
     const date = typeof body.date === 'string' ? body.date : '';
     const time = typeof body.time === 'string' && body.time ? body.time : null;
-    if (!title || !Number.isInteger(minutes) || minutes < 0 || minutes > 1440 || !isIsoDate(date)) {
+    if (title.length > MAX_TASK_TITLE) throw new BadRequestException(`Tên nhiệm vụ dài tối đa ${MAX_TASK_TITLE} ký tự.`);
+    if (!title || !Number.isInteger(minutes) || minutes < 1 || minutes > 1440 || !isIsoDate(date)) {
       throw new BadRequestException('Nhiệm vụ cần tên, số phút và ngày hợp lệ.');
     }
     if (time && !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)) throw new BadRequestException('Giờ bắt đầu cần có dạng giờ:phút, ví dụ 19:30.');
@@ -1101,6 +1104,12 @@ export class DataService {
     const slots = parseBusySlots(data.busy_slots);
     await this.db.tx(async (q) => {
       await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`profile:${userId}`]); // the version number follows the last one saved
+      const [same] = await q(
+        `SELECT 1 FROM (SELECT data, origins, confirmed_at FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 1) p
+          WHERE p.data = $2::jsonb AND p.origins = $3::jsonb AND p.confirmed_at > clock_timestamp() - interval '1 minute'`,
+        [userId, JSON.stringify(data), JSON.stringify(origins)],
+      );
+      if (same) return; // a double click
       await q(
         `INSERT INTO profile_version (user_id, version, data, origins, source_text, confirmed_at)
          SELECT $1, COALESCE(MAX(version), 0) + 1, $2, $3, COALESCE($4, (SELECT source_text FROM profile_version WHERE user_id = $1 ORDER BY version DESC LIMIT 1)), now()

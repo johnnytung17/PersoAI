@@ -1,9 +1,10 @@
 import { Body, Controller, Get, HttpCode, Post, Put, Req, Res, UnauthorizedException } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { clearSessionCookie, CurrentUser, Public, readCookie, setSessionCookie } from './auth.guard';
+import { AnyRole, clearSessionCookie, CurrentUser, Public, readCookie, setSessionCookie } from './auth.guard';
 import { AuthService, SESSION_COOKIE } from './auth.service';
 import { PasswordResetService } from './password-reset.service';
 
+@AnyRole()
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -13,8 +14,8 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  async register(@Body() body: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
-    const user = await this.auth.register(body);
+  async register(@Body() body: Record<string, unknown>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const user = await this.auth.register(body, req.socket.remoteAddress ?? '?');
     setSessionCookie(res, this.auth.issueToken(user.id));
     return { user };
   }

@@ -48,6 +48,12 @@ const topicKey = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g,
 const LEARN_DOCS = 4;
 const LEARN_WAIT_MS = 45_000;
 
+/** The lines ai-service read from a file; an answer without them is a failed read, not an empty file. */
+function linesOf(got: { lines?: unknown } | null): string[] {
+  if (!Array.isArray(got?.lines)) throw new BadGatewayException('AI chưa đọc được file này. Bạn thử lại nhé.');
+  return got.lines.filter((l): l is string => typeof l === 'string');
+}
+
 @Injectable()
 export class StudyService {
   private readonly logger = new Logger('StudyService');
@@ -106,7 +112,7 @@ export class StudyService {
       // PDF/DOCX: ai-service only extracts the lines (no LLM); the questions are read here by the template.
       if (typeof body.contentB64 !== 'string' || !body.contentB64) throw new BadRequestException('Chưa có nội dung file.');
       const got = await this.ai<{ lines: string[]; warnings: string[] }>(uid, 'bank_text', '/study/text', { filename, content_b64: body.contentB64 });
-      parsed = parseBankLines(got.lines);
+      parsed = parseBankLines(linesOf(got));
       text = true;
     } else {
       if (typeof body.content !== 'string' || !body.content.trim()) throw new BadRequestException('Chưa có nội dung file.');
@@ -137,14 +143,14 @@ export class StudyService {
     if (sent.reduce((n, f) => n + f.content_b64.length, 0) > SCAN_MAX_TOTAL_B64) throw new BadRequestException('Các file quá lớn so với một lần quét. Hãy quét ít ảnh hơn.');
     const [used] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM llm_call_log WHERE user_id = $1 AND purpose = 'bank_ocr' AND created_at > now() - interval '24 hours'`, [uid]);
     const got = await this.ai<{ lines: string[]; warnings: string[] }>(uid, 'bank_ocr', '/study/ocr', { files: sent });
-    const parsed = parseBankLines(got.lines);
+    const parsed = parseBankLines(linesOf(got));
     if (parsed.questions.length > MAX_BANK_ROWS) throw new BadRequestException(`Đọc được hơn ${MAX_BANK_ROWS} câu; hãy quét từng phần nhỏ hơn.`);
     const have = await this.db.query<{ stem: string }>(`SELECT stem FROM quiz_item WHERE user_id = $1 AND course_id = $2 AND origin = 'provided' AND status <> 'retired'`, [uid, course]);
     const stems = new Set(have.map((h) => topicKey(h.stem)));
     return {
       questions: parsed.questions.map((q) => ({ ...q, duplicate: stems.has(topicKey(q.stem)) })),
       errors: parsed.errors.map((e) => ({ row: 0, message: e.row > 0 && !/^Câu \d+/.test(e.message) ? `Câu ${e.row}: ${e.message}` : e.message })).slice(0, 50),
-      warnings: got.warnings,
+      warnings: Array.isArray(got.warnings) ? got.warnings : [],
       scansLeft: Math.max(0, perDay('bank_ocr') - Number(used.n) - 1),
     };
   }
@@ -554,8 +560,8 @@ export class StudyService {
   async evidence(uid: string, rawId: unknown): Promise<EvidenceOut> {
     const id = Number(rawId);
     if (!Number.isInteger(id)) throw new BadRequestException('Thiếu câu hỏi.');
-    const [item] = await this.db.query<{ user_id: string | null; course_id: string; stem: string; options: string[]; key: number; why_correct: string | null; source: QuizSource | null }>(
-      `SELECT q.user_id, q.course_id, q.stem, q.options, q.key, q.why_correct, q.source FROM quiz_item q
+    const [item] = await this.db.query<{ user_id: string | null; course_id: string; stem: string; options: string[]; key: number; why_correct: string | null; source: QuizSource | null; chunk: string | null }>(
+      `SELECT q.user_id, q.course_id, q.stem, q.options, q.key, q.why_correct, q.source, q.place->>'chunk' AS chunk FROM quiz_item q
         WHERE q.id = $1 AND (q.user_id IS NULL OR q.user_id = $2)
           AND EXISTS (SELECT 1 FROM quiz_check c WHERE c.item_id = q.id AND c.user_id = $2 AND c.day = $3::date AND c.choice IS NOT NULL)`,
       [id, uid, today()],
@@ -572,6 +578,7 @@ export class StudyService {
       stem: item.stem,
       options: item.options,
       key: item.key,
+      chunk: item.chunk ?? '',
     });
     if (out.verdict === 'none' || !out.source) return { verdict: 'none', explanation: '', source: null };
     const { doc, pages, page, quote } = out.source;
@@ -596,7 +603,7 @@ export class StudyService {
     uid: string,
     body: { course?: unknown; taskId?: unknown; documentIds?: unknown; topicIds?: unknown; count?: unknown; skill?: unknown },
     chapter?: { documentId: number; count: number },
-  ): Promise<{ items: QuizItemOut[]; requested: number }> {
+  ): Promise<{ items: QuizItemOut[]; requested: number; otherSkill?: boolean }> {
     const ids = (v: unknown, what: string): number[] => {
       if (v === undefined || v === null) return [];
       if (!Array.isArray(v) || v.some((x) => !Number.isInteger(x)) || v.length > 40) throw new BadRequestException(`Danh sách ${what} không hợp lệ.`);
@@ -695,7 +702,8 @@ export class StudyService {
       }
       return got;
     });
-    return { items: await this.quiz.itemsById(uid, newIds), requested: count };
+    // The passages had nothing to ask with the skill chosen: the screen says so instead of passing the questions off as it.
+    return { items: await this.quiz.itemsById(uid, newIds), requested: count, otherSkill: skill !== null && out.items.some((i) => i.skill !== skill) };
   }
 
   /** One call per chapter still short of questions; what was written is kept when a later chapter fails. */

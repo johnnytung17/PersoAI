@@ -87,14 +87,14 @@ export function CoachHints({ data, courseId, redoShown }: { data: Coach | null; 
               {i.title} · {i.minutes} {tr("phút", "min")}
               {!i.fits && data.freeToday > 0 && tr(" (có thể không đủ giờ)", " (may not fit)")}
             </span>
-            <button type="button" className="focus-ring shrink-0 rounded text-sm font-semibold text-indigo-600 hover:underline" onClick={() => go(i)} aria-label={`${tr(...ACTION[i.kind])}: ${i.title}`}>
+            <button type="button" className="focus-ring min-h-[28px] shrink-0 rounded text-sm font-semibold text-indigo-600 hover:underline" onClick={() => go(i)} aria-label={`${tr(...ACTION[i.kind])}: ${i.title}`}>
               {tr(...ACTION[i.kind])}
             </button>
           </li>
         ))}
       </ul>
       {items.length > SHOWN && (
-        <button type="button" className="focus-ring mt-1 inline-flex items-center gap-1 rounded text-sm text-ink-500 hover:text-ink-900" aria-expanded={open} aria-controls="coach-hints" onClick={() => setOpen((o) => !o)}>
+        <button type="button" className="focus-ring mt-1 inline-flex min-h-[28px] items-center gap-1 rounded text-sm text-ink-500 hover:text-ink-900" aria-expanded={open} aria-controls="coach-hints" onClick={() => setOpen((o) => !o)}>
           {open ? tr("Thu gọn", "Collapse") : tr(`+${items.length - SHOWN} việc`, `+${items.length - SHOWN} more`)}
           <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
         </button>

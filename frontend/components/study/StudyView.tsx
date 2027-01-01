@@ -9,6 +9,7 @@ import { PracticePanel } from "@/components/today/PracticePanel";
 import { QuizRunner, QuizSummary, type QuizResult } from "@/components/today/QuizRunner";
 import { BankPractice } from "@/components/study/BankPractice";
 import { QuestionBankPanel } from "@/components/study/QuestionBankPanel";
+import { OfflineState } from "@/components/ui/OfflineState";
 import { apiOrError } from "@/lib/api";
 import { useCourseChoice } from "@/lib/courses";
 import { useDemo } from "@/lib/demo";
@@ -39,7 +40,7 @@ const COUNTS = [5, 10];
 
 export function StudyView() {
   const { tr } = useLang();
-  const { courses, courseId } = useCourseChoice();
+  const { courses, courseId, reload } = useCourseChoice();
   const [data, setData] = useState<Overview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
@@ -97,12 +98,14 @@ export function StudyView() {
     const course = courseId;
     setBusy(label);
     setError(null);
-    const r = await apiOrError<{ items: QuizItem[]; requested: number }>("/study/quiz", { method: "POST", body: { course, count, ...body } });
+    const r = await apiOrError<{ items: QuizItem[]; requested: number; otherSkill?: boolean }>("/study/quiz", { method: "POST", body: { course, count, ...body } });
     setBusy(null);
     if (current.current !== course) return;
     if (!r.data) return setError(r.error);
-    const { items, requested } = r.data;
-    open({ items, note: items.length < requested ? tr(`Tạo được ${items.length}/${requested} câu: các câu không có bằng chứng rõ trong tài liệu đã bị loại.`, `Created ${items.length}/${requested} questions: those without clear evidence in the materials were dropped.`) : null });
+    const { items, requested, otherSkill } = r.data;
+    const skillNote = otherSkill ? tr("Tài liệu chưa có đủ nội dung cho kỹ năng bạn chọn, nên bài này có câu thuộc kỹ năng khác.", "The materials do not have enough for the skill you chose, so this set has questions of other skills.") : null;
+    const fewNote = items.length < requested ? tr(`Tạo được ${items.length}/${requested} câu: các câu không có bằng chứng rõ trong tài liệu đã bị loại.`, `Created ${items.length}/${requested} questions: those without clear evidence in the materials were dropped.`) : null;
+    open({ items, note: [skillNote, fewNote].filter(Boolean).join(" ") || null });
   }
 
   // A round from the questions the student uploaded (5 or 10): the ones never answered come first.
@@ -191,7 +194,7 @@ export function StudyView() {
   );
 
   if (courses === undefined) return <Plain>{tr("Đang tải…", "Loading…")}</Plain>;
-  if (courses === null) return <Plain card>{tr("Không kết nối được máy chủ nên chưa tải được dữ liệu luyện tập. Hãy thử tải lại trang.", "Cannot reach the server, so practice data is not loaded. Try reloading the page.")}</Plain>;
+  if (courses === null) return <OfflineState onRetry={reload} />;
   if (!courses.length)
     return (
       <Plain card>
@@ -255,7 +258,7 @@ export function StudyView() {
     return (
       <>
         {head}
-        {loadError ? <Notice>{loadError}</Notice> : <p className="text-sm text-ink-500">{tr("Đang tải…", "Loading…")}</p>}
+        {loadError ? <OfflineState onRetry={() => load(courseId)} message={loadError} /> : <p className="text-sm text-ink-500">{tr("Đang tải…", "Loading…")}</p>}
       </>
     );
 
@@ -316,15 +319,15 @@ export function StudyView() {
         <QuestionBankPanel course={courseId} courseName={course?.name ?? ""} provided={data.provided} onChanged={() => void load(courseId)} chapters={data.chapters} placement={data.placement} hasDocs={data.documents.length > 0} open={bankOpen} onOpenChange={setBankOpen} />
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <section aria-labelledby="make-quiz" className="card p-5 sm:p-6">
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <section aria-labelledby="make-quiz" className="card min-w-0 p-5 sm:p-6">
           <h2 id="make-quiz" className="text-base font-semibold text-ink-900">
             {tr("Bắt đầu luyện", "Start practising")}
           </h2>
           <p className="mt-0.5 text-sm text-ink-500">
             {course?.name} · {data.documents.length} {tr("tài liệu", "documents")}
           </p>
-          <div role="group" aria-label={tr("Nguồn câu hỏi", "Question source")} className="mt-3 flex gap-1 rounded-lg bg-slate-100 p-1">
+          <div role="group" aria-label={tr("Nguồn câu hỏi", "Question source")} className="mt-3 flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
             {([
               ["docs", tr("Từ tài liệu", "From materials")],
               ["bank", `${tr("Bộ câu hỏi của bạn", "Your question bank")}${data.provided ? ` (${data.provided})` : ""}`],
@@ -334,7 +337,7 @@ export function StudyView() {
                 type="button"
                 aria-pressed={mode === id}
                 onClick={() => setSource(id)}
-                className={`focus-ring min-w-0 flex-1 rounded-md px-2 py-1.5 text-sm transition ${mode === id ? "border border-line bg-white font-semibold text-ink-900" : "text-ink-500 hover:text-ink-900"}`}
+                className={`focus-ring min-w-0 flex-auto rounded-md px-2 py-1.5 text-sm [overflow-wrap:anywhere] transition ${mode === id ? "border border-line bg-white font-semibold text-ink-900" : "text-ink-500 hover:text-ink-900"}`}
               >
                 {label}
               </button>
@@ -354,7 +357,7 @@ export function StudyView() {
                 <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">
                   {data.documents.map((d) => (
                     <li key={d.id}>
-                      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-2 text-sm hover:bg-slate-50">
+                      <label className="flex cursor-pointer flex-wrap items-start gap-2.5 rounded-lg px-2 py-2 text-sm hover:bg-slate-50">
                         <input
                           type="checkbox"
                           className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600"
@@ -363,7 +366,7 @@ export function StudyView() {
                           onChange={() => toggle(d.id)}
                         />
                         <FileText className="mt-0.5 h-4 w-4 shrink-0 text-ink-400" aria-hidden />
-                        <span className="min-w-0 flex-1 break-words text-ink-900">{d.name}</span>
+                        <span className="min-w-0 flex-1 basis-32 text-ink-900 [overflow-wrap:anywhere]">{d.name}</span>
                         {d.topics > 0 && <span className="shrink-0 text-xs text-ink-500">{d.topics} {tr("chủ đề", "topics")}</span>}
                       </label>
                     </li>
@@ -408,7 +411,7 @@ export function StudyView() {
           {mode === "docs" && !noDocs && <p className="mt-3 text-xs text-ink-500">{tr("Câu hỏi do AI soạn, có thể còn sót lỗi; gặp câu sai hãy bấm “Báo lỗi câu này”.", "Questions are written by AI and may contain errors; if one is wrong, press “Report this question”.")}</p>}
         </section>
 
-        <section aria-labelledby="topic-progress" className="card p-5 sm:p-6">
+        <section aria-labelledby="topic-progress" className="card min-w-0 p-5 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 id="topic-progress" className="text-base font-semibold text-ink-900">
@@ -416,7 +419,7 @@ export function StudyView() {
               </h2>
               <p className="mt-1 text-sm text-ink-500">{tr(`28 ngày gần đây (${data.insights.window.label}), tính từ câu trả lời của bạn, không do AI đánh giá.`, `Last 28 days (${data.insights.window.label}), computed from your answers, not judged by AI.`)}</p>
             </div>
-            <button type="button" className="inline-flex items-center gap-1 text-sm text-indigo-600 hover:underline" aria-expanded={howOpen} onClick={() => setHowOpen((v) => !v)}>
+            <button type="button" className="focus-ring inline-flex min-h-[28px] items-center gap-1 rounded text-sm text-indigo-600 hover:underline" aria-expanded={howOpen} onClick={() => setHowOpen((v) => !v)}>
               <Info className="h-4 w-4" aria-hidden /> {tr("Cách tính", "How it works")}
             </button>
           </div>
@@ -482,7 +485,7 @@ function TopicList({ topics, busy, disabled, onPractice }: { topics: Topic[]; bu
         ))}
       </ul>
       {topics.length > LIST_LIMIT && (
-        <button type="button" className="mb-2 mt-1 text-sm text-indigo-600 hover:underline" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+        <button type="button" className="focus-ring mb-2 mt-1 min-h-[28px] rounded text-sm text-indigo-600 hover:underline" aria-expanded={all} onClick={() => setAll((v) => !v)}>
           {all ? tr("Thu gọn", "Show less") : tr(`Xem tất cả ${topics.length} chủ đề`, `Show all ${topics.length} topics`)}
         </button>
       )}

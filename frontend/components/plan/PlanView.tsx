@@ -17,6 +17,7 @@ import { useToast } from "@/components/ui/Toast";
 import { plan, planDays, planVersions, type PlanDay, type PlanTask, type PlanVersion } from "@/lib/mock";
 
 import type { Pair, Tr } from "@/lib/i18n";
+import { useOnce } from "@/lib/hooks";
 import { dayText, useLang } from "@/lib/i18n";
 
 /* ---------- Rule validator (re-run after each edit) ---------- */
@@ -49,6 +50,7 @@ function validate(days: PlanDay[], budget: number, deadline: string | null | und
     });
   });
   const short = tasks.filter((x) => x.t.minutes > 0 && x.t.minutes < 15);
+  const onRest = tasks.filter(({ t, d }) => d.restDay && !t.done);
   const late = deadline ? tasks.filter(({ d }) => d.iso && d.iso > deadline) : [];
 
   const checks: Check[] = [
@@ -82,6 +84,8 @@ function validate(days: PlanDay[], budget: number, deadline: string | null | und
       detail: short.length ? short.map(({ t, d }) => `${t.title}, ${t.minutes} ${tr("phút", "min")}, ${tr(d.full, dayText(d.full, "en"))}`).join("; ") : undefined,
     },
   ];
+  if (onRest.length)
+    checks.push({ id: "rest", ok: false, blocking: false, label: tr("Có nhiệm vụ vào ngày nghỉ trong hồ sơ", "Tasks on a rest day of your profile"), detail: onRest.map(({ t, d }) => `${t.title} (${tr(d.full, dayText(d.full, "en"))})`).join(", ") });
   if (missing.length) {
     checks.splice(3, 0, { id: "fields", ok: false, blocking: true, label: tr("Thiếu thông tin nhiệm vụ", "Incomplete tasks"), detail: tr(`${missing.length} nhiệm vụ thiếu tên hoặc số phút`, `${missing.length} tasks lack a name or minutes`) });
   }
@@ -242,7 +246,7 @@ function WeekCalendar({ days, clashIds, selectedId, onSelect }: { days: PlanDay[
   const hours = Array.from({ length: endH - startH }, (_, i) => startH + i);
   const px = HOUR_PX / 60;
   const top = (m: number) => (m - startH * 60) * px;
-  const cols = "grid grid-cols-[44px_repeat(7,minmax(104px,1fr))]";
+  const cols = "grid grid-cols-[44px_repeat(7,minmax(88px,1fr))]";
   // Open scrolled to one hour before the first task of the week (or 08:00), so tasks are visible without hunting.
   const scroller = useRef<HTMLDivElement>(null);
   const firstTask = Math.min(...days.flatMap((d) => d.tasks.filter((t) => t.time).map((t) => toMin(t.time!))), Infinity);
@@ -284,7 +288,7 @@ function WeekCalendar({ days, clashIds, selectedId, onSelect }: { days: PlanDay[
         </div>
       )}
       <div ref={scroller} onScroll={measure} className="scrollbar-thin max-h-[600px] overflow-auto rounded-lg border border-line bg-white" role="region" aria-label={tr("Lịch tuần dạng calendar, cuộn lên xuống để xem các giờ, cuộn ngang nếu màn hình hẹp", "Week calendar: scroll up and down for hours, sideways on narrow screens")} tabIndex={0}>
-        <div className="min-w-[820px]">
+        <div className="min-w-[660px]">
           <div ref={head} className={`${cols} sticky top-0 z-20 border-b border-line bg-white`}>
             <div />
             {days.map((d) => {
@@ -362,8 +366,9 @@ function WeekCalendar({ days, clashIds, selectedId, onSelect }: { days: PlanDay[
                       }`}
                       style={{ top: top(s), height: h }}
                     >
-                      <span className="block break-words text-[12px] font-bold leading-tight [overflow-wrap:anywhere]">{t.title}</span>
-                      {h >= 46 && <span className={`mt-0.5 block text-[11px] font-semibold ${sel ? "text-white/90" : "text-indigo-700"}`}>{t.time}–{fmt(s + t.minutes)} · {t.minutes}′</span>}
+                      {/* Only whole lines, ending in "…": the full name is in the tooltip and in the details. */}
+                      <span className="overflow-hidden text-[12px] font-bold leading-[15px] [overflow-wrap:anywhere]" style={{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: Math.max(1, Math.floor((h - 10 - (h >= 46 ? 18 : 0)) / 15)) }}>{t.title}</span>
+                      {h >= 46 && <span className={`mt-0.5 block truncate text-[11px] font-semibold ${sel ? "text-white/90" : "text-indigo-700"}`}>{t.time}–{fmt(s + t.minutes)} · {t.minutes}′</span>}
                     </button>
                   );
                 })}
@@ -874,6 +879,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
     }
   }
 
+  const once = useOnce();
   async function confirm() {
     if (blocked) return;
     const { error } = await apiOrError(`/plan/${meta.id}/confirm`, { method: "POST" });
@@ -971,7 +977,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
             {tr("PersoAI soạn nhiệm vụ theo ngày từ cột mốc tuần này của lộ trình, tránh giờ bận và vừa quỹ giờ trong hồ sơ. Bạn xem, sửa rồi mới xác nhận.", "PersoAI drafts daily tasks from this week's roadmap milestone, avoiding busy hours and fitting your weekly hours. You review and edit before confirming.")}
           </p>
         </div>
-        <button type="button" className="btn-primary" onClick={generate} disabled={generating}>
+        <button type="button" className="btn-primary" onClick={() => void once(generate)} disabled={generating}>
           <CalendarPlus className="h-4 w-4" aria-hidden />
           {generating ? tr("Đang soạn kế hoạch…", "Drafting the plan…") : tr("Soạn kế hoạch tuần", "Draft weekly plan")}
         </button>
@@ -1047,14 +1053,14 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
             label={moving ? tr("Đang xếp lại…", "Rescheduling…") : tr("Chỉnh lịch", "Adjust")}
             items={[
               { text: tr("Soạn lại kế hoạch", "Redraft the plan"), note: tr("AI soạn bản nháp mới", "AI writes a new draft"), onClick: () => setRegenOpen(true) },
-              ...(live ? [{ text: tr("Xếp lại theo giờ rảnh", "Reschedule to free hours"), note: tr("Giữ nhiệm vụ, chỉ đổi giờ", "Same tasks, new times"), disabled: moving, onClick: () => void reschedule() }] : []),
+              ...(live ? [{ text: tr("Xếp lại theo giờ rảnh", "Reschedule to free hours"), note: tr("Giữ nhiệm vụ, chỉ đổi giờ", "Same tasks, new times"), disabled: moving, onClick: () => void once(reschedule) }] : []),
               { text: tr("Đổi giờ rảnh", "Edit free hours"), href: "/gio-ranh" },
               { text: tr(`Lịch sử phiên bản (${versions.length})`, `Version history (${versions.length})`), onClick: () => setShowHistory(true) },
               { text: expanded ? tr("Xem tuần này", "Show this week") : tr("Xem nhiều tuần", "Show more weeks"), className: "sm:hidden", onClick: () => setView(expanded ? "week" : "weeks") },
             ]}
           />
           {!confirmed && (
-            <button type="button" className="btn-primary min-h-[44px] flex-1 sm:flex-none" onClick={confirm} disabled={blocked}>
+            <button type="button" className="btn-primary min-h-[44px] flex-1 sm:flex-none" onClick={() => void once(confirm)} disabled={blocked}>
               {tr("Xác nhận kế hoạch", "Confirm plan")}
             </button>
           )}
@@ -1083,7 +1089,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
                 {r.blocking ? <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
                 <span className="min-w-0">
                   {r.label}
-                  {r.detail && `: ${r.detail}`}
+                  {r.detail && `: ${dayText(r.detail, lang)}`}
                   {r.blocking && !confirmed && tr(". Cần sửa trước khi xác nhận.", ". Fix this before confirming.")}
                 </span>
               </li>
@@ -1270,7 +1276,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
             <button type="button" className="btn-secondary" onClick={() => setRegenOpen(false)} disabled={regenBusy}>
               {tr("Huỷ", "Cancel")}
             </button>
-            <button type="button" className="btn-primary" onClick={regenerate} disabled={regenBusy}>
+            <button type="button" className="btn-primary" onClick={() => void once(regenerate)} disabled={regenBusy}>
               {regenBusy ? tr("Đang soạn…", "Drafting…") : tr("Soạn bản nháp mới", "Draft a new version")}
             </button>
           </>

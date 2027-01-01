@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import { api, apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
+import { useOnce } from "@/lib/hooks";
 import { useLang } from "@/lib/i18n";
 import { keepProfileEdits, readProfileEdits } from "@/lib/kept";
 import type { ProfileField } from "@/lib/mock";
@@ -153,7 +154,9 @@ function ProfileFields() {
 
   const withAnswers = (answers: Record<string, string>) => fields.map((f) => (answers[f.key] ? { ...f, value: answers[f.key], source: "Tự nhập" as const } : f));
 
-  async function save(next: ProfileField[]) {
+  const once = useOnce();
+  const save = (next: ProfileField[]) => once(() => saveNow(next));
+  async function saveNow(next: ProfileField[]) {
     setSaving(true);
     const { data: p, error } = await apiOrError<ProfileResponse>("/profile", { method: "POST", body: { fields: next } });
     setSaving(false);

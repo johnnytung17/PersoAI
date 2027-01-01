@@ -38,6 +38,7 @@ const PATTERNS: [RegExp, string][] = [
   [/thừa 1 dòng/, "1 extra row"],
   [/thừa (\d+) dòng/, "$1 extra rows"],
   [/đủ dòng nhưng sai thứ tự \(kiểm tra ORDER BY\)/, "all rows present but in the wrong order (check ORDER BY)"],
+  [/đủ dòng nhưng các cột chưa đúng thứ tự đề yêu cầu/, "all rows present but the columns are not in the order asked for"],
   // The review milestone the code adds when it reduces the scope.
   [/^Ôn tập và làm lại câu sai$/, "Review and redo wrong answers"],
   [/^Làm lại đúng các câu đã sai$/, "Answer the previously wrong questions correctly"],

@@ -95,6 +95,12 @@ export class PlanValidatorService {
       detail: list(over.map((x) => `${x.d.full}: ${x.used}/${x.cap} phút`)),
     });
 
+    // The student may study on a day the profile calls a rest day, but should notice it.
+    if (days.some((d) => d.restDay)) {
+      const onRest = open.filter(({ d }) => d.restDay);
+      add({ id: 'rest', rule: 'V4', ok: onRest.length === 0, blocking: false, label: onRest.length === 0 ? 'Không xếp việc vào ngày nghỉ' : 'Có nhiệm vụ vào ngày nghỉ trong hồ sơ', detail: list(onRest.map(({ t, d }) => `${t.title} (${d.full})`)) });
+    }
+
     // V5 Busy hours: no task overlaps a busy slot, including slots that cross midnight; untimed tasks only clash with all-day slots.
     const clashes = tasks.filter(({ t, d }) => {
       if (t.done) return false;
