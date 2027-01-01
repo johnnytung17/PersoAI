@@ -10,7 +10,18 @@ export type RankedSection = CourseSection & { score: number; named: string[] };
 /** Different names of one idea → one spelling. Written without accents; applied to tasks and sections alike. */
 const SAME: [RegExp, string][] = [
   [/\bview of data\b/g, 'viewofdata'],
-  [/\b(chuyen|convert|doi) (so do |mo hinh |luoc do )?(er[dm]?|eer)( diagram| model)? (thanh|sang|to|into)\b/g, 'anhxa er'],
+  [/\b((chuyen|convert|doi) (so do |mo hinh |luoc do )?(er[dm]?|eer)( diagram| model)? (thanh|sang|to|into)|(anh xa|mapping|map) (so do |mo hinh |luoc do )?(er[dm]?|eer))\b/g, 'anhxa er'],
+  [/\b(chuyen|doi) ((moi )?(ket hop|lien ket|quan he) )/g, 'anhxa relationship '],
+  // What goes wrong when updating a badly designed table, not the UPDATE statement.
+  [/\b((bat thuong|di thuong)( khi| luc| ve)?( cap nhat| them| chen| sua| xoa)*( du lieu)?|(update |insertion |deletion |insert |delete )?anomal(y|ies))\b/g, 'anomaly'],
+  [/\b(eerd?|(enhanced|extended) er|(er|erd) mo rong)\b/g, 'eermodel'],
+  [/\b(kieu cha( va)?( kieu)? con|lop cha( va)?( lop)? con|cha con|super ?types?|sub ?types?)\b/g, 'supertype'],
+  [/\b(kieu )?(thuc the (ket hop|lien ket)|associative entit(y|ies))\b/g, 'associative'],
+  [/\b(tu (ket )?noi( bang)?|self joins?)\b/g, 'self join'],
+  [/\b(nhieu nhieu|many to many|m n|n n)\b/g, 'mn'],
+  [/\b(them|chen) (du lieu|ban ghi|dong)\b/g, 'insert'],
+  [/\b(sua|cap nhat) (du lieu|ban ghi|dong)\b/g, 'update'],
+  [/\bxoa (du lieu|ban ghi|dong)\b/g, 'delete'],
   [/\bhop giao( va)? (hieu|tru)\b/g, 'union intersection difference'],
   [/\bphep hop\b/g, 'union'],
   [/\bphep giao\b/g, 'intersection'],
@@ -61,7 +72,7 @@ const SAME: [RegExp, string][] = [
 
 /** Words of study instructions, not of a subject. */
 const COMMON = new Set(
-  `phep toan bo het ket tim thanh chuyen lam bai tap cau hoi quiz on lai doc hoc va voi cac cua cho mot hai ba bon nam la co the de tu den trong ve theo duoc khi nao nhu nay do phan tom tat ghi chu viet hieu nam vung luyen buoi tuan ngay phut chuong chapter session slide tai lieu muc khai niem co ban nang cao tong hop thi thu kiem tra trac nghiem dat dung it nhat vi du y chinh nhung nhieu hon tren xong hoan thanh san pham tra loi giai thich thuc hanh ap dung su dung dung thuc hien xac dinh so sanh phan biet liet ke ky thuat bang du lieu truy van cau lenh sql co so csdl database the of and to in for with on from read review practice exercise exercises lesson summary notes write do make study questions question test exam`.split(/\s+/),
+  `phep toan bo het ket tim thanh chuyen lam bai tap cau hoi quiz on lai doc hoc va voi cac cua cho mot hai ba bon nam la co the de tu den trong ve theo qua duoc khi nao nhu nay do phan tom tat ghi chu viet hieu nam vung luyen buoi tuan ngay phut chuong chapter session slide tai lieu muc khai niem co ban nang cao tong hop thi thu kiem tra trac nghiem dat dung it nhat vi du y chinh nhung nhieu hon tren xong hoan thanh san pham tra loi giai thich thuc hanh ap dung su dung dung thuc hien xac dinh so sanh phan biet liet ke ky thuat bang du lieu truy van cau lenh sql co so csdl database the of and to in for with on from read review practice exercise exercises lesson summary notes write do make study questions question test exam`.split(/\s+/),
 );
 
 function fold(text: string): string {
@@ -127,17 +138,24 @@ export function rankSections(task: { title: string; output?: string | null }, se
 }
 
 /** Documents by how much of the task their sections cover together ("INSERT, UPDATE, DELETE" are two sections of one file). */
-function rankDocuments(task: { title: string; output?: string | null }, sections: CourseSection[]): { doc: string; score: number; titled: boolean }[] {
+function rankDocuments(task: { title: string; output?: string | null }, sections: CourseSection[]): { doc: string; score: number; titled: boolean; named: boolean }[] {
   const asked = new Set(terms(task.title));
   const titled = new Set<string>();
+  const named = new Set<string>();
+  // Here a word is rare when at most 2 documents have it in a title: "JOIN" has several sections, all in two files.
+  const files = new Map<string, Set<string>>();
+  for (const s of sections) for (const t of terms(s.title)) if (!t.includes('_')) files.set(t, (files.get(t) ?? new Set()).add(s.doc));
+  const rare = (t: string) => asked.has(t) && (files.get(t)?.size ?? 9) <= 2;
   const docs = new Map<string, Map<string, number>>();
   for (const s of score(task, sections)) {
     const best = docs.get(s.doc) ?? new Map<string, number>();
     for (const [t, v] of s.parts) best.set(t, Math.max(best.get(t) ?? 0, v));
-    if (terms(s.title).some((t) => asked.has(t))) titled.add(s.doc);
+    const words = terms(s.title);
+    if (words.some((t) => asked.has(t))) titled.add(s.doc);
+    if (words.some(rare)) named.add(s.doc);
     docs.set(s.doc, best);
   }
-  return [...docs].map(([doc, best]) => ({ doc, titled: titled.has(doc), score: [...best.values()].reduce((a, b) => a + b, 0) })).sort((a, b) => b.score - a.score);
+  return [...docs].map(([doc, best]) => ({ doc, titled: titled.has(doc), named: named.has(doc), score: [...best.values()].reduce((a, b) => a + b, 0) })).sort((a, b) => b.score - a.score);
 }
 
 const MAX_FOCUS = 4;
@@ -156,6 +174,10 @@ export function focusOf(ranked: RankedSection[]): string[] {
   return out.slice(0, MAX_FOCUS).map((s) => s.title);
 }
 
+/** Terms that name one lesson and nothing else: they decide before the words around them ("2NF và phụ thuộc bộ phận" is 2NF). */
+const EXACT = new Set(['1nf', '2nf', '3nf', '4nf', 'bcnf', 'eermodel', 'associative', 'anomaly']);
+const exactIn = (text: string) => terms(text).filter((t) => EXACT.has(t));
+
 /** The model's document stays from this share of the best match on: both know something, and words alone can mislead. */
 const KEEP = 0.5;
 
@@ -164,14 +186,55 @@ const KEEP = 0.5;
  * `among` limits the choice (the files of the chapter the task names).
  */
 export function materialFor(task: { title: string; output?: string | null; material: string }, sections: CourseSection[], among?: string[]): string {
+  const allowed = (doc: string) => !among?.length || among.includes(doc);
+  const chosen = allowed(task.material) ? task.material : '';
+  const exact = exactIn(task.title);
+  const naming = new Set(sections.filter((s) => allowed(s.doc) && exactIn(s.title).some((t) => exact.includes(t))).map((s) => s.doc));
+  if (naming.has(chosen)) return chosen;
   // Ranked against the whole course first: how rare a word is does not depend on the chapter named.
-  const ranked = rankDocuments(task, sections).filter((s) => !among?.length || among.includes(s.doc));
-  const chosen = among?.length && !among.includes(task.material) ? '' : task.material;
+  const ranked = rankDocuments(task, sections).filter((s) => allowed(s.doc) && (!naming.size || naming.has(s.doc)));
   const best = ranked[0];
   // The task's title has to share a word with a section title: "Làm lại các bài đã sai" says nothing about a subject.
   if (!best || !best.titled || best.score < MIN_SCORE) return chosen || (among?.[0] ?? task.material);
-  const own = ranked.find((s) => s.doc === chosen)?.score ?? 0;
-  return own >= best.score * KEEP ? chosen : best.doc;
+  const own = ranked.find((s) => s.doc === chosen);
+  // A document with a section named after a rare word of the title is a sound choice, whatever the other words add up to.
+  return own && (own.named || own.score >= best.score * KEEP) ? chosen : best.doc;
+}
+
+const MAX_SUBJECTS = 3;
+/** Between two subjects of one title: "ER và chuẩn hoá", "bao đóng, sau đó JOIN", "ER; 3NF". */
+const BETWEEN = /\s*(?:[,;:+&/]|\s[-–—]\s|(?<![\p{L}])(?:và|va|với|voi|sau đó|sau do|rồi|roi|cùng|cung|and|then|with)(?![\p{L}]))\s*/iu;
+
+/** One subject of a task: the words of the title that name it, and the document that teaches it. */
+export type Subject = { title: string; documentId: number; doc: string };
+
+/**
+ * The subjects of a task that needs more than one document ("Ôn mô hình ER và phụ thuộc hàm"); empty for a task that one
+ * document covers. `material` is the document the plan gave it: it stays the first when it teaches one of the subjects.
+ */
+export function subjectsOf(task: { title: string; material?: string | null }, sections: CourseSection[], among?: string[]): Subject[] {
+  const allowed = (doc: string) => !among?.length || among.includes(doc);
+  const parts = task.title.normalize('NFC').split(BETWEEN).filter((p) => terms(p).length);
+  if (parts.length < 2) return [];
+  const ranks = parts.map((title) => {
+    const exact = exactIn(title);
+    const naming = new Set(sections.filter((s) => exactIn(s.title).some((t) => exact.includes(t))).map((s) => s.doc));
+    return { title, docs: rankDocuments({ title }, sections).filter((d) => allowed(d.doc) && d.named && d.score >= MIN_SCORE && (!naming.size || naming.has(d.doc))) };
+  });
+  const out: Subject[] = [];
+  const main = materialFor({ title: task.title, material: task.material ?? '' }, sections, among);
+  for (const { title, docs } of ranks) {
+    const best = docs[0];
+    if (!best) continue;
+    // A document already taken (the task's own first) covers the part when it teaches it about as well as the best one.
+    const covers = docs.filter((d) => d.score >= best.score * KEEP).map((d) => d.doc);
+    const taken = [main, ...out.map((s) => s.doc)].find((d) => covers.includes(d));
+    const doc = taken ?? best.doc;
+    const same = out.find((s) => s.doc === doc);
+    if (same) same.title += `, ${title}`;
+    else out.push({ title, doc, documentId: sections.find((s) => s.doc === doc)!.documentId });
+  }
+  return out.length > 1 ? out.slice(0, MAX_SUBJECTS) : [];
 }
 
 /**

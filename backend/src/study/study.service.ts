@@ -589,8 +589,10 @@ export class StudyService {
       if (count < 1) throw new BadRequestException('Nhiệm vụ này đã đủ câu hỏi.');
       docs = await this.docs(uid, course);
       const material = docs.find((d) => d.name === task.material);
-      docIds = chapter ? [chapter.documentId] : (material ? [material] : docs.slice(0, 1)).map((d) => d.id);
-      if (!chapter && task.topicIds.length && !topicIds.length) topicIds = task.topicIds; // the missing questions follow today's lesson too
+      // A task about several subjects gets questions from the document of each; its topics were found in its own document only.
+      const several = task.docIds.filter((id) => docs.some((d) => d.id === id));
+      docIds = chapter ? [chapter.documentId] : several.length ? several : (material ? [material] : docs.slice(0, 1)).map((d) => d.id);
+      if (!chapter && !several.length && task.topicIds.length && !topicIds.length) topicIds = task.topicIds; // the missing questions follow today's lesson too
     } else {
       course = await this.data.resolveCourse(uid, typeof body.course === 'string' ? body.course : undefined);
       docs = await this.docs(uid, course);

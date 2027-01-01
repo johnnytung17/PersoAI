@@ -5,8 +5,8 @@ import { DbService } from '../db/db.service';
 import { LlmClient } from '../llm/llm-client.service';
 import { draftWeek, type DraftTask } from './plan-draft';
 import { PlanValidatorService } from './plan-validator.service';
-import { chapterDocs, chapterNumbers } from '../quiz/chapters';
-import { courseSections, documentTopics, materialFor, type CourseSection } from '../lessons/section-match';
+import { chapterDocs, chapterNumbers, chaptersIn, courseChapters, withoutChapters } from '../quiz/chapters';
+import { courseSections, documentTopics, materialFor, subjectsOf, type CourseSection } from '../lessons/section-match';
 import { StudyService } from '../study/study.service';
 import { InsightsService } from '../insights/insights.service';
 import { ScheduleService } from '../schedule/schedule.service';
@@ -15,6 +15,9 @@ import { freeRanges, placeTasks, subtract, toMin, toTime, totalMinutes } from '.
 
 /** Added to PLAN_SYSTEM by the app only, so the prompt measured in RQ3 stays as it was. */
 const MATERIAL_RULE = '\n- "documentTopics" cho biết mỗi file trong "documents" nói về gì. Chọn material theo nội dung đó, không đoán theo tên file; không đặt nhiệm vụ về nội dung mà không file nào có.';
+
+/** Only for a milestone that names chapters. */
+const COVER_RULE = '\n- "mustCover" là các chương của cột mốc: mỗi chương phải có ít nhất một nhiệm vụ dùng một file của chương đó, không bỏ chương nào.';
 
 @Injectable()
 export class PlanGeneratorService {
@@ -117,6 +120,7 @@ export class PlanGeneratorService {
     const measured = await this.measuredWeaknesses(userId, course);
     const sections = await courseSections(this.db, userId, course);
     const topics = documentTopics(sections);
+    const cover = milestoneChapters(`${ms.topic ?? ''}. ${ms.output}`, docs);
 
     // PLN-04: the first draft plus at most 2 repairs, then code reduces the scope (plan-draft.ts, shared with the RQ3 harness).
     // With the validator switched off (RQ3 baseline) the first draft is kept as it is; its checks are still logged.
@@ -131,6 +135,7 @@ export class PlanGeneratorService {
       validate,
       // Code has the last word on the hours: every task is moved into free time (the RQ3 harness does not pass this step).
       place: validate ? (tasks) => placeTasks(baseDays, usable, withMaterials(tasks, sections, docs), { date: now, minute: toMin(appNow().slice(11, 16)) }) : undefined,
+      gaps: (tasks) => missingChapters(cover.map((c) => c.chapter), tasks, sections, docs),
       payload: {
         course: course,
         goal: { output: goal.output, deadline: goal.deadline },
@@ -143,9 +148,10 @@ export class PlanGeneratorService {
         learningStyle: profile.values.learning_style,
         documents: docs.map((d) => d.name),
         ...(topics ? { documentTopics: topics } : {}),
+        ...(cover.length ? { mustCover: cover } : {}),
         days: dayInfos.filter((d) => d.usable).map((d) => ({ date: d.date, weekday: d.weekday, busy: d.busy })),
       },
-      callLlm: async (system, user) => (await this.llm.json(userId, 'plan_week', topics ? system + MATERIAL_RULE : system, user, 3500)).data,
+      callLlm: async (system, user) => (await this.llm.json(userId, 'plan_week', system + (topics ? MATERIAL_RULE : '') + (cover.length ? COVER_RULE : ''), user, 3500)).data,
     });
     const { tasks, attempts, problems, fallbackNote } = draft;
     if (!tasks.length) throw new BadGatewayException('AI chưa xếp được nhiệm vụ hợp lệ. Bạn thử lại nhé.');
@@ -209,9 +215,29 @@ const CLEAR_HIT = 0.5;
 /** The file each task really is about, decided by code: the sections its words match, or the chapter its title names. */
 export function withMaterials(tasks: DraftTask[], sections: CourseSection[], docs: { id: number; name: string }[]): DraftTask[] {
   return tasks.map((t) => {
-    const numbers = chapterNumbers(t.title);
+    const numbers = chaptersIn(t.title, courseChapters(docs));
     const files = numbers.length ? chapterDocs(numbers, docs).found.map((d) => d.name) : [];
     if (numbers.length > 1) return { ...t, material: files.includes(t.material) || !files.length ? t.material : files[0] };
     return { ...t, material: materialFor(t, sections, files) };
   });
+}
+
+/** The chapters a milestone names, with their files; only those the course has documents for. */
+export function milestoneChapters(milestone: string, docs: { id: number; name: string }[]): { chapter: number; files: string[] }[] {
+  const available = courseChapters(docs);
+  return chaptersIn(milestone, available)
+    .filter((n) => available.includes(n))
+    .map((n) => ({ chapter: n, files: chapterDocs([n], docs).found.map((d) => d.name) }));
+}
+
+/** "Cột mốc ôn chương 1, 2, 3" without a task on chapter 1: says which of the chapters no task covers. */
+export function missingChapters(wanted: number[], tasks: DraftTask[], sections: CourseSection[], docs: { id: number; name: string }[]): string[] {
+  const available = courseChapters(docs);
+  const covered = new Set<number>();
+  for (const t of tasks) {
+    const files = [t.material, ...subjectsOf({ title: withoutChapters(t.title), material: t.material }, sections).map((s) => s.doc)].filter(Boolean);
+    for (const n of [...chaptersIn(t.title, available), ...courseChapters(files.map((name) => ({ name })))]) covered.add(n);
+  }
+  const left = wanted.filter((n) => !covered.has(n));
+  return left.length ? [`Cột mốc có chương ${wanted.join(', ')} nhưng chưa có nhiệm vụ nào cho chương ${left.join(', ')}`] : [];
 }

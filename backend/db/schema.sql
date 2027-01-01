@@ -229,6 +229,12 @@ ALTER TABLE roadmap ADD CONSTRAINT roadmap_profile_version_id_fkey FOREIGN KEY (
 ALTER TABLE plan DROP CONSTRAINT IF EXISTS plan_profile_version_id_fkey;
 ALTER TABLE plan ADD CONSTRAINT plan_profile_version_id_fkey FOREIGN KEY (profile_version_id) REFERENCES profile_version(id) ON DELETE SET NULL;
 
+-- A weekly report stays readable from its own snapshot after the goal (and so its plans) is deleted: the link is cleared.
+ALTER TABLE report DROP CONSTRAINT IF EXISTS report_plan_id_fkey;
+ALTER TABLE report ADD CONSTRAINT report_plan_id_fkey FOREIGN KEY (plan_id) REFERENCES plan(id) ON DELETE SET NULL;
+ALTER TABLE suggestion DROP CONSTRAINT IF EXISTS suggestion_new_plan_id_fkey;
+ALTER TABLE suggestion ADD CONSTRAINT suggestion_new_plan_id_fkey FOREIGN KEY (new_plan_id) REFERENCES plan(id) ON DELETE SET NULL;
+
 -- One row per roadmap/plan check (measures RQ3)
 CREATE TABLE IF NOT EXISTS plan_validation_run (
   id         SERIAL PRIMARY KEY,
