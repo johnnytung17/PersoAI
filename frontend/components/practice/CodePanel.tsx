@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiOrError } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
 import { CodeEditor } from "./CodeEditor";
+import { BusyElsewhere } from "./BusyElsewhere";
 import { ExercisePills, type ExerciseStatus } from "./ExercisePills";
 import { Workspace, type WorkView } from "./Workspace";
 
@@ -18,6 +19,8 @@ type Result =
   | { kind: "run"; compileError: string | null; status?: string; stdout?: string; stderr?: string; ms?: number }
   | { kind: "submit"; passed: boolean; compileError: string | null; tests: TestRes[] }
   | { kind: "error"; message: string };
+/** What came back for one exercise in one language. */
+type Output = { result?: Result; hint?: string; review?: { summary: string; comments: string[] } | null };
 
 const FILE_NAME: Record<CodeLanguage, string> = { python: "main.py", java: "Main.java", cpp: "main.cpp" };
 
@@ -55,10 +58,8 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [source, setSource] = useState("");
   const [stdin, setStdin] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
-  const [review, setReview] = useState<{ summary: string; comments: string[] } | null>(null);
-  const [busy, setBusy] = useState<"run" | "submit" | "hint" | "review" | null>(null);
+  const [outputs, setOutputs] = useState<Record<string, Output>>({}); // per exercise and language, as a reply may come after the student moved on
+  const [working, setWorking] = useState<{ on: string; id: number; what: "run" | "submit" | "hint" | "review" } | null>(null);
   const [view, setView] = useState<WorkView>("problem");
 
   const load = useCallback(async () => {
@@ -80,14 +81,16 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
     if (exId === undefined) return;
     setSource(readDraft(exId, language));
     setStdin(list?.find((e) => e.id === exId)?.examples[0]?.stdin ?? "");
-    setResult(null);
-    setHint(null);
-    setReview(null);
     // Only another exercise or language resets the editor; a new attempt count must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exId, language]);
 
   const passed = list?.filter((e) => e.status === "Đạt").length ?? 0;
+  const on = `${currentId}.${language}`;
+  const open = useRef(on);
+  open.current = on;
+  const { result, hint, review } = outputs[on] ?? {};
+  const busy = working?.on === on ? working.what : null;
   const report = useRef(onPassedChange);
   report.current = onPassedChange;
   useEffect(() => {
@@ -123,27 +126,32 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
     }
   }
 
+  const put = (key: string, change: Output) => setOutputs((all) => ({ ...all, [key]: { ...all[key], ...change } }));
+
+  /** The reply is there. Its result is shown only if that exercise is still the open one; otherwise it waits there. */
+  function done(key: string) {
+    setWorking(null);
+    if (open.current === key) setView("result");
+  }
+
   async function send(action: "run" | "submit") {
-    setBusy(action);
-    setReview(null);
     const id = ex!.id;
+    setWorking({ on, id, what: action });
+    put(on, { review: null });
     const res = await apiOrError<Record<string, unknown>>(`/practice/code/${action}`, { method: "POST", body: { exerciseId: id, taskId, language, source, ...(action === "run" ? { stdin } : {}) } });
-    setBusy(null);
-    setView("result");
-    if (!res.data) return setResult({ kind: "error", message: res.error ?? tr("Không chạy được code.", "Could not run the code.") });
+    done(on);
+    if (!res.data) return put(on, { result: { kind: "error", message: res.error ?? tr("Không chạy được code.", "Could not run the code.") } });
     const r = { kind: action, ...res.data } as Result;
-    setResult(r);
+    put(on, { result: r });
     if (r.kind === "submit") setList((l) => l!.map((e) => (e.id === id ? { ...e, attempts: e.attempts + 1, status: r.passed || e.status === "Đạt" ? "Đạt" : "Chưa đạt" } : e)));
   }
 
   async function ask(what: "hint" | "review") {
-    setBusy(what);
+    setWorking({ on, id: ex!.id, what });
     const res = await apiOrError<{ text?: string; summary?: string; comments?: string[] }>(`/practice/code/${what}`, { method: "POST", body: { exerciseId: ex!.id, language, source } });
-    setBusy(null);
-    setView("result");
-    if (!res.data) return setResult({ kind: "error", message: res.error ?? tr("Chưa lấy được.", "Not available right now.") });
-    if (what === "hint") setHint(res.data.text ?? "");
-    else setReview({ summary: res.data.summary ?? "", comments: res.data.comments ?? [] });
+    done(on);
+    if (!res.data) return put(on, { result: { kind: "error", message: res.error ?? tr("Chưa lấy được.", "Not available right now.") } });
+    put(on, what === "hint" ? { hint: res.data.text ?? "" } : { review: { summary: res.data.summary ?? "", comments: res.data.comments ?? [] } });
   }
 
   const statusText: Record<TestRes["status"], string> = {
@@ -187,7 +195,7 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
             <span className="font-mono text-[13px] text-ink-500">{FILE_NAME[language]}</span>
             <label className="flex items-center gap-2 text-sm font-semibold text-ink-700">
               {tr("Ngôn ngữ", "Language")}
-              <select className="focus-ring rounded-lg border border-line-strong bg-white px-2 py-1.5 text-sm" value={language} onChange={(e) => onLanguage(e.target.value as CodeLanguage)} disabled={busy !== null}>
+              <select className="focus-ring rounded-lg border border-line-strong bg-white px-2 py-1.5 text-sm" value={language} onChange={(e) => onLanguage(e.target.value as CodeLanguage)} disabled={working !== null}>
                 {(Object.keys(LANGUAGE_NAME) as CodeLanguage[]).map((l) => (
                   <option key={l} value={l}>
                     {LANGUAGE_NAME[l]}
@@ -266,19 +274,20 @@ export function CodePanel({ task, language, onLanguage, onPassedChange }: { task
         }
         actions={
           <>
-            <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => void ask("hint")} disabled={busy !== null}>
+            {working && !busy && <BusyElsewhere number={list.findIndex((e) => e.id === working.id) + 1} />}
+            <button type="button" className="btn-ghost px-2 py-1.5 text-sm" onClick={() => void ask("hint")} disabled={working !== null}>
               <Lightbulb className="h-4 w-4" aria-hidden />
               {tr("Gợi ý", "Hint")}
             </button>
-            <button type="button" className="btn-ghost mr-auto px-2 py-1.5 text-sm" onClick={() => void ask("review")} disabled={busy !== null || !source.trim()}>
+            <button type="button" className="btn-ghost mr-auto px-2 py-1.5 text-sm" onClick={() => void ask("review")} disabled={working !== null || !source.trim()}>
               {busy === "review" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <MessageSquare className="h-4 w-4" aria-hidden />}
               {tr("AI nhận xét", "AI review")}
             </button>
-            <button type="button" className="btn-secondary" onClick={() => void send("run")} disabled={busy !== null || !source.trim()}>
+            <button type="button" className="btn-secondary" onClick={() => void send("run")} disabled={working !== null || !source.trim()}>
               {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
               {tr("Chạy thử", "Run")}
             </button>
-            <button type="button" className="btn-primary" onClick={() => void send("submit")} disabled={busy !== null || !source.trim()}>
+            <button type="button" className="btn-primary" onClick={() => void send("submit")} disabled={working !== null || !source.trim()}>
               {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
               {tr("Nộp", "Submit")}
             </button>

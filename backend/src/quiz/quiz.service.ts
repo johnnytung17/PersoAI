@@ -391,7 +391,7 @@ export class QuizService {
     const rows = await this.db.query<ItemRow>(
       `${ITEM_SELECT}, LEAST(rc.lapses, 3) AS wrong_count FROM review_card rc JOIN quiz_item q ON q.id = rc.item_id LEFT JOIN topic t ON t.id = q.topic_id
         WHERE rc.user_id = $1 AND ($2::text IS NULL OR rc.course_id = $2) AND NOT rc.done AND rc.due_on <= $3 AND q.status = 'active'
-          AND NOT EXISTS (SELECT 1 FROM quiz_check c WHERE c.user_id = rc.user_id AND c.item_id = q.id AND c.day = $3::date)
+          AND NOT EXISTS (SELECT 1 FROM quiz_check c WHERE c.user_id = rc.user_id AND c.item_id = q.id AND c.day = $3::date AND c.choice IS NOT NULL)
         ORDER BY rc.due_on, rc.lapses DESC, rc.item_id LIMIT 10`,
       [userId, courseId, today()],
     );
@@ -519,7 +519,11 @@ export class QuizService {
     if (!item) throw new NotFoundException('Không tìm thấy câu hỏi.');
     if (choice >= item.n) throw new BadRequestException('Câu trả lời không hợp lệ.'); // a 4-option question has no E
     const day = today();
-    await this.db.query(`INSERT INTO quiz_check (user_id, item_id, day, choice) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`, [userId, itemId, day, choice]);
+    await this.db.query(
+      `INSERT INTO quiz_check (user_id, item_id, day, choice) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (user_id, item_id, day) DO UPDATE SET choice = EXCLUDED.choice WHERE quiz_check.choice IS NULL`, // emptied by an edit of the question
+      [userId, itemId, day, choice],
+    );
     const [locked] = await this.db.query<{ choice: number }>(`SELECT choice FROM quiz_check WHERE user_id = $1 AND item_id = $2 AND day = $3`, [userId, itemId, day]);
     const c = locked.choice;
     return {
@@ -629,7 +633,8 @@ export class QuizService {
     const rows = await q<{ item_id: number; correct: boolean }>(
       `SELECT a.item_id, a.correct FROM quiz_attempt a WHERE a.session_id = (
          SELECT s.id FROM quiz_session s JOIN quiz_attempt x ON x.session_id = s.id
-          WHERE s.user_id = $1 AND s.task_id IS NOT DISTINCT FROM $2::int AND s.kind = $3 AND (s.kind = 'end_of_session' OR (s.finished_at ${VN})::date = $4::date)
+          WHERE s.user_id = $1 AND s.task_id IS NOT DISTINCT FROM $2::int AND s.kind = $3 AND (s.kind = 'end_of_session' OR ((s.finished_at ${VN})::date = $4::date
+            AND NOT EXISTS (SELECT 1 FROM quiz_attempt y JOIN quiz_item i ON i.id = y.item_id WHERE y.session_id = s.id AND i.edited_at > s.finished_at)))
           GROUP BY s.id HAVING array_agg(x.item_id ORDER BY x.item_id) = $5::int[] ORDER BY s.id DESC LIMIT 1)
        ORDER BY a.id`,
       [userId, taskId, kind, today(), ids],
@@ -665,7 +670,7 @@ export class QuizService {
     const optionsOf = new Map(keys.map((k) => [k.id, k.n]));
     if (answers.some((a) => a.choice >= (optionsOf.get(a.itemId) ?? 4))) throw new BadRequestException('Câu trả lời không hợp lệ.');
     const lockedRows = await this.db.query<{ item_id: number; choice: number }>(
-      `SELECT item_id, choice FROM quiz_check WHERE user_id = $1 AND day = $2 AND item_id = ANY($3)`,
+      `SELECT item_id, choice FROM quiz_check WHERE user_id = $1 AND day = $2 AND item_id = ANY($3) AND choice IS NOT NULL`,
       [userId, today(), answers.map((a) => a.itemId)],
     );
     const lockedOf = new Map(lockedRows.map((r) => [r.item_id, r.choice]));
@@ -690,8 +695,9 @@ export class QuizService {
       const stored = await this.alreadyStored(userId, null, 'practice', answers, q); // sent again because the reply was lost
       if (stored) return stored;
       const again = await q(
-        `SELECT 1 FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id
-          WHERE s.user_id = $1 AND s.kind = 'practice' AND a.item_id = ANY($2) AND (a.created_at ${VN})::date = $3::date LIMIT 1`,
+        `SELECT 1 FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id JOIN quiz_item i ON i.id = a.item_id
+          WHERE s.user_id = $1 AND s.kind = 'practice' AND a.item_id = ANY($2) AND (a.created_at ${VN})::date = $3::date
+            AND (i.edited_at IS NULL OR i.edited_at <= a.created_at) LIMIT 1`, // an edited question is a new one,
         [userId, answers.map((a) => a.itemId), day],
       );
       if (again.length) throw new ConflictException('Bài này đã được lưu hôm nay.');
