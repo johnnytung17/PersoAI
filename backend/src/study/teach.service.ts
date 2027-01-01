@@ -1,10 +1,9 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
+import { perDay } from '../llm/ai-quota.service';
 import { StudyService } from './study.service';
 
-/** Explanations a student may have checked in 24 hours: each is one call of the feedback model (the cost cap is shared). */
-export const TEACH_PER_DAY = 5;
 export const TEACH_MIN_CHARS = 20; // the same limits as ai-service study/teach.py
 export const TEACH_MAX_CHARS = 2000;
 
@@ -49,7 +48,7 @@ export class TeachService {
       course,
       documents: docs.map((d) => ({ id: d.id, name: d.name, split: rows.some((r) => r.document_id === d.id) })),
       topics: [...topics.values()],
-      quota: { used: await this.used(uid), max: TEACH_PER_DAY },
+      quota: { used: await this.used(uid), max: perDay('teach_back') },
       limits: { min: TEACH_MIN_CHARS, max: TEACH_MAX_CHARS },
     };
   }
@@ -78,7 +77,6 @@ export class TeachService {
     if (!rows.length) throw new NotFoundException('Không tìm thấy chủ đề trong tài liệu của môn này.');
 
     return this.alone(uid, async () => {
-      if ((await this.used(uid)) >= TEACH_PER_DAY) throw new HttpException(`Bạn đã nhờ AI nhận xét ${TEACH_PER_DAY} bài trong 24 giờ qua. Hãy quay lại sau.`, 429);
       const out = await this.study.ai<Checked & { llm?: unknown }>(
         uid,
         'teach_back',
@@ -93,7 +91,7 @@ export class TeachService {
         wrong: withDoc(out.wrong),
         missing: withDoc(out.missing),
         unchecked: out.unchecked,
-        quota: { used: await this.used(uid), max: TEACH_PER_DAY },
+        quota: { used: await this.used(uid), max: perDay('teach_back') },
       };
     });
   }

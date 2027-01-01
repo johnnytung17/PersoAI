@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { DbService } from '../db/db.service';
+import { aiFetch } from '../llm/ai-service';
 import { BaseDoc, planSharedSync, SharedRow } from './shared-docs';
 
 const RETRY_MS = 15_000;
@@ -13,7 +14,6 @@ const MAX_TRIES = 40; // ~10 minutes: ai-service needs a while to load its model
 @Injectable()
 export class SharedDocsService implements OnApplicationBootstrap {
   private readonly logger = new Logger('SharedDocs');
-  private readonly pyUrl = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
 
   constructor(private readonly db: DbService) {}
 
@@ -37,7 +37,7 @@ export class SharedDocsService implements OnApplicationBootstrap {
   /** One sync pass; throws when ai-service or PostgreSQL is not reachable (the caller retries). */
   async sync(): Promise<{ inserted: number; updated: number }> {
     if (!this.db.available) throw new Error('PostgreSQL chưa sẵn sàng');
-    const res = await fetch(`${this.pyUrl}/corpus/base`, { signal: AbortSignal.timeout(30_000) });
+    const res = await aiFetch('/corpus/base', { timeoutMs: 30_000 });
     if (!res.ok) throw new Error(`ai-service trả HTTP ${res.status}`);
     const body = (await res.json()) as { documents?: BaseDoc[]; raw_only?: string[] };
     if (!Array.isArray(body.documents)) throw new Error('ai-service trả dữ liệu không hợp lệ');

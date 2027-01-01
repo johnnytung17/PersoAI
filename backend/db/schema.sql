@@ -745,6 +745,7 @@ ALTER TABLE document ADD COLUMN IF NOT EXISTS ocr_pages INT;
 
 -- The app's day of the call (DEMO_TODAY aware); created_at stays real time for the 24-hour quotas. NULL = written before 30/12.
 ALTER TABLE llm_call_log ADD COLUMN IF NOT EXISTS app_day DATE;
+CREATE INDEX IF NOT EXISTS llm_call_log_created ON llm_call_log (created_at); -- the AI limits add up the last 24 hours before every call
 
 -- Programming practice. What a student practises in a course; no row = SQL for the database course, nothing otherwise.
 CREATE TABLE IF NOT EXISTS course_practice (

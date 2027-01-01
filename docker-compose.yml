@@ -7,6 +7,10 @@ services:
       POSTGRES_USER: persoai
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-persoai}
       POSTGRES_DB: persoai
+    # Most memory one connection may take (256 MB): a practice query that asks for more fails on its own, instead of taking
+    # the memory of the whole computer. PostgreSQL needs a few MB per connection; shared memory is not counted.
+    ulimits:
+      data: 268435456
     ports:
       - "127.0.0.1:5432:5432" # this machine only
     volumes:

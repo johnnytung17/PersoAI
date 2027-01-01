@@ -2,6 +2,9 @@
 // Run: node backend/scripts/account-tests.mjs   (needs backend :4000 (API=...), ai-service :5000 and PostgreSQL in Docker `persoai-postgres`)
 // No LLM call. Creates two throwaway accounts and removes only those.
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const { aiKey } = createRequire(import.meta.url)('../dist/llm/ai-service.js');
 
 const API = process.env.API || 'http://localhost:4000';
 const PY = process.env.PY_URL || 'http://localhost:5000';
@@ -47,7 +50,7 @@ try {
   const course = (await a('POST', '/courses', { name: 'Môn thử tài khoản' })).json.id;
   const text = 'Khái niệm cung và cầu trong kinh tế học vi mô. '.repeat(30);
   const doc = await a('POST', `/documents?course=${course}`, { name: 'thu-tai-khoan.txt', kind: 'Tài liệu môn', size: text.length, contentB64: Buffer.from(text).toString('base64') });
-  const chunks = async () => (await (await fetch(`${PY}/ingest?owner=${ua}&course=${course}`)).json()).documents.length;
+  const chunks = async () => (await (await fetch(`${PY}/ingest?owner=${ua}&course=${course}`, { headers: { 'X-AI-Key': aiKey() } })).json()).documents.length;
   check('Tài liệu đã vào chỉ mục', doc.status === 201 && (await chunks()) === 1, JSON.stringify(doc.json).slice(0, 200));
   psql(`DO $$ DECLARE g INT; p INT; p2 INT; t INT; tp INT; r INT; d INT; pv INT; s INT; i INT; th INT; l INT; BEGIN
     SELECT id INTO pv FROM profile_version WHERE user_id = '${ua}' LIMIT 1;

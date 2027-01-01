@@ -13,7 +13,6 @@ const PRACTICE_LANGUAGES: PracticeLanguage[] = ['none', 'sql', ...CODE_LANGUAGES
 const MAX_SOURCE = 20_000;
 const VISIBLE_TESTS = 2;
 const TASK_EXERCISES = 3;
-const REVIEWS_PER_DAY = 10;
 
 // Which bank topics a task is about, read from its title and expected output.
 const TOPIC_WORDS: [string, RegExp][] = [
@@ -218,8 +217,6 @@ export class CodeService {
   async review(uid: string, body: { exerciseId?: unknown; language?: unknown; source?: unknown }) {
     const ex = await this.load(body.exerciseId);
     const { language, source } = this.input(body);
-    const [{ n }] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM llm_call_log WHERE user_id = $1 AND purpose = 'code_review' AND created_at > now() - interval '24 hours'`, [uid]);
-    if (Number(n) >= REVIEWS_PER_DAY) throw new HttpException(`Mỗi ngày AI nhận xét tối đa ${REVIEWS_PER_DAY} lần.`, 429);
     const system =
       'You review a student program for a practice exercise. Reply with JSON only: {"summary": string, "comments": [string]}. ' +
       'Give at most 4 short comments on correctness, edge cases, efficiency and readability. Do not write a full solution, ' +

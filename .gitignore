@@ -15,6 +15,7 @@ data/corpus/uploads.jsonl
 # secrets (keep .env.example)
 .env
 !.env.example
+data/ai-service.key
 
 # python
 *.pyc

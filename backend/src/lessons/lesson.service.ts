@@ -1,6 +1,7 @@
-import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
+import { perDay } from '../llm/ai-quota.service';
 import { LlmClient } from '../llm/llm-client.service';
 import { readContent } from './lesson-content';
 
@@ -8,7 +9,6 @@ import { readContent } from './lesson-content';
 const COURSE = 'csdl';
 export const MIN_ANSWER = 20;
 export const MAX_ANSWER = 4000;
-export const FEEDBACK_PER_DAY = 10;
 const PURPOSE = 'lesson_feedback';
 
 export type CriterionResult = { criterion: string; met: 'yes' | 'partly' | 'no'; comment: string };
@@ -58,7 +58,6 @@ export class LessonService {
         [uid, PURPOSE],
       );
       const used = Number(n);
-      if (used >= FEEDBACK_PER_DAY) throw new HttpException(`Mỗi ngày AI nhận xét tối đa ${FEEDBACK_PER_DAY} bài viết.`, 429);
       const system =
         'You comment on a student answer to a written exercise of a database course. Reply with JSON only: ' +
         '{"summary": string, "criteria": [{"met": "yes"|"partly"|"no", "comment": string}]}. ' +
@@ -81,7 +80,7 @@ export class LessonService {
         if (!met) throw new BadGatewayException('AI chưa trả về nhận xét hợp lệ. Bạn thử lại nhé.');
         return { criterion, met, comment: typeof m?.comment === 'string' ? m.comment.trim() : '' };
       });
-      return { summary, criteria, modelAnswer: exercise.modelAnswer, left: Math.max(0, FEEDBACK_PER_DAY - used - 1) };
+      return { summary, criteria, modelAnswer: exercise.modelAnswer, left: Math.max(0, perDay(PURPOSE) - used - 1) };
     } finally {
       this.busy.delete(uid);
     }

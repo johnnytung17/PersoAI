@@ -1,6 +1,7 @@
 import { BadGatewayException, BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { addDays, daysBetween, ddmm, ddmmyyyy, roadmapStartOf, today } from '../common/dates';
 import { DataService } from '../data/data.service';
+import { Once } from '../common/once';
 import { DbService } from '../db/db.service';
 import { courseSections, documentTopics } from '../lessons/section-match';
 import { LlmClient } from '../llm/llm-client.service';
@@ -44,6 +45,7 @@ const TOPICS_RULE = '\n- "documentTopics" cho biết mỗi tài liệu nói về
 @Injectable()
 export class RoadmapService {
   private readonly logger = new Logger('RoadmapService');
+  private readonly once = new Once();
 
   constructor(
     private readonly db: DbService,
@@ -189,9 +191,13 @@ export class RoadmapService {
 
   /* ---------------- Draft ---------------- */
 
-  async draft(userId: string, body: { sessionId?: unknown; index?: unknown }) {
+  draft(userId: string, body: { sessionId?: unknown; index?: unknown }) {
     const sessionId = Number(body.sessionId);
     const index = Number(body.index);
+    return this.once.run(`${userId}:${sessionId}:${index}`, () => this.write(userId, sessionId, index));
+  }
+
+  private async write(userId: string, sessionId: number, index: number) {
     if (!Number.isInteger(sessionId) || !Number.isInteger(index)) throw new BadRequestException('Thiếu hướng học đã chọn.');
     const [session] = await this.db.query<{ id: number; goal_id: number; options: Option[] }>(
       `SELECT s.id, s.goal_id, s.options FROM direction_session s JOIN goal g ON g.id = s.goal_id WHERE s.id = $1 AND g.user_id = $2`,

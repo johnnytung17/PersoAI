@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { draftRoadmap, MAX_WEEKS } = require('../dist/roadmap/roadmap-rules.js');
 
+const { aiKey } = require('../dist/llm/ai-service.js'); // ai-service only answers callers that know the shared key
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PY = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
 const limit = process.argv.includes('--limit') ? Number(process.argv[process.argv.indexOf('--limit') + 1]) : 0;
@@ -23,7 +25,7 @@ let cost = 0;
 async function callLlm(system, user) {
   const res = await fetch(`${PY}/llm/json`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-AI-Key': aiKey() },
     body: JSON.stringify({ task: 'qa', system, user, max_tokens: 4000 }),
     signal: AbortSignal.timeout(180000),
   });

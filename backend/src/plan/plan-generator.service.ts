@@ -1,6 +1,7 @@
 import { BadGatewayException, BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { addDays, appNow, ddmm, isIsoDate, today, weekStartOf, WEEKDAY } from '../common/dates';
 import { DataService } from '../data/data.service';
+import { Once } from '../common/once';
 import { DbService } from '../db/db.service';
 import { LlmClient } from '../llm/llm-client.service';
 import { draftWeek, type DraftTask } from './plan-draft';
@@ -25,6 +26,7 @@ const KEPT_RULE = '\n- "kept" là các nhiệm vụ được giữ nguyên trong
 @Injectable()
 export class PlanGeneratorService {
   private readonly logger = new Logger('PlanGenerator');
+  private readonly once = new Once();
 
   constructor(
     private readonly db: DbService,
@@ -88,7 +90,11 @@ export class PlanGeneratorService {
   }
 
   /** Creates the first (or a new) draft of this week's plan from the active roadmap. Nothing is applied until the student confirms. */
-  async generate(userId: string, courseId?: string, week?: string, useValidator?: boolean) {
+  generate(userId: string, courseId?: string, week?: string, useValidator?: boolean) {
+    return this.once.run(JSON.stringify([userId, courseId, week, useValidator]), () => this.write(userId, courseId, week, useValidator));
+  }
+
+  private async write(userId: string, courseId?: string, week?: string, useValidator?: boolean) {
     const { course, now, thisWeek, weekStart, goal, roadmap, ms } = await this.target(userId, courseId, week);
     const profile = await this.data.profileContext(userId);
     if (!profile) throw new BadRequestException('Hãy làm khảo sát hồ sơ học tập trước.');
@@ -175,6 +181,7 @@ export class PlanGeneratorService {
     if (validate) await this.findMaterials(userId, course, tasks, sections, docs);
 
     await this.db.tx(async (q) => {
+      await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`plan:${goal.id}`]); // as DataService.cloneAsDraft
       await q(`UPDATE plan SET status = 'discarded' WHERE goal_id = $1 AND week_start = $2 AND status = 'draft'`, [goal.id, weekStart]);
       const [{ max }] = await q<{ max: number | null }>(`SELECT MAX(version) AS max FROM plan WHERE goal_id = $1 AND week_start = $2`, [goal.id, weekStart]);
       const [plan] = await q<{ id: number }>(

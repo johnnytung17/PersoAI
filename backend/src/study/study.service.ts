@@ -3,19 +3,16 @@ import { today } from '../common/dates';
 import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
+import { AiQuotaService, overLimit, perDay } from '../llm/ai-quota.service';
+import { aiFetch } from '../llm/ai-service';
+import { Once } from '../common/once';
 import { InsightsService, SKILLS } from '../insights/insights.service';
 import { QuizItemOut, QuizService, QuizSource } from '../quiz/quiz.service';
 import type { QueryResultRow } from 'pg';
 import { BankParse, BankQuestion, BankRowError, MAX_BANK_CHARS, MAX_BANK_ROWS, MAX_PROVIDED_PER_COURSE, checkReviewed, parseBank, parseBankLines, chapterFromLabel } from './question-bank';
 
-/** Quizzes a student may generate in 24 hours (the LLM cost cap is shared by every account). */
-export const QUIZ_PER_DAY = 20;
-/** Passages looked up for answered questions in 24 hours: one small LLM call each. */
-export const EVIDENCE_PER_DAY = 200;
 /** Documents used in one quiz: each new one needs one LLM call to find its topics. */
 const MAX_DOCS = 5;
-/** Photo/scan reads per student in 24 hours: each one is a vision call. */
-export const SCANS_PER_DAY = 10;
 const SCAN_MAX_FILES = 6;
 const SCAN_MAX_B64 = 14_000_000; // per file, base64 characters (a 10 MB scanned PDF; photos are shrunk by the browser first)
 const SCAN_MAX_TOTAL_B64 = 24_000_000;
@@ -50,13 +47,14 @@ const topicKey = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g,
 @Injectable()
 export class StudyService {
   private readonly logger = new Logger('StudyService');
-  private readonly pyUrl = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
+  private readonly once = new Once();
 
   constructor(
     private readonly db: DbService,
     private readonly data: DataService,
     private readonly quiz: QuizService,
     private readonly insights: InsightsService,
+    private readonly quota: AiQuotaService,
   ) {}
 
   /* ---------------- Overview ---------------- */
@@ -81,7 +79,7 @@ export class StudyService {
       insights,
       redo: redo.length,
       redoSql: Math.min(sql.n, MAX_SQL_REVIEWS),
-      quota: { used, max: QUIZ_PER_DAY },
+      quota: { used, max: perDay('quiz_generate') },
       maxDocuments: MAX_DOCS,
       provided: await this.providedCount(uid, course),
       chapters: await this.bankChapters(uid, course),
@@ -134,7 +132,6 @@ export class StudyService {
     });
     if (sent.reduce((n, f) => n + f.content_b64.length, 0) > SCAN_MAX_TOTAL_B64) throw new BadRequestException('Các file quá lớn so với một lần quét. Hãy quét ít ảnh hơn.');
     const [used] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM llm_call_log WHERE user_id = $1 AND purpose = 'bank_ocr' AND created_at > now() - interval '24 hours'`, [uid]);
-    if (Number(used.n) >= SCANS_PER_DAY) throw new HttpException(`Bạn đã quét ${SCANS_PER_DAY} lần trong 24 giờ qua. Hãy lưu các câu đã quét hoặc quay lại sau.`, 429);
     const got = await this.ai<{ lines: string[]; warnings: string[] }>(uid, 'bank_ocr', '/study/ocr', { files: sent });
     const parsed = parseBankLines(got.lines);
     if (parsed.questions.length > MAX_BANK_ROWS) throw new BadRequestException(`Đọc được hơn ${MAX_BANK_ROWS} câu; hãy quét từng phần nhỏ hơn.`);
@@ -144,7 +141,7 @@ export class StudyService {
       questions: parsed.questions.map((q) => ({ ...q, duplicate: stems.has(topicKey(q.stem)) })),
       errors: parsed.errors.map((e) => ({ row: 0, message: e.row > 0 && !/^Câu \d+/.test(e.message) ? `Câu ${e.row}: ${e.message}` : e.message })).slice(0, 50),
       warnings: got.warnings,
-      scansLeft: SCANS_PER_DAY - Number(used.n) - 1,
+      scansLeft: Math.max(0, perDay('bank_ocr') - Number(used.n) - 1),
     };
   }
 
@@ -474,7 +471,11 @@ export class StudyService {
    * Finds the topics a task is about (every topic of its material that contains a passage retrieved for its title and output), and the same for
    * the finished tasks before it in the week, so the end-of-session quiz can follow the lesson. Best effort: if it fails the quiz keeps its old order.
    */
-  async taskFocus(uid: string, taskId: number): Promise<void> {
+  taskFocus(uid: string, taskId: number): Promise<void> {
+    return this.once.run(`focus:${uid}:${taskId}`, () => this.findFocus(uid, taskId));
+  }
+
+  private async findFocus(uid: string, taskId: number): Promise<void> {
     try {
       const [t] = await this.db.query<{ plan_id: number; date: string; course_id: string }>(
         `SELECT t.plan_id, t.date::text AS date, g.course_id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
@@ -531,8 +532,6 @@ export class StudyService {
     if (item.source) return { verdict: 'supports', explanation: item.why_correct ?? '', source: item.source };
     const docs = await this.docs(uid, item.course_id);
     if (!docs.length) return { verdict: 'no_documents', explanation: '', source: null };
-    const [used] = await this.db.query<{ n: string }>(`SELECT COUNT(*) AS n FROM llm_call_log WHERE user_id = $1 AND purpose = 'quiz_evidence' AND created_at > now() - interval '24 hours'`, [uid]);
-    if (Number(used.n) >= EVIDENCE_PER_DAY) throw new HttpException(`Bạn đã tìm dẫn chứng ${EVIDENCE_PER_DAY} lần trong 24 giờ qua. Hãy quay lại sau.`, 429);
 
     const out = await this.ai<{ verdict: 'supports' | 'contradicts' | 'none'; explanation?: string; source?: Generated['source'] }>(uid, 'quiz_evidence', '/study/evidence', {
       owner: uid,
@@ -605,7 +604,7 @@ export class StudyService {
     if (docIds.length > MAX_DOCS) throw new BadRequestException(`Chọn tối đa ${MAX_DOCS} tài liệu mỗi lần.`);
     if (body.taskId === undefined) await this.quiz.assertReviewsDone(uid, course);
     if (!docIds.length && !topicIds.length) throw new BadRequestException('Hãy chọn tài liệu hoặc chủ đề để tạo câu hỏi.');
-    if ((await this.usedToday(uid)) >= QUIZ_PER_DAY) throw new HttpException(`Bạn đã tạo ${QUIZ_PER_DAY} bài trong 24 giờ qua. Hãy làm lại câu sai hoặc quay lại sau.`, 429);
+    if ((await this.usedToday(uid)) >= perDay('quiz_generate')) throw overLimit('quiz_generate'); // before the topics are looked for, which also costs
 
     const courseName = await this.courseName(course);
     for (const d of chosen as Doc[]) await this.ensureTopics(uid, course, courseName, d);
@@ -693,7 +692,11 @@ export class StudyService {
   }
 
   /** Split a document into topics once per student; the mapping disappears with the document (ON DELETE CASCADE). */
-  async ensureTopics(uid: string, course: string, courseName: string, doc: Doc): Promise<void> {
+  ensureTopics(uid: string, course: string, courseName: string, doc: Doc): Promise<void> {
+    return this.once.run(`topics:${uid}:${doc.id}`, () => this.splitTopics(uid, course, courseName, doc));
+  }
+
+  private async splitTopics(uid: string, course: string, courseName: string, doc: Doc): Promise<void> {
     const have = await this.db.query('SELECT 1 FROM topic_source WHERE user_id = $1 AND document_id = $2 LIMIT 1', [uid, doc.id]);
     if (have.length) return;
     const known = await this.topics(uid, course);
@@ -729,15 +732,14 @@ export class StudyService {
   }
 
   /** Call a /study endpoint of ai-service and log its LLM usage under `purpose`. */
-  async ai<T>(uid: string, purpose: string, path: string, body: unknown, doing = 'tạo được câu hỏi'): Promise<T> {
+  ai<T>(uid: string, purpose: string, path: string, body: unknown, doing = 'tạo được câu hỏi'): Promise<T> {
+    return this.quota.use(uid, purpose, () => this.call<T>(uid, purpose, path, body, doing));
+  }
+
+  private async call<T>(uid: string, purpose: string, path: string, body: unknown, doing: string): Promise<T> {
     let res: Response;
     try {
-      res = await fetch(`${this.pyUrl}${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lang: await this.data.userLang(uid), ...(body as object) }),
-        signal: AbortSignal.timeout(300_000),
-      });
+      res = await aiFetch(path, { method: 'POST', body: { lang: await this.data.userLang(uid), ...(body as object) }, timeoutMs: 300_000 });
     } catch (e) {
       this.logger.warn(`${purpose}: ${(e as Error).message}`);
       throw new ServiceUnavailableException(`Dịch vụ AI không phản hồi nên chưa ${doing}. Bạn thử lại sau ít phút.`);

@@ -253,7 +253,7 @@ try {
     assert.match(JSON.stringify(blocked), /FORMAT/);
     // The same size without format(): doubling a text 27 times.
     const big = `WITH RECURSIVE t(n, s) AS (SELECT 1, 'xxxx' UNION ALL SELECT n + 1, s || s FROM t WHERE n < 26) SELECT s FROM t WHERE n = 26`;
-    assert.match(JSON.stringify(await run(big)), /lớn hơn 2 MB/);
+    assert.match(JSON.stringify(await run(big)), /lớn hơn 2 MB|quá nhiều bộ nhớ/);
     const rows = JSON.stringify(await run('SELECT 1 AS mot'));
     assert.match(rows, /mot/);
   });
