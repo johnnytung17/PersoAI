@@ -147,6 +147,8 @@ export function ChatWidget({ pathname }: { pathname: string }) {
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const conversation = useRef(0); // raised by tr("Cuộc trò chuyện mới", "New conversation") so an answer still on its way is dropped
+  /** Answers whose explanation from outside the slides is being written: a double click must not pay for it twice. */
+  const goingBeyond = useRef(new Set<string>());
   const { lang, tr } = useLang();
   const pageName = pageTitles[pathname] ? tr(...pageTitles[pathname]) : "PersoAI";
   // CHAT-02: with no course there are no documents to answer from; invite the user to add a course first.
@@ -211,9 +213,11 @@ export function ChatWidget({ pathname }: { pathname: string }) {
 
   // What the materials do not cover, or a step further than them: general knowledge of the AI, asked for with a button.
   async function goBeyond(m: Extract<Msg, { role: "assistant" }>) {
-    if (!m.question) return;
+    if (!m.question || goingBeyond.current.has(m.id)) return;
+    goingBeyond.current.add(m.id);
     patch(m.id, () => ({ expanding: "beyond", beyondError: undefined }));
     const r = await askQuestion(m.question, m.taskId ?? todayTaskId, m.course, "beyond", [], m.searchedAs);
+    goingBeyond.current.delete(m.id);
     const text = r && !r.fallback ? r.answer : tr("Chưa lấy được phần giải thích ngoài slide (trợ lý AI chưa bật hoặc đang bận). Bạn thử lại sau.", "Could not get the explanation from outside the slides (the AI assistant is off or busy). Please try again later.");
     patch(m.id, () => ({ expanding: undefined, ...(r?.beyond ? { beyond: { text, check: r.check ?? [] } } : { beyondError: text }) }));
   }

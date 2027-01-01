@@ -59,11 +59,40 @@ class ExplainTests(unittest.TestCase):
         self.assertEqual(broken.calls, 2)
 
 
+class ReviewTests(unittest.TestCase):
+    TEXT = "Hàng toàn ký hiệu phân biệt thì mất thông tin. Nối lại phải ra đúng R."
+
+    def review(self, *replies):
+        out, usage = explain_beyond(ScriptedProvider([{**GOOD, "text": self.TEXT}]), "q", "", [], ScriptedProvider(list(replies)))
+        self.assertEqual((usage.failed, out["check"]), ("", GOOD["check"]))
+        return out["answer"]
+
+    def test_only_the_wrong_sentence_is_replaced(self):
+        fix = {"sentence": "Hàng toàn ký hiệu phân biệt thì mất thông tin.", "why": "ngược", "fixed": "Hàng toàn ký hiệu phân biệt thì không mất thông tin [S1]."}
+        self.assertEqual(self.review({"errors": [fix]}), "Hàng toàn ký hiệu phân biệt thì không mất thông tin. Nối lại phải ra đúng R.")
+
+    def test_unusable_reviews_keep_the_text(self):
+        first = "Nối lại phải ra đúng R."
+        for reply in ({"errors": []}, {"errors": "x"}, {"errors": [None, {"sentence": first}, {"sentence": "không có câu này", "fixed": "x"}]}, {}, "hỏng",
+                      {"errors": [{"sentence": first, "fixed": "Xem https://example.com"}]}, {"errors": [{"sentence": first, "fixed": "từ " * 400}]}):
+            self.assertEqual(self.review(reply), self.TEXT)
+
+    def test_a_failed_review_keeps_the_text(self):
+        for error in (BudgetExceeded("x"), TimeoutError()):
+            out, usage = explain_beyond(ScriptedProvider([GOOD]), "q", "", [], Broken(error))
+            self.assertEqual((out["answer"], usage.failed), (GOOD["text"], ""))
+
+    def test_unrelated_is_not_reviewed(self):
+        reviewer = Broken(TimeoutError())
+        explain_beyond(ScriptedProvider([{"related": False, "text": "", "check": []}]), "q", "", [], reviewer)
+        self.assertEqual(reviewer.calls, 0)
+
+
 class EndpointTests(unittest.TestCase):
-    def ask(self, provider, lang="vi"):
+    def ask(self, provider, lang="vi", quiz=None):
         prep = SimpleNamespace(retrieval=SimpleNamespace(final=[(0, 0.9)]), evidence=[Evidence("S1", "a.pdf", "tr.1", "", "Third normal form")])
         base = lambda rag, p, answer, refusal, sources: {"answer": answer, "refusal": refusal, "sources": sources}
-        main.state.update(rag=None, llm={"qa": provider}, llm_cache={}, focus=None)
+        main.state.update(rag=None, llm={"qa": provider, "quiz": quiz}, llm_cache={}, focus=None)
         try:
             with patch.object(main.qa_llm, "prepare", lambda *a: prep), patch.object(main.qa_llm, "_base", base):
                 return asyncio.run(main.qa(main.AskRequest(question="Dạng chuẩn 5 là gì?", mode="beyond", lang=lang)))
@@ -73,6 +102,10 @@ class EndpointTests(unittest.TestCase):
     def test_marked_as_beyond_and_without_sources(self):
         out = self.ask(ScriptedProvider([GOOD]))
         self.assertEqual((out["answer"], out["beyond"], out["check"], out["sources"], out["refusal"]), (GOOD["text"], True, GOOD["check"], [], False))
+
+    def test_the_quiz_provider_reviews(self):
+        fix = {"errors": [{"sentence": GOOD["text"], "why": "", "fixed": "Câu đã sửa."}]}
+        self.assertEqual(self.ask(ScriptedProvider([GOOD]), quiz=ScriptedProvider([fix]))["answer"], "Câu đã sửa.")
 
     def test_failures_are_not_marked_and_say_why(self):
         out = self.ask(Broken(TimeoutError()))

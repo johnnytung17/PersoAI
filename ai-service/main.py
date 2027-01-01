@@ -269,7 +269,7 @@ async def qa(req: AskRequest) -> Dict:
                 if _strong(english):
                     prep, asked = english, _with_english(req.question, req.searched_as)
             if req.mode == "beyond":
-                out = await _outside_the_documents(rag, prep, req, in_language(llm["qa"], req.lang))
+                out = await _outside_the_documents(rag, prep, req, in_language(llm["qa"], req.lang), llm.get("quiz"))
             else:
                 out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, asked, req.mode, provider, cache, explain_language=req.explain_language)
         else:
@@ -299,9 +299,10 @@ async def qa(req: AskRequest) -> Dict:
     return english_answer(out) if req.lang == "en" else out
 
 
-async def _outside_the_documents(rag, prep, req: AskRequest, provider) -> Dict:
-    """An explanation the documents do not back: no sources, `beyond` makes the app show its warning."""
-    result, usage = await asyncio.to_thread(explain_beyond, provider, req.question, req.course_name, [e.text for e in prep.evidence])
+async def _outside_the_documents(rag, prep, req: AskRequest, provider, reviewer) -> Dict:
+    """An explanation the documents do not back: no sources, `beyond` makes the app show its warning.
+    The reviewer is the quiz task's provider: it thinks before answering, which finds more mistakes than the Q&A one."""
+    result, usage = await asyncio.to_thread(explain_beyond, provider, req.question, req.course_name, [e.text for e in prep.evidence], reviewer)
     out = {**qa_llm._base(rag, prep, result["answer"], not result["answer"], []), "llm": {"called": False}}
     _note_failure(out, usage)
     if usage.model:
