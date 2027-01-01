@@ -1,5 +1,5 @@
 import { DUE_EXERCISES, MAX_SQL_REVIEWS } from '../quiz/review';
-import { today } from '../common/dates';
+import { appNow, today } from '../common/dates';
 import { BadGatewayException, BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
@@ -19,8 +19,8 @@ const SCAN_MAX_TOTAL_B64 = 24_000_000;
 
 /** Texts per call to /study/place (ai-service accepts 40). */
 const PLACE_BATCH = 40;
-/** Placements running right now ("user:course"), so a second upload does not start a second run. */
-const placing = new Set<string>();
+/** Placements running right now ("user:course"), so a second upload does not start a second run. True = questions were added or changed meanwhile. */
+const placing = new Map<string, boolean>();
 type PlaceHit = { chunk: string; doc: string; pages: string; score: number };
 
 type Llm = { model: string; tokensIn: number; tokensOut: number; costUsd: number };
@@ -286,7 +286,7 @@ export class StudyService {
 
   /** Edit one uploaded question (text, options, correct option). Checked like an upload; it may not duplicate another of the student's questions. */
   async updateBankItem(uid: string, id: number, body: { stem?: unknown; options?: unknown; key?: unknown; chapter?: unknown }) {
-    const [row] = await this.db.query<{ course_id: string; hint: string | null; why_correct: string | null }>(`SELECT course_id, hint, why_correct FROM quiz_item WHERE id = $1 AND user_id = $2 AND origin = 'provided' AND status <> 'retired'`, [id, uid]);
+    const [row] = await this.db.query<{ course_id: string; stem: string; options: string[]; key: number }>(`SELECT course_id, stem, options, key FROM quiz_item WHERE id = $1 AND user_id = $2 AND origin = 'provided' AND status <> 'retired'`, [id, uid]);
     if (!row) throw new NotFoundException('Không tìm thấy câu hỏi.');
     const q = checkReviewed({ stem: body.stem, options: body.options, key: body.key });
     if (typeof q === 'string') throw new BadRequestException(q);
@@ -295,9 +295,14 @@ export class StudyService {
     // The old explanations belong to the old wording and options, so they are dropped.
     // chapter: absent = unchanged, '' or null = none, text = that chapter.
     const chapter = body.chapter === undefined ? undefined : this.chapterName(body.chapter);
+    const changed = q.stem !== row.stem || q.key !== row.key || JSON.stringify(q.options) !== JSON.stringify(row.options);
     await this.db.tx(async (t) => {
       const topic = chapter === undefined ? undefined : chapter ? await this.topicId(t, uid, row.course_id, chapter) : null;
       await t(`UPDATE quiz_item SET stem = $3, options = $4, key = $5, why_correct = NULL, why_wrong = NULL, source = NULL, doc_topic_id = NULL, place = NULL, placed_at = NULL${topic === undefined ? '' : ', topic_id = $6'} WHERE id = $1 AND user_id = $2`, [id, uid, q.stem, JSON.stringify(q.options), q.key, ...(topic === undefined ? [] : [topic])]);
+      if (!changed) return;
+      // An answer given today was to the old question: it no longer counts as the locked one (see schema.sql).
+      await t('UPDATE quiz_item SET edited_at = $2 WHERE id = $1', [id, appNow()]);
+      await t('UPDATE quiz_check SET choice = NULL WHERE user_id = $1 AND item_id = $2 AND day = $3', [uid, id, today()]);
     });
     this.placeInBackground(uid, row.course_id); // the new wording may belong somewhere else
     return { id, stem: q.stem, options: q.options, key: q.key };
@@ -420,25 +425,40 @@ export class StudyService {
       const topic = chosen.get(i) ?? null;
       const place = f ? { documentId: f.doc.id, doc: f.doc.name, pages: f.hit.pages, chunk: f.hit.chunk, score: f.hit.score, topic: f.topics.find((c) => c.id === topic)?.name ?? null } : null;
       // Not saved when the question was edited while it was being placed.
-      await this.db.query(`UPDATE quiz_item SET doc_topic_id = $3, place = $4, placed_at = now() WHERE id = $1 AND user_id = $2 AND stem = $5`, [r.id, uid, topic, place ? JSON.stringify(place) : null, r.stem]);
+      await this.db.query(`UPDATE quiz_item SET doc_topic_id = $3, place = $4, placed_at = now() WHERE id = $1 AND user_id = $2 AND stem = $5 AND key = $6 AND options = $7::jsonb`, [r.id, uid, topic, place ? JSON.stringify(place) : null, r.stem, r.key, JSON.stringify(r.options)]);
+    }
+  }
+
+  /** Places the waiting questions, and goes round again as long as questions were added or changed during the last round. */
+  private async placeAll(uid: string, course: string): Promise<void> {
+    const key = `${uid}:${course}`;
+    try {
+      for (;;) {
+        placing.set(key, false);
+        let failed: Error | null = null;
+        try {
+          const docs = await this.docs(uid, course);
+          if (docs.length) await this.placePending(uid, course, docs);
+        } catch (e) {
+          failed = e as Error;
+        }
+        if (placing.get(key)) continue;
+        if (failed) throw failed;
+        return;
+      }
+    } finally {
+      placing.delete(key);
     }
   }
 
   /** After an upload or an edit: places the new questions without making the student wait. A failure is only logged; the button does it again. */
   private placeInBackground(uid: string, course: string): void {
     const key = `${uid}:${course}`;
-    if (placing.has(key)) return;
-    placing.add(key);
-    void (async () => {
-      try {
-        const docs = await this.docs(uid, course);
-        if (docs.length) await this.placePending(uid, course, docs);
-      } catch (e) {
-        this.logger.warn(`place ${course}: ${(e as Error).message}`);
-      } finally {
-        placing.delete(key);
-      }
-    })();
+    if (placing.has(key)) {
+      placing.set(key, true); // the run has already read its questions: it looks again when it is done
+      return;
+    }
+    this.placeAll(uid, course).catch((e: Error) => this.logger.warn(`place ${course}: ${e.message}`));
   }
 
   private async placementCounts(uid: string, course: string) {
@@ -457,13 +477,14 @@ export class StudyService {
     if (!docs.length) throw new BadRequestException('Môn này chưa có tài liệu đã lập chỉ mục. Hãy tải tài liệu lên trước.');
     const key = `${uid}:${course}`;
     if (placing.has(key)) throw new ConflictException('Đang xếp câu hỏi vào tài liệu. Bạn đợi một lát rồi tải lại.');
-    placing.add(key);
+    placing.set(key, false);
     try {
       if (body.again === true) await this.db.query(`UPDATE quiz_item SET placed_at = NULL WHERE user_id = $1 AND course_id = $2 AND origin = 'provided'`, [uid, course]);
-      await this.placePending(uid, course, docs);
-    } finally {
+    } catch (e) {
       placing.delete(key);
+      throw e;
     }
+    await this.placeAll(uid, course);
     return this.placementCounts(uid, course);
   }
 
@@ -525,7 +546,7 @@ export class StudyService {
     const [item] = await this.db.query<{ user_id: string | null; course_id: string; stem: string; options: string[]; key: number; why_correct: string | null; source: QuizSource | null }>(
       `SELECT q.user_id, q.course_id, q.stem, q.options, q.key, q.why_correct, q.source FROM quiz_item q
         WHERE q.id = $1 AND (q.user_id IS NULL OR q.user_id = $2)
-          AND EXISTS (SELECT 1 FROM quiz_check c WHERE c.item_id = q.id AND c.user_id = $2 AND c.day = $3::date)`,
+          AND EXISTS (SELECT 1 FROM quiz_check c WHERE c.item_id = q.id AND c.user_id = $2 AND c.day = $3::date AND c.choice IS NOT NULL)`,
       [id, uid, today()],
     );
     if (!item) throw new NotFoundException('Không tìm thấy câu hỏi đã trả lời.');

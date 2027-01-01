@@ -683,6 +683,11 @@ ALTER TABLE quiz_attempt ADD CONSTRAINT quiz_attempt_choice_check CHECK (choice 
 ALTER TABLE quiz_check DROP CONSTRAINT IF EXISTS quiz_check_choice_check;
 ALTER TABLE quiz_check ADD CONSTRAINT quiz_check_choice_check CHECK (choice BETWEEN 0 AND 4);
 
+-- The student changed the text, options or key of an uploaded question: edited_at is when, and the answer locked in that day is
+-- emptied (choice NULL) so the question is answered again. The row stays, because it also says that the student studied that day.
+ALTER TABLE quiz_check ALTER COLUMN choice DROP NOT NULL;
+ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ;
+
 /* ====================================================================
    Questions placed in the student's documents (24/12/2026). Safe to run repeatedly.
    ==================================================================== */

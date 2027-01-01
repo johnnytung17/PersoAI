@@ -6,6 +6,7 @@ import { apiOrError } from "@/lib/api";
 import { useLang } from "@/lib/i18n";
 import { serverText } from "@/lib/serverText";
 import { CodeEditor } from "@/components/practice/CodeEditor";
+import { BusyElsewhere } from "@/components/practice/BusyElsewhere";
 import { ExercisePills } from "@/components/practice/ExercisePills";
 import { Workspace, type WorkView } from "@/components/practice/Workspace";
 
@@ -20,6 +21,8 @@ type Result =
   | { kind: "error"; message: string; counted?: boolean }
   | { kind: "pass"; ms: number }
   | { kind: "fail"; diff: string; exampleColumns: string[]; examples: string[][] };
+/** What the student wrote for one exercise and what came back for it. */
+type Output = { sql?: string; result?: Result; hint?: string; solution?: string };
 
 const PASS_RATE = 0.8;
 
@@ -64,11 +67,8 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [list, setList] = useState<Ex[]>([]);
   const [currentId, setCurrentId] = useState<number | null>(null);
-  const [sql, setSql] = useState("");
-  const [result, setResult] = useState<Result | null>(null);
-  const [busy, setBusy] = useState<"run" | "submit" | "hint" | "solution" | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
-  const [solution, setSolution] = useState<string | null>(null);
+  const [outputs, setOutputs] = useState<Record<number, Output>>({}); // per exercise, as a reply may come after the student moved on
+  const [working, setWorking] = useState<{ id: number; what: "run" | "submit" | "hint" | "solution" } | null>(null);
   const [schemaOpen, setSchemaOpen] = useState(true);
   const [view, setView] = useState<WorkView>("problem");
   const [again, setAgain] = useState<number | null>(null); // the passed exercise being solved again
@@ -86,7 +86,7 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
     setList(res.data.exercises);
     const first = res.data.exercises.find((e) => e.status !== "Đạt") ?? res.data.exercises[0];
     setCurrentId(first?.id ?? null);
-    setSql(first?.kind === "sql_dml" ? "" : "SELECT ");
+    setOutputs({});
     setAgain(redo ? (first?.id ?? null) : null);
   }, [review, task, extra, redo]);
 
@@ -96,6 +96,8 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
 
   const passed = list.filter((e) => e.status === "Đạt").length;
   // The parent passes a new function each render, so keep it in a ref; otherwise reporting the count re-renders the parent forever.
+  const open = useRef(currentId);
+  open.current = currentId;
   const report = useRef(onPassedChange);
   report.current = onPassedChange;
   useEffect(() => {
@@ -140,6 +142,9 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
   }
 
   const taskId = data.taskId ?? undefined;
+  const { sql = ex.kind === "sql_dml" ? "" : "SELECT ", result, hint, solution } = outputs[ex.id] ?? {};
+  const busy = working?.id === ex.id ? working.what : null;
+  const put = (id: number, change: Output) => setOutputs((all) => ({ ...all, [id]: { ...all[id], ...change } }));
   // Said before the student starts: the bank has fewer exercises than the task wants, or only related ones.
   const fitting = data.fitting ?? null;
   const notes = [
@@ -151,18 +156,14 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
   const locked = ex.status === "Đạt" && again !== ex.id;
 
   function select(id: number) {
-    const e = list.find((x) => x.id === id)!;
     setCurrentId(id);
-    setSql(e.kind === "sql_dml" ? "" : "SELECT ");
-    setResult(null);
-    setHint(null);
-    setSolution(null);
     setView("problem");
     setAgain(null);
   }
 
   function startAgain() {
     select(ex!.id);
+    setOutputs((all) => ({ ...all, [ex!.id]: {} }));
     setAgain(ex!.id);
     setView("code");
   }
@@ -172,38 +173,41 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
   }
 
   async function run(action: "run" | "submit") {
-    setBusy(action);
-    const res = await apiOrError<Result>(`/practice/${action}`, { method: "POST", body: { exerciseId: ex!.id, taskId, sql, hintLevel: hint ? 2 : 0 } });
-    setBusy(null);
-    setView("result");
+    const { id, status } = ex!;
+    setWorking({ id, what: action });
+    const res = await apiOrError<Result>(`/practice/${action}`, { method: "POST", body: { exerciseId: id, taskId, sql, hintLevel: hint ? 2 : 0 } });
+    setWorking(null);
+    if (open.current === id) setView("result"); // otherwise the result waits at its own exercise
     if (!res.data) {
-      setResult({ kind: "error", message: res.error ?? tr("Không chạy được câu lệnh.", "Could not run the statement.") });
+      put(id, { result: { kind: "error", message: res.error ?? tr("Không chạy được câu lệnh.", "Could not run the statement.") } });
       return;
     }
-    setResult(res.data);
+    put(id, { result: res.data });
     if (action === "submit") {
-      if (res.data.kind === "pass") bump(ex!.id, "Đạt");
-      else if (res.data.kind === "fail" || (res.data.kind === "error" && res.data.counted)) bump(ex!.id, ex!.status === "Đạt" ? "Đạt" : "Chưa đạt");
+      if (res.data.kind === "pass") bump(id, "Đạt");
+      else if (res.data.kind === "fail" || (res.data.kind === "error" && res.data.counted)) bump(id, status === "Đạt" ? "Đạt" : "Chưa đạt");
     }
   }
 
   async function showHint() {
-    setBusy("hint");
-    const res = await apiOrError<{ available: boolean; text: string }>("/practice/hint", { method: "POST", body: { exerciseId: ex!.id, level: 2 } });
-    setBusy(null);
-    setHint(res.data?.text ?? res.error ?? tr("Chưa lấy được gợi ý.", "No hint available right now."));
+    const { id } = ex!;
+    setWorking({ id, what: "hint" });
+    const res = await apiOrError<{ available: boolean; text: string }>("/practice/hint", { method: "POST", body: { exerciseId: id, level: 2 } });
+    setWorking(null);
+    put(id, { hint: res.data?.text ?? res.error ?? tr("Chưa lấy được gợi ý.", "No hint available right now.") });
   }
 
   async function showSolution() {
-    setBusy("solution");
-    const res = await apiOrError<{ solution: string; counted: boolean }>("/practice/solution", { method: "POST", body: { exerciseId: ex!.id, taskId } });
-    setBusy(null);
+    const { id } = ex!;
+    setWorking({ id, what: "solution" });
+    const res = await apiOrError<{ solution: string; counted: boolean }>("/practice/solution", { method: "POST", body: { exerciseId: id, taskId } });
+    setWorking(null);
     if (!res.data) {
-      setResult({ kind: "error", message: res.error ?? tr("Chưa lấy được lời giải.", "No solution available right now.") });
+      put(id, { result: { kind: "error", message: res.error ?? tr("Chưa lấy được lời giải.", "No solution available right now.") } });
       return;
     }
-    setSolution(res.data.solution);
-    if (res.data.counted) bump(ex!.id, "Chưa đạt");
+    put(id, { solution: res.data.solution });
+    if (res.data.counted) bump(id, "Chưa đạt");
   }
 
   return (
@@ -263,7 +267,7 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
         }
         code={
           <>
-            <CodeEditor language="sql" value={sql} onChange={setSql} label={tr("Câu SQL của bạn", "Your SQL")} hint={ex.kind === "sql_dml" ? tr("INSERT, UPDATE hoặc DELETE", "INSERT, UPDATE or DELETE") : "SELECT …"} />
+            <CodeEditor language="sql" value={sql} onChange={(text) => put(ex.id, { sql: text })} label={tr("Câu SQL của bạn", "Your SQL")} hint={ex.kind === "sql_dml" ? tr("INSERT, UPDATE hoặc DELETE", "INSERT, UPDATE or DELETE") : "SELECT …"} />
           </>
         }
         result={
@@ -331,12 +335,12 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {!hint && (
-                    <button type="button" className="btn-ghost px-3 py-1.5" onClick={() => void showHint()} disabled={busy !== null}>
+                    <button type="button" className="btn-ghost px-3 py-1.5" onClick={() => void showHint()} disabled={working !== null}>
                       <Lightbulb className="h-4 w-4" aria-hidden />
                       {tr("Gợi ý", "Hint")}
                     </button>
                   )}
-                  <button type="button" className="btn-ghost px-3 py-1.5 text-ink-500" onClick={() => void showSolution()} disabled={busy !== null}>
+                  <button type="button" className="btn-ghost px-3 py-1.5 text-ink-500" onClick={() => void showSolution()} disabled={working !== null}>
                     <Eye className="h-4 w-4" aria-hidden />
                     {tr("Xem lời giải", "Show solution")}{failedSubmits < 3 ? tr(" (tính chưa đạt)", " (counts as not passed)") : ""}
                   </button>
@@ -355,6 +359,7 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
         }
         actions={
           <>
+            {working && !busy && <BusyElsewhere number={list.findIndex((e) => e.id === working.id) + 1} />}
             <span className="mr-auto text-xs text-ink-400">{tr("1 lệnh · tối đa 2 giây, 200 dòng · luôn ROLLBACK", "1 statement · max 2 s, 200 rows · always ROLLBACK")}</span>
             {locked && (
               <button type="button" className="btn-secondary" onClick={startAgain}>
@@ -362,11 +367,11 @@ export function PracticePanel({ task, onPassedChange, review, extra }: { task?: 
                 {tr("Làm lại", "Redo")}
               </button>
             )}
-            <button type="button" className="btn-secondary" onClick={() => void run("run")} disabled={busy !== null || !sql.trim()}>
+            <button type="button" className="btn-secondary" onClick={() => void run("run")} disabled={working !== null || !sql.trim()}>
               {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
               {tr("Chạy", "Run")}
             </button>
-            <button type="button" className="btn-primary" onClick={() => void run("submit")} disabled={busy !== null || !sql.trim() || locked}>
+            <button type="button" className="btn-primary" onClick={() => void run("submit")} disabled={working !== null || !sql.trim() || locked}>
               {busy === "submit" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
               {tr("Nộp", "Submit")}
             </button>
