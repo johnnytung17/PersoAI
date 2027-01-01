@@ -68,6 +68,9 @@ export function AvailabilityView() {
   const [saving, setSaving] = useState(false);
   // Dragging with a mouse paints the whole block from the first cell to the current one (a fast mouse skips cells in between).
   const paint = useRef<{ on: boolean; d: number; m: number } | null>(null);
+  // The cell a mouse press has just changed: the click that follows must not change it back. Browsers differ in what they say about
+  // the pointer in a click, so the press itself is remembered.
+  const pressed = useRef<string | null>(null);
 
   useEffect(() => {
     void apiOrError<Availability>("/availability").then((r) => {
@@ -157,7 +160,9 @@ export function AvailabilityView() {
                     title={name}
                     className={`focus-ring h-5 ${m % 60 === 0 ? "border-t border-white" : ""} ${on ? "bg-indigo-600 hover:bg-indigo-700" : "bg-indigo-50 hover:bg-indigo-100"}`}
                     onPointerDown={(e) => {
+                      pressed.current = null;
                       if (e.pointerType !== "mouse" || e.button !== 0) return;
+                      pressed.current = cell(d, m);
                       paint.current = { on: !on, d, m };
                       set(d, m, !on);
                     }}
@@ -165,9 +170,10 @@ export function AvailabilityView() {
                       if (e.pointerType === "mouse") fill(d, m);
                     }}
                     // Keyboard and touch: one press changes one cell (a mouse press was already handled above).
-                    onClick={(e) => {
-                      const type = (e.nativeEvent as PointerEvent).pointerType;
-                      if (type !== "mouse") set(d, m, !on);
+                    onClick={() => {
+                      const handled = pressed.current === cell(d, m);
+                      pressed.current = null;
+                      if (!handled) set(d, m, !on);
                     }}
                   />
                 );

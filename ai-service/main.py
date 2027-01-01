@@ -43,10 +43,11 @@ from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
 from study.followup import MAX_TURNS, merge_usage, standalone_question
 from study.beyond import FAILED as BEYOND_FAILED, explain_beyond
-from study.glossary import is_database_course, terms_in, unnamed_terms
+from study.glossary import english_terms, is_database_course, terms_in, unnamed_terms
 from study.language import SEARCH_FAILED, english_answer, has_foreign_document, has_vietnamese, in_language
 from study.requery import english_question, lacks_accents, vietnamese_question
 from study.spelling import one_spelling
+from study.support import check_answer, needs_reading
 from rag.ingest import MAX_FILE_BYTES, ChunkStore, IngestError, IngestService, NoTextError, UnsupportedFormat, build_rows, extract, load_bge_counter, tokenizer_counter
 
 logging.basicConfig(level=logging.INFO)
@@ -139,7 +140,7 @@ class AppRagPipeline(RagPipeline):
     def retrieve(self, question: str, owner: str, course: str) -> Retrieval:
         t0 = time.perf_counter()
         q = content_tokens(question)
-        ids = [i for i, c in enumerate(self.chunks) if c.course == course and (c.owner == owner or c.id in self.shared_ids)]
+        ids = [i for i, c in enumerate(self.chunks) if c.course == course and c.kind != "own_work" and (c.owner == owner or c.id in self.shared_ids)]  # the student's own work is never evidence, so it takes no place in the Top-5
         candidates = self._first_stage(question, q, ids) if ids else []
         t1 = time.perf_counter()
         if self.cfg.rerank.enabled and candidates:
@@ -266,13 +267,15 @@ async def qa(req: AskRequest) -> Dict:
         if req.lang == "en":
             req = req.model_copy(update={"explain_language": "en"})
         course_provider = provider_for_course(llm["qa"], req.course, req.course_name)
-        provider = in_language(course_provider, req.lang)
+        # A student who asked for explanations in English gets them in the Vietnamese app too; fixed messages follow the app.
+        written_in = "en" if req.explain_language == "en" else "vi"
+        provider = in_language(course_provider, written_in)
         # One cache per prompt wording: the course name is not part of the adapter's cache key.
         caches = state["llm_cache"]
         if sum(len(c) for c in caches.values()) > 500:  # bound the in-memory cache
             caches.clear()
         key = "" if course_provider is llm["qa"] else clean_course_name(req.course_name)
-        cache = caches.setdefault(key if req.lang == "vi" else f"en:{key}", {})
+        cache = caches.setdefault(key if written_in == "vi" else f"en:{key}", {})
         # The blocking Claude call (seconds) runs in a worker thread so the event loop keeps serving; it uses no torch.
         greeting = smalltalk.canned_reply(original) if req.lang == "en" and req.mode == "answer" else None
         if greeting:
@@ -285,7 +288,7 @@ async def qa(req: AskRequest) -> Dict:
                 if _strong(english):
                     prep, asked = english, _with_english(req.question, req.searched_as)
             if req.mode == "beyond":
-                out = await _outside_the_documents(rag, prep, req, in_language(llm["qa"], req.lang), llm.get("quiz"))
+                out = await _outside_the_documents(rag, prep, req, in_language(llm["qa"], written_in), llm.get("quiz"))
             else:
                 out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, asked, req.mode, provider, cache, explain_language=req.explain_language)
         else:
@@ -420,6 +423,21 @@ def _chat_instead_of_refusal(out: Dict, original: str, req: AskRequest, llm) -> 
 
 
 def answer_or_explain(rag, prep, req: AskRequest, provider, cache) -> Dict:
+    """The answer, read once more against its passages when it is of a kind that tends to be wrong (study/support.py)."""
+    out = _answer(rag, prep, req, provider, cache)
+    reviewer = (state.get("llm") or {}).get("quiz")
+    if reviewer is None or not needs_reading(req.question, out):
+        return out
+    result, fixed, usage = check_answer(reviewer, req.question, out, [(e.tag, e.text) for e in prep.evidence], cache)
+    if result == "ask":
+        return smalltalk.as_chat_answer(out, fixed["answer"], usage)
+    if result == "refuse" or (result == "unknown" and out.get("extended")):  # free text nobody could check is not shown with sources
+        fixed = {**qa_llm._base(rag, prep, qa_llm.REFUSAL, True, []), "llm": dict(out.get("llm") or {})}
+    merge_usage(fixed.get("llm"), usage)
+    return fixed
+
+
+def _answer(rag, prep, req: AskRequest, provider, cache) -> Dict:
     """The short structured answer (same as RQ2). If the post-check rejected it twice, try once more as a short free text.
 
     Two attempts and still refused mostly means the 3-point format did not fit the evidence (5/32 answerable questions in RQ2).
@@ -867,6 +885,18 @@ class PlaceRequest(BaseModel):
     top: int = Field(1, ge=1, le=3)
 
 
+def _passages_for(rag, req: PlaceRequest, it: PlaceItem, query: str, least: float) -> List[Dict]:
+    hits: List[Dict] = []
+    for i, score in rag.retrieve(query, req.owner, req.course).ranked:
+        c = rag.chunks[i]
+        if it.doc and c.doc != it.doc:
+            continue
+        if score < least or len(hits) >= req.top:
+            break  # ranked best first
+        hits.append({"chunk": c.id, "doc": c.doc, "pages": c.page, "score": round(float(score), 4)})
+    return hits
+
+
 @app.post("/study/place")
 async def study_place(req: PlaceRequest) -> Dict:
     """Where in the student's course documents each text is taught: the best passages above PLACE_MIN, best first (empty = nowhere
@@ -875,16 +905,11 @@ async def study_place(req: PlaceRequest) -> Dict:
     places: List[List[Dict]] = []
     for it in req.items:  # torch: main thread (see /qa)
         await _let_others_first()
-        hits: List[Dict] = []
-        for i, score in rag.retrieve(it.text, req.owner, req.course).ranked:
-            c = rag.chunks[i]
-            if c.kind == "own_work" or (it.doc and c.doc != it.doc):
-                continue
-            if score < PLACE_MIN:
-                break  # ranked best first
-            hits.append({"chunk": c.id, "doc": c.doc, "pages": c.page, "score": round(float(score), 4)})
-            if len(hits) >= req.top:
-                break
+        hits = _passages_for(rag, req, it, it.text, PLACE_MIN)
+        terms = "" if hits or not is_database_course(req.course, "") else english_terms(it.text)
+        if terms:  # a Vietnamese question on English slides: search for the names of its terms, with the stricter threshold
+            await _let_others_first()
+            hits = _passages_for(rag, req, it, terms, ENGLISH_MIN_SCORE)
         places.append(hits)
     return {"places": places}
 

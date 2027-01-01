@@ -18,7 +18,7 @@ const check = (name, ok, detail = '') => {
   ok ? pass++ : fail++;
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && detail ? `  — ${detail}` : ''}`);
 };
-const psql = (sql) => execFileSync('docker', ['exec', 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', 'persoai', '-At', '-c', sql], { encoding: 'utf8' }).trim();
+const psql = (sql) => execFileSync('docker', ['exec', process.env.DB_CONTAINER || 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', process.env.DB || 'persoai', '-At', '-c', sql], { encoding: 'utf8' }).trim();
 
 const LINES = [
   'Câu 1. Khoá chính dùng để làm gì?', 'A. Định danh duy nhất mỗi dòng', 'B. Sắp xếp các dòng', 'C. Nối hai bảng', 'D. Mã hoá dữ liệu', 'Đáp án: A',
@@ -171,6 +171,7 @@ async function body() {
   check('Luyện bộ: số câu 0 → 400', (await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 0 })).status === 400);
   check('Luyện bộ khi bộ trống (B) → 400', (await b.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 })).status === 400);
   check('Chưa đăng nhập: luyện bộ → 401', (await none.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 })).status === 401);
+  psql(`DELETE FROM quiz_check WHERE user_id = '${uidA}'`); // a question answered today would wait until tomorrow
   const pr = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 });
   check('Luyện bộ 5 câu → 200, đủ 5 câu khác nhau, không lộ đáp án', pr.status === 200 && pr.json.items.length === 5 && new Set(pr.json.items.map((i) => i.id)).size === 5 && pr.json.items.every((i) => !('key' in i)), JSON.stringify(pr.json)?.slice(0, 200));
   const n3 = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 3 });
@@ -187,7 +188,8 @@ async function body() {
   const pr2 = await a.call('POST', '/study/bank/practice', { course: 'csdl', count: 5 });
   const tried = new Set(after.filter((i) => i.attempts > 0).map((i) => String(i.id)));
   const untriedLeft = after.filter((i) => i.attempts === 0).length;
-  check('Vòng sau ưu tiên câu chưa làm', pr2.json.items.filter((i) => !tried.has(i.id)).length === Math.min(5, untriedLeft), `${untriedLeft} câu chưa làm`);
+  // Only the first answer of a day counts, so a question answered today waits until tomorrow.
+  check('Vòng sau chỉ gồm câu chưa làm hôm nay; hết câu thì báo rõ', untriedLeft ? pr2.json.items.length === Math.min(5, untriedLeft) && pr2.json.items.every((i) => !tried.has(i.id)) : pr2.status === 400 && /hôm nay/i.test(pr2.json.message), `${untriedLeft} câu chưa làm, ${pr2.status} ${pr2.json.message ?? ''}`);
 
   const target = after.find((i) => i.options.length === 4 && i.attempts === 0) ?? after[0];
   const edit = await a.call('PATCH', `/study/bank/${target.id}`, { stem: 'Đề đã được sửa lại cho rõ hơn', options: ['p1', 'p2', 'p3', 'p4', 'p5'], key: 4 });

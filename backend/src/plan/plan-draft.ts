@@ -89,7 +89,7 @@ export function checkDraft(validator: PlanValidatorService, input: Pick<DraftInp
     for (let i = 1; i < day.length; i++) if (toMin(day[i].time!) < toMin(day[i - 1].time!) + day[i - 1].minutes) overlaps.push(`${day[i - 1].title} và ${day[i].title} (${d.full})`);
   }
   bad('overlap', 'Không trùng giờ nhau', overlaps);
-  const checks = [...report.checks, ...own];
+  const checks = [...report.checks.filter((c) => c.id !== 'overlap'), ...own]; // the overlap check is the one above
   return { checks, problems: checks.filter((c) => c.blocking && !c.ok).map((c) => `${c.label}${c.detail ? `: ${c.detail}` : ''}`) };
 }
 

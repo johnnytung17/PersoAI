@@ -18,7 +18,7 @@ const STATUS_TEXT: Record<LogStatus, Pair> = { Xong: ["Xong", "Done"], "Đang l�
 /** `earlierIds`: the same task in earlier versions of the plan, newest first. */
 export type Task = typeof mockTask & { id: string; earlierIds?: string[] };
 /** A task of the open week, in date order. */
-export type WeekTask = { id: string; title: string; minutes: number; day: string; date: string; current: boolean; dueToday: boolean; state: "done" | "skipped" | "overdue" | "today" | "next" };
+export type WeekTask = { id: string; title: string; minutes: number; day: string; date: string; current: boolean; dueToday: boolean; state: "done" | "skipped" | "overdue" | "today" | "next"; /** Reported as missed, without a make-up day yet. */ canMakeup?: boolean };
 export type TodayCourse = { courseId: string; courseName: string; tasksToday: number; openToday: number };
 type TodayResponse = {
   hasPlan: boolean;
@@ -364,7 +364,7 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
     if (saving) return;
     if (live) {
       setSaving(true);
-      const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: task.id, status, minutes: Number(minutes), note } });
+      const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: task.id, status, minutes: Number(minutes), note, submitted } });
       setSaving(false);
       if (error) return toast.show(error);
     }
@@ -467,7 +467,7 @@ export function WeekPanel({ week, hasFree, reload, onOpen }: { week: WeekTask[];
               )}
             </span>
             {t.state === "done" && <Check className="mt-1 h-[18px] w-[18px] shrink-0 text-emerald-600" aria-label={tr("Đã xong", "Done")} />}
-            {t.state === "overdue" && (
+            {(t.state === "overdue" || t.canMakeup) && (
               <button type="button" className={`${link} shrink-0`} aria-label={tr(`Xếp lại: ${t.title}`, `Reschedule: ${t.title}`)} onClick={() => setMissing(t)}>
                 {tr("Xếp lại", "Reschedule")}
               </button>
@@ -497,8 +497,8 @@ export function WeekPanel({ week, hasFree, reload, onOpen }: { week: WeekTask[];
             <button type="button" className="btn-secondary" onClick={() => setTarget(null)}>
               {tr("Huỷ", "Cancel")}
             </button>
-            <button type="submit" form="late-log-form" className="btn-primary">
-              {tr("Lưu", "Save")}
+            <button type="submit" form="late-log-form" className="btn-primary" disabled={saving}>
+              {saving ? tr("Đang lưu…", "Saving…") : tr("Lưu", "Save")}
             </button>
           </>
         }

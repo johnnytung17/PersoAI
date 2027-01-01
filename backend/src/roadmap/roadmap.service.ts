@@ -3,11 +3,11 @@ import { addDays, daysBetween, ddmm, ddmmyyyy, roadmapStartOf, today } from '../
 import { DataService } from '../data/data.service';
 import { Once } from '../common/once';
 import { DbService } from '../db/db.service';
-import { courseSections, documentTopics } from '../lessons/section-match';
+import { courseSections, documentTopics, outsideCourse, type CourseSection } from '../lessons/section-match';
 import { LlmClient } from '../llm/llm-client.service';
 import { fieldNumber, profileIssues } from '../profile/profile-checks';
-import { draftRoadmap, MAX_WEEKS, RoadmapRule } from './roadmap-rules';
-
+import { StudyService } from '../study/study.service';
+import { draftRoadmap, MAX_WEEKS, Milestone, RoadmapRule } from './roadmap-rules';
 
 type Ctx = {
   goal: { id: number; output: string; deadline: string; courseId: string; courseName: string };
@@ -18,6 +18,7 @@ type Ctx = {
   profile: Record<string, string | null>;
   docs: string[];
   topics: Record<string, string[]> | null; // what each document is about, when known
+  sections: CourseSection[];
 };
 
 export type Direction = { id: string; name: string; focus: string; prereq: string; load: string; perWeek: number; feasible: boolean; why: string; risk: string };
@@ -42,6 +43,12 @@ Quy tắc:
 /** Added by the app only, so the milestone prompt measured in RQ3 stays as it was. */
 const TOPICS_RULE = '\n- "documentTopics" cho biết mỗi tài liệu nói về gì: chọn chủ đề theo nội dung đó, không đoán theo tên file, và không xếp chủ đề mà không tài liệu nào có.';
 
+/** Only for a student with less than the 60 minutes the prompt starts from. */
+const SMALL_BUDGET_RULE = (budget: number): string => `\n- Sinh viên này chỉ có ${budget} phút mỗi tuần: perWeek được phép từ ${smallest(budget)} đến 360, và ít nhất một hướng phải không quá ${budget} phút, với nội dung thu hẹp cho vừa.`;
+
+/** Fewest minutes a week a direction may ask for: 60, or the whole budget of a student who has less. */
+const smallest = (budget: number): number => Math.min(60, Math.max(10, Math.floor(budget / 10) * 10));
+
 @Injectable()
 export class RoadmapService {
   private readonly logger = new Logger('RoadmapService');
@@ -51,6 +58,7 @@ export class RoadmapService {
     private readonly db: DbService,
     private readonly data: DataService,
     private readonly llm: LlmClient,
+    private readonly study: StudyService,
   ) {}
 
   /* ---------------- Context ---------------- */
@@ -84,7 +92,9 @@ export class RoadmapService {
     );
     if (!docs.length) throw new BadRequestException('Hãy tải ít nhất một tài liệu đã lập chỉ mục cho môn này trước.');
     const budget = Math.min(2400, Math.max(30, Math.round(num(profile.values.weekly_budget_min)) || 180));
-    return { goal, budget, ...this.horizon(goal.deadline), profileId: profile.id, profile: profile.values, docs: docs.map((d) => d.name), topics: documentTopics(await courseSections(this.db, userId, goal.courseId)) };
+    await this.study.learnTopics(userId, goal.courseId);
+    const sections = await courseSections(this.db, userId, goal.courseId);
+    return { goal, budget, sections, ...this.horizon(goal.deadline), profileId: profile.id, profile: profile.values, docs: docs.map((d) => d.name), topics: documentTopics(sections) };
   }
 
   private dataBlock(ctx: Ctx, extra: Record<string, unknown> = {}): string {
@@ -160,9 +170,10 @@ export class RoadmapService {
       ctx.profile = { ...ctx.profile, [k]: v };
       if (k === 'weekly_budget_min' && num(v) > 0) ctx.budget = Math.min(2400, Math.max(30, Math.round(num(v))));
     }
+    const system = DIRECTIONS_SYSTEM + (ctx.topics ? TOPICS_RULE : '') + (ctx.budget < 60 ? SMALL_BUDGET_RULE(ctx.budget) : '');
     let options: Option[] = [];
     for (let attempt = 0; attempt < 2 && options.length < 2; attempt++) {
-      const res = await this.llm.json(userId, 'roadmap_directions', ctx.topics ? DIRECTIONS_SYSTEM + TOPICS_RULE : DIRECTIONS_SYSTEM, this.dataBlock(ctx), 2000);
+      const res = await this.llm.json(userId, 'roadmap_directions', system, this.dataBlock(ctx), 2000);
       const raw = (res.data as { directions?: unknown })?.directions;
       options = (Array.isArray(raw) ? raw : [])
         .slice(0, 3)
@@ -170,13 +181,19 @@ export class RoadmapService {
           name: str(d?.name, 80),
           focus: str(d?.focus, 140),
           prereq: str(d?.prereq, 120) || 'Không cần',
-          perWeek: Math.min(360, Math.max(60, Math.round(num(d?.perWeek) / 10) * 10 || 120)),
+          perWeek: Math.min(360, Math.max(smallest(ctx.budget), Math.round(num(d?.perWeek) / 10) * 10 || 120)),
           why: str(d?.why, 320),
           risk: str(d?.risk, 200),
         }))
         .filter((o) => o.name && o.focus && o.why);
     }
     if (options.length < 2) throw new BadGatewayException('AI chưa đề xuất được hướng học hợp lệ. Bạn thử lại nhé.');
+    // Nothing fits the student's time: the lightest direction is cut down to it, and says so.
+    if (options.every((o) => o.perWeek > ctx.budget)) {
+      const light = options.reduce((a, b) => (b.perWeek < a.perWeek ? b : a));
+      light.risk = `Đã giảm từ ${light.perWeek} xuống ${Math.floor(ctx.budget / 10) * 10} phút mỗi tuần cho vừa quỹ giờ, nên phải bớt nội dung hoặc dời hạn chót. ${light.risk}`.trim();
+      light.perWeek = Math.floor(ctx.budget / 10) * 10;
+    }
 
     const [session] = await this.db.query<{ id: number }>(
       `INSERT INTO direction_session (goal_id, questions, options) VALUES ($1, $2, $3) RETURNING id`,
@@ -229,6 +246,8 @@ export class RoadmapService {
       callLlm: async (system, user) => (await this.llm.json(userId, 'roadmap_milestones', ctx.topics ? system + TOPICS_RULE : system, user, 4000)).data,
     });
     const { milestones: ms, attempts, problems } = d;
+    const last = attempts[attempts.length - 1];
+    if (last) last.rules = [...last.rules, ...(await this.withoutDocuments(userId, ctx.goal.courseId, ms, ctx.sections))];
 
     const roadmapId = await this.db.tx(async (q) => {
       await q(`UPDATE roadmap SET status = 'discarded' WHERE goal_id = $1 AND status = 'draft'`, [ctx.goal.id]);
@@ -358,5 +377,19 @@ export class RoadmapService {
     });
     const [g] = await this.db.query<{ course_id: string }>(`SELECT course_id FROM goal WHERE id = $1`, [r.goal_id]);
     return this.current(userId, g.course_id);
+  }
+
+  /**
+   * Weeks about something no document covers, as a warning: the student may still add the document. The section names are compared
+   * first; a week they do not explain is searched for in the documents (no LLM), whole and by the part before ":". No answer, no warning.
+   */
+  private async withoutDocuments(userId: string, course: string, ms: Milestone[], sections: CourseSection[]): Promise<RoadmapRule[]> {
+    const unsure = sections.length ? ms.flatMap((m, i) => (outsideCourse(m.topic, sections) ? [{ week: i + 1, topic: m.topic }] : [])) : [];
+    const texts = unsure.flatMap((w) => [w.topic, w.topic.split(':')[0]]);
+    const found = texts.length ? await this.study.closestDocuments(userId, course, texts).catch(() => null) : [];
+    if (!sections.length || !found) return [];
+    const weeks = unsure.filter((_, i) => !found[2 * i] && !found[2 * i + 1]).map((w) => `tuần ${w.week} (${w.topic})`);
+    const detail = weeks.length ? `Chưa thấy trong tài liệu của bạn: ${weeks.join('; ')}. Hãy tải thêm tài liệu về phần này hoặc bỏ nó khỏi lộ trình.` : 'Chủ đề các tuần đều có trong tài liệu';
+    return [{ id: 'R7', label: 'Có tài liệu', ok: !weeks.length, warn: true, detail }];
   }
 }

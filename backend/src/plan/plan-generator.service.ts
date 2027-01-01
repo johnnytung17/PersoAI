@@ -139,6 +139,7 @@ export class PlanGeneratorService {
     const share = shares.size > 1 && !added ? Math.max(30, (shares.get(course) ?? left + keptMinutes) - keptMinutes) : left;
     const target = Math.min(Math.max(30, ms.target_minutes - keptMinutes), left, share);
     const measured = await this.measuredWeaknesses(userId, course);
+    await this.study.learnTopics(userId, course);
     const sections = await courseSections(this.db, userId, course);
     const topics = documentTopics(sections);
     const keptDrafts = kept.map((t) => ({ date: t.date, time: null, minutes: t.minutes, title: t.title, output: '', criteria: '', material: t.material ?? '' }));

@@ -45,7 +45,7 @@ export function fitChange(validator: PlanValidatorService, state: PlanState, cha
   const failing = (days: PlanDayInput[]) => validator.check(days, state.budget, state.deadline, state.opts);
   const before = failing(state.days);
   const brokenBefore = new Set(before.checks.filter((c) => !c.ok).map((c) => c.id));
-  const tries: PlanChange[] = moved && task?.time ? [change, { ...change, time: null }] : [change];
+  const tries: PlanChange[] = (moved || change.minutes) && task?.time ? [change, { ...change, time: null }] : [change];
   for (const c of tries) {
     const days = applied(state.days, c);
     const after = failing(days);

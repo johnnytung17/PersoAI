@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { TranslateInterceptor } from './i18n/translate.interceptor';
 import { TranslateService } from './i18n/translate.service';
 import { AccountController } from './account/account.controller';
@@ -14,6 +14,7 @@ import { QaService } from './qa/qa.service';
 import { PlanController } from './plan/plan.controller';
 import { PlanGeneratorService } from './plan/plan-generator.service';
 import { PlanValidatorService } from './plan/plan-validator.service';
+import { BadInputFilter } from './common/bad-input.filter';
 import { DbService } from './db/db.service';
 import { DataController } from './data/data.controller';
 import { DataService } from './data/data.service';
@@ -84,6 +85,7 @@ import { TeachService } from './study/teach.service';
     LessonController,
   ],
   providers: [
+    { provide: APP_FILTER, useClass: BadInputFilter },
     { provide: APP_GUARD, useClass: AccessGuard },
     TranslateService,
     { provide: APP_INTERCEPTOR, useClass: TranslateInterceptor },

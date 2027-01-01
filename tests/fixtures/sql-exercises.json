@@ -43,7 +43,7 @@
    "referenceSql": "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NamSinh >= 2004 ORDER BY NamSinh DESC, MaSV ASC",
    "orderMatters": true,
    "correct": [
-    "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NamSinh BETWEEN 2004 AND 2005 ORDER BY NamSinh DESC, MaSV",
+    "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NOT (NamSinh < 2004) ORDER BY NamSinh DESC, MaSV",
     "SELECT masv, hoten, namsinh FROM sinhvien WHERE namsinh >= 2004 ORDER BY 3 DESC, 1"
    ],
    "wrong": [
@@ -58,6 +58,10 @@
     {
      "sql": "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NamSinh >= 2004 ORDER BY MaSV",
      "why": "sắp theo MaSV thay vì NamSinh giảm dần"
+    },
+    {
+     "sql": "SELECT MaSV, HoTen, NamSinh FROM SinhVien WHERE NamSinh BETWEEN 2004 AND 2005 ORDER BY NamSinh DESC, MaSV",
+     "why": "chặn trên ở 2005, chỉ đúng với dữ liệu mẫu (không có ai sinh sau 2005)"
     }
    ]
   },
@@ -73,7 +77,7 @@
    "orderMatters": false,
    "correct": [
     "SELECT MaMH, TenMH FROM MonHoc WHERE SoTC = 3 AND LOWER(TenMH) LIKE '%mạng%'",
-    "SELECT mamh, tenmh FROM monhoc WHERE tenmh ILIKE '%mạng%' AND sotc >= 3"
+    "SELECT mamh, tenmh FROM monhoc WHERE tenmh ILIKE '%mạng%' AND NOT sotc <> 3"
    ],
    "wrong": [
     {
@@ -87,6 +91,10 @@
     {
      "sql": "SELECT MaMH, TenMH FROM MonHoc WHERE SoTC = 3 OR TenMH ILIKE '%mạng%'",
      "why": "dùng OR thay cho AND"
+    },
+    {
+     "sql": "SELECT mamh, tenmh FROM monhoc WHERE tenmh ILIKE '%mạng%' AND sotc >= 3",
+     "why": "dùng >= thay cho =, chỉ đúng với dữ liệu mẫu"
     }
    ]
   },

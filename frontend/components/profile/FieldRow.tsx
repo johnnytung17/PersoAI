@@ -32,7 +32,8 @@ export function ProvenanceLegend() {
   );
 }
 
-export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (value: string) => void }) {
+/** `onDraft` gets what is typed but not saved yet (null when there is nothing), so a form around it can keep it. */
+export function FieldRow({ field, onChange, onDraft }: { field: ProfileField; onChange: (value: string) => void; onDraft?: (value: string | null) => void }) {
   const { tr } = useLang();
   const [editing, setEditing] = useState(false);
   const shown = field.value ? tr(...profileValue(field.key, field.value)) : "";
@@ -42,6 +43,7 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
 
   function save() {
     if (!draft.trim()) return;
+    onDraft?.(null);
     if (draft.trim() !== shown) onChange(draft.trim());
     setEditing(false);
   }
@@ -67,7 +69,11 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
               <input
                 id={inputId}
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  const typed = e.target.value.trim();
+                  onDraft?.(typed && typed !== shown ? typed : null);
+                }}
                 onKeyDown={(e) => e.key === "Enter" && save()}
                 placeholder={tr("Nhập câu trả lời…", "Type your answer…")}
                 className="field min-w-0 flex-1 py-2"
@@ -82,6 +88,7 @@ export function FieldRow({ field, onChange }: { field: ProfileField; onChange: (
                     type="button"
                     className="btn-ghost px-3 py-2"
                     onClick={() => {
+                      onDraft?.(null);
                       setEditing(false);
                     }}
                   >

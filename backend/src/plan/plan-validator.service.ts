@@ -106,6 +106,19 @@ export class PlanValidatorService {
     });
     add({ id: 'busy', rule: 'V5', ok: clashes.length === 0, blocking: true, label: clashes.length === 0 ? 'Không trùng giờ bận' : 'Trùng giờ bận', detail: list(clashes.map(({ t, d }) => `${t.title} (${d.short})`)) });
 
+    // Two tasks of this plan at the same hour.
+    const double = days.flatMap((d) => {
+      const timed = d.tasks.filter((t) => !t.done && t.time && /^\d\d:\d\d/.test(t.time) && Number(t.minutes) > 0).sort((a, b) => toMin(a.time!) - toMin(b.time!));
+      let last = timed[0]; // the one that ends latest so far
+      return timed.slice(1).flatMap((t) => {
+        const before = last;
+        const hit = toMin(t.time!) < toMin(before.time!) + Number(before.minutes);
+        if (toMin(t.time!) + Number(t.minutes) > toMin(before.time!) + Number(before.minutes)) last = t;
+        return hit ? [`${before.title} và ${t.title} (${d.short} ${t.time})`] : [];
+      });
+    });
+    add({ id: 'overlap', rule: 'V5', ok: double.length === 0, blocking: true, label: double.length === 0 ? 'Các nhiệm vụ không trùng giờ nhau' : 'Hai nhiệm vụ trùng giờ nhau', detail: list(double) });
+
     // Outside the hours the student drew (blocks a generated plan; only a warning for the student's own edits).
     if (days.some((d) => d.free)) {
       const outside = tasks.filter(({ t, d }) => t.time && !t.done && !windowsOf(d).some(([s, e]) => toMin(t.time!) >= s && toMin(t.time!) + (Number(t.minutes) || 0) <= e));

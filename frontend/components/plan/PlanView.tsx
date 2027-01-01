@@ -41,6 +41,13 @@ function validate(days: PlanDay[], budget: number, deadline: string | null | und
       return s < toMin(b.end) && e > toMin(b.start);
     }),
   );
+  const overlaps = days.flatMap((d) => {
+    const timed = d.tasks.filter((t) => !t.missed && !t.done && t.time && t.minutes > 0).sort((a, b) => toMin(a.time!) - toMin(b.time!));
+    return timed.flatMap((t, i) => {
+      const before = timed.slice(0, i).find((x) => toMin(x.time!) + x.minutes > toMin(t.time!));
+      return before ? [`${before.title} ${tr("và", "and")} ${t.title} (${tr(d.short, dayText(d.short, "en"))} ${t.time})`] : [];
+    });
+  });
   const short = tasks.filter((x) => x.t.minutes > 0 && x.t.minutes < 15);
   const late = deadline ? tasks.filter(({ d }) => d.iso && d.iso > deadline) : [];
 
@@ -52,6 +59,13 @@ function validate(days: PlanDay[], budget: number, deadline: string | null | und
       blocking: true,
       label: clashes.length === 0 ? tr("Không trùng giờ bận", "No clash with busy hours") : tr("Trùng giờ bận", "Clashes with busy hours"),
       detail: clashes.length ? clashes.map(({ t, d }) => `${t.title} (${tr(d.short, dayText(d.short, "en"))})`).join(", ") : undefined,
+    },
+    {
+      id: "overlap",
+      ok: overlaps.length === 0,
+      blocking: true,
+      label: overlaps.length === 0 ? tr("Các nhiệm vụ không trùng giờ nhau", "No two tasks at the same hour") : tr("Hai nhiệm vụ trùng giờ nhau", "Two tasks at the same hour"),
+      detail: overlaps.length ? overlaps.join(", ") : undefined,
     },
     {
       id: "deadline",

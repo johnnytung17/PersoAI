@@ -795,3 +795,14 @@ CREATE INDEX IF NOT EXISTS code_attempt_user ON code_attempt (user_id, exercise_
 -- Questions of the course content files (backend/content, loaded by scripts/content-load.mjs), matched by ref when loaded again.
 ALTER TABLE quiz_item ADD COLUMN IF NOT EXISTS content_ref TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS quiz_item_content_ref_uq ON quiz_item (content_ref);
+
+-- Questions a student reported as wrong (course content or their own file). They are not asked that student again.
+CREATE TABLE IF NOT EXISTS question_report (
+  user_id    TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  item_id    INT  NOT NULL REFERENCES quiz_item(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, item_id)
+);
+
+-- When the topics of a task were last looked for, so that "nothing found" is not searched again at every opening.
+ALTER TABLE task ADD COLUMN IF NOT EXISTS focus_at TIMESTAMPTZ;

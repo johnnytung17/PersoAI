@@ -53,7 +53,9 @@ type Msg =
     };
 
 const HISTORY_TURNS = 3;
-const OUT_OF_SCOPE = /(thời tiết|bóng đá|phim|nấu ăn|giá vàng|chứng khoán|weather|football|movies?\b|cooking|gold price|stock market)/i;
+// Asks for the student's own plan, which the chat cannot read. Anything that only mentions a week or a schedule goes to the assistant
+// first ("tuần này học 3NF, 3NF là gì?", "bảng lịch học có khoá gì?"); the plan page is offered when it finds no answer.
+const PLAN_REQUEST = /^\W*(?:(?:hãy|giúp (?:mình|em|tôi)|bạn|please|can you)\s+)*(?:dời|đổi|chuyển|hoãn|xếp lại|move|reschedule|postpone)\s.{0,30}?(?:lịch|nhiệm vụ|buổi học|tasks?\b|sessions?\b|schedule)|kế hoạch (?:học |tuần |tuần này )*của (?:tôi|mình|em)\b|(?:tuần này|hôm nay|ngày mai) (?:mình|em|tôi) (?:phải |cần |nên )?(?:học|làm) (?:gì|những gì|bài nào|môn nào)|lịch học (?:của (?:tôi|mình|em)|tuần này|hôm nay)|\bmy (?:study |weekly )?(?:plan|schedule)\b|what (?:should|do) i (?:study|do) (?:today|this week|tomorrow)/iu;
 const PLAN_INTENT = /(tuần này|kế hoạch (học|tuần|của (tôi|mình|em))|lịch học|dời (lịch|nhiệm vụ|buổi)|chuyển nhiệm vụ|this week|my (study |weekly )?plan|my schedule|reschedule|move (a |my )?task)/i;
 
 // Source from the API → the exact page when ai-service located it, otherwise the page range of the chunk (or its section: DOCX, TXT).
@@ -255,14 +257,8 @@ export function ChatWidget({ pathname }: { pathname: string }) {
     const id = `a${Date.now()}`;
     const reply = (msg: Omit<Extract<Msg, { role: "assistant" }>, "id" | "role">) => setMessages((m) => [...m, { id, role: "assistant", ...msg }]);
 
-    // Other courses (economics, film…) may be about these very words: there the search itself decides.
-    if (!openTask && courseId === DEFAULT_COURSE && OUT_OF_SCOPE.test(text)) {
-      reply({ mode: "refusal", raw: tr(`Câu này nằm ngoài việc học ${courseName}. Bạn có thể hỏi, ví dụ: “Khi nào dùng LEFT JOIN?”`, `This is outside ${courseName}. You can ask, for example: “When do I use LEFT JOIN?”`), sources: [] });
-      setThinking(false);
-      return;
-    }
-    if (PLAN_INTENT.test(text)) {
-      // The chat cannot read or change the plan yet (no tool-calling agent): say so and point to the page that can.
+    // The chat cannot read or change the plan yet (no tool-calling agent): say so and point to the page that can.
+    const planNotice = () =>
       reply({
         mode: "notice",
         raw: setup.plan
@@ -271,6 +267,8 @@ export function ChatWidget({ pathname }: { pathname: string }) {
         sources: [],
         link: { href: "/ke-hoach", label: tr("Mở trang Kế hoạch", "Open the Plan page") },
       });
+    if (PLAN_REQUEST.test(text)) {
+      planNotice();
       setThinking(false);
       return;
     }
@@ -280,7 +278,9 @@ export function ChatWidget({ pathname }: { pathname: string }) {
     const taskId = open?.id ?? todayTaskId;
     const result = await askQuestion(text, taskId, asked, "answer", recentTurns(taskId, asked));
     if (current !== conversation.current) return;
-    if (result && !result.fallback) {
+    if (result?.refusal && !result.fallback && !result.aiFailed && PLAN_INTENT.test(text)) {
+      planNotice();
+    } else if (result && !result.fallback) {
       const understood = result.standaloneQuestion;
       if (understood && understood !== text.trim()) setMessages((ms) => ms.map((m) => (m.id === userId && m.role === "user" ? { ...m, understood } : m)));
       reply({
