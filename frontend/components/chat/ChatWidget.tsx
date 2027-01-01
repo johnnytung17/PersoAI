@@ -39,6 +39,9 @@ type Msg =
       general?: boolean;
       /** The question this answer is for, and the call it used: tr("Giải thích kỹ hơn", "Explain more")/tr("Cho ví dụ", "Give an example") re-use them (CHAT-09). */
       question?: string;
+      searchedAs?: string;
+      /** With mode "error": the assistant answered that it has no usage left. */
+      limit?: boolean;
       taskId?: string;
       course?: string;
       expanding?: "expand" | "example";
@@ -161,7 +164,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
   async function followUp(m: Extract<Msg, { role: "assistant" }>, kind: "expand" | "example") {
     if (!m.question) return;
     patch(m.id, () => ({ expanding: kind }));
-    const r = await askQuestion(m.question, m.taskId ?? todayTaskId, m.course, kind);
+    const r = await askQuestion(m.question, m.taskId ?? todayTaskId, m.course, kind, [], m.searchedAs);
     if (!r || r.fallback) {
       patch(m.id, () => ({ expanding: undefined, expanded: tr("Chưa lấy được phần giải thích thêm (trợ lý AI chưa bật hoặc đang bận). Bạn thử lại sau.", "Could not get the longer explanation (the AI assistant is off or busy). Please try again later.") }));
       return;
@@ -236,7 +239,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
       const understood = result.standaloneQuestion;
       if (understood && understood !== text.trim()) setMessages((ms) => ms.map((m) => (m.id === userId && m.role === "user" ? { ...m, understood } : m)));
       reply({
-        mode: result.refusal ? "refusal" : result.chat ? "chat" : "rag",
+        mode: result.aiFailed ? "error" : result.refusal ? "refusal" : result.chat ? "chat" : "rag",
         raw: result.answer,
         direct: result.direct,
         points: result.points,
@@ -245,6 +248,8 @@ export function ChatWidget({ pathname }: { pathname: string }) {
         general: result.general,
         sources: result.sources.map((s) => toChatSource(s, tr)),
         question: understood ?? text,
+        searchedAs: result.searchedAs,
+        limit: result.aiFailed === "budget",
         taskId,
         course: asked,
       });
@@ -376,7 +381,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
                     {m.mode === "error" && (
                       <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
                         <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
-                        {tr("Không kết nối được Trợ lý AI", "Cannot reach the AI assistant")}
+                        {m.limit ? tr("Trợ lý AI tạm hết hạn mức", "The AI assistant has reached its limit") : tr("Trợ lý AI đang gặp lỗi", "The AI assistant has a problem")}
                       </p>
                     )}
 

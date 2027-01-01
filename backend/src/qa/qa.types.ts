@@ -61,6 +61,10 @@ export interface QaResponse {
   answer: string;
   /** the question actually searched, when a follow-up was rewritten from the conversation */
   standaloneQuestion?: string;
+  /** the question in English that found the sources; sent back with "expand" / "example" so they use the same passages */
+  searchedAs?: string;
+  /** set on a refusal caused by the AI (usage limit, failed call), which says nothing about the documents */
+  aiFailed?: 'budget' | 'error';
   /** structured answer from the LLM (L1); `answer` is the same text flattened for the current chat UI */
   directAnswer?: string;
   points?: QaPoint[];

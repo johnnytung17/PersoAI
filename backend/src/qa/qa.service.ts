@@ -10,7 +10,7 @@ export class QaService {
 
   private readonly pyUrl = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
 
-  async ask(userId: string, question: string, taskId: string | null, courseId?: string, mode: 'answer' | 'expand' | 'example' = 'answer', history: QaTurn[] = []): Promise<QaResponse> {
+  async ask(userId: string, question: string, taskId: string | null, courseId?: string, mode: 'answer' | 'expand' | 'example' = 'answer', history: QaTurn[] = [], searchedAs = ''): Promise<QaResponse> {
     // A question asked from a task searches that task's course; otherwise the course sent by the page (default csdl).
     const fromTask = !courseId && taskId && /^\d+$/.test(taskId) ? await this.data.courseOfTask(userId, Number(taskId)).catch(() => null) : null;
     const course = await this.data.resolveCourse(userId, courseId ?? fromTask ?? undefined); // 404 for a course that is not this user's, not a fake "AI paused" answer
@@ -22,7 +22,7 @@ export class QaService {
       const res = await fetch(`${this.pyUrl}/qa`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, owner: userId, course, course_name: info.name, task_id: taskId, mode, history, lang }),
+        body: JSON.stringify({ question, owner: userId, course, course_name: info.name, task_id: taskId, mode, history, lang, searched_as: searchedAs }),
         signal: controller.signal,
       });
       clearTimeout(timer);
