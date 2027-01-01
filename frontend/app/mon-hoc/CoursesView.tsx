@@ -467,7 +467,9 @@ function CoursesBody({
 
   const indexed = docs.filter((d) => d.status === "Đã lập chỉ mục").length;
 
-  const ready = goals.length > 0 && indexed > 0;
+  // A goal past its deadline no longer leads the roadmap, so a new one can take its place.
+  const pursued = goals.some((g) => g.status === "Đang theo đuổi");
+  const ready = pursued && indexed > 0;
   const needsRoadmap = live && courses.length > 0 && roadmapOf?.course === courseId && !roadmapOf.active;
   // The first course of a new student is step 2 of the 4 setup steps; a later course is not.
   const step = showNext ? tr("Bước 2/4: thêm", "Step 2/4: add") : tr("Để soạn lộ trình cho môn này, thêm", "To draft this course's roadmap, add");
@@ -562,7 +564,7 @@ function CoursesBody({
         <span className="min-w-[220px] flex-1 text-ink-900">
           {ready
             ? tr("Đã có mục tiêu và tài liệu đã lập chỉ mục. Bước tiếp theo: chọn hướng học và xác nhận lộ trình.", "Goal and indexed material are ready. Next: pick a direction and confirm the roadmap.")
-            : `${step} ${[goals.length === 0 && tr("một mục tiêu (kết quả mong muốn và hạn chót)", "a goal (outcome and deadline)"), indexed === 0 && tr("ít nhất một tài liệu môn học", "at least one course document")].filter(Boolean).join(tr(" và ", " and "))}.`}
+            : `${step} ${[!pursued && tr("một mục tiêu (kết quả mong muốn và hạn chót)", "a goal (outcome and deadline)"), indexed === 0 && tr("ít nhất một tài liệu môn học", "at least one course document")].filter(Boolean).join(tr(" và ", " and "))}.`}
         </span>
         {ready && (
           <Link href="/lo-trinh" onClick={() => storeCourse(courseId)} className="btn-primary px-3 py-1.5">
@@ -607,14 +609,15 @@ function CoursesBody({
                 type="button"
                 className="btn-secondary px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => setGoalOpen(true)}
-                disabled={live && goals.length > 0}
-                title={live && goals.length > 0 ? tr("Mỗi môn có một mục tiêu. Thêm môn khác để đặt mục tiêu mới.", "Each course has one goal. Add another course for a new goal.") : undefined}
+                disabled={live && pursued}
+                title={live && pursued ? tr("Mỗi môn có một mục tiêu. Thêm môn khác để đặt mục tiêu mới.", "Each course has one goal. Add another course for a new goal.") : undefined}
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden />
                 {tr("Thêm mục tiêu", "Add a goal")}
               </button>
             </div>
-            {live && goals.length > 0 && <p className="mt-2 text-xs text-ink-500">{tr("Mỗi môn có một mục tiêu. Muốn học thêm, hãy thêm môn khác.", "Each course has one goal. To study more, add another course.")}</p>}
+            {live && goals.length > 0 && !pursued && <p className="mt-2 text-xs text-ink-500">{tr("Mục tiêu đã qua hạn chót. Bạn có thể dời hạn, hoặc thêm mục tiêu mới; kế hoạch và báo cáo cũ vẫn được giữ.", "The goal is past its deadline. Move the deadline, or add a new goal; earlier plans and reports are kept.")}</p>}
+            {live && pursued && <p className="mt-2 text-xs text-ink-500">{tr("Mỗi môn có một mục tiêu. Muốn học thêm, hãy thêm môn khác.", "Each course has one goal. To study more, add another course.")}</p>}
             {goals.length === 0 && suggestion && (
               <div className="mt-3 rounded-2xl border border-line bg-slate-50 p-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">{tr("Mục tiêu bạn ghi trong khảo sát", "The goal you wrote in the survey")}</p>
@@ -655,6 +658,7 @@ function CoursesBody({
                     <CalendarClock className="h-3.5 w-3.5 text-cyan-500" aria-hidden />
                     {tr("Hạn", "Due")} {g.deadline}
                     <span className={`pill ${priorityStyle[g.priority]}`}>{tr(`Ưu tiên ${g.priority.toLowerCase()}`, `${PRIORITY_TEXT[g.priority][1]} priority`)}</span>
+                    {g.status !== "Đang theo đuổi" && <span className="pill bg-slate-200 text-ink-700">{g.status === "Đã kết thúc" ? tr("Đã kết thúc", "Ended") : tr("Đã quá hạn", "Past its deadline")}</span>}
                   </p>
                 </li>
               ))}

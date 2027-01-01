@@ -391,7 +391,7 @@ CREATE TABLE IF NOT EXISTS task_exercise (
 CREATE TABLE IF NOT EXISTS exercise_attempt (
   id          SERIAL PRIMARY KEY,
   user_id     TEXT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
-  task_id     INT  NOT NULL REFERENCES task(id) ON DELETE CASCADE,
+  task_id     INT  REFERENCES task(id) ON DELETE CASCADE,   -- NULL = practised without a task
   exercise_id INT  NOT NULL REFERENCES exercise(id) ON DELETE CASCADE,
   action      TEXT NOT NULL CHECK (action IN ('run', 'submit')),
   content     TEXT NOT NULL,
@@ -806,3 +806,6 @@ CREATE TABLE IF NOT EXISTS question_report (
 
 -- When the topics of a task were last looked for, so that "nothing found" is not searched again at every opening.
 ALTER TABLE task ADD COLUMN IF NOT EXISTS focus_at TIMESTAMPTZ;
+
+-- SQL practised before there is any plan is kept too (01/01/2027).
+ALTER TABLE exercise_attempt ALTER COLUMN task_id DROP NOT NULL;

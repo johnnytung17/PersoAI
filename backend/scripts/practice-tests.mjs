@@ -35,7 +35,7 @@ function section(t) {
 }
 /** Run one SQL statement in the main database through the Docker container; returns the first output line(s). */
 function psql(sql) {
-  return execFileSync('docker', ['exec', 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', DB_NAME, '-At', '-c', sql], { encoding: 'utf8' }).trim();
+  return execFileSync('docker', ['exec', process.env.DB_CONTAINER || 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', DB_NAME, '-At', '-c', sql], { encoding: 'utf8' }).trim();
 }
 
 /** Small client that keeps the session cookie like a browser. */
@@ -190,7 +190,7 @@ async function body(tung, lan, uidA, uidB) {
   check('Dấu ; và chữ DROP nằm trong chuỗi ký tự không bị chặn nhầm', strWithSemi.json?.kind === 'rows', JSON.stringify(strWithSemi.json).slice(0, 120));
 
   section('Quyền của vai trò sv_sandbox (lớp bảo vệ thứ hai, nối thẳng CSDL)');
-  const sb = new pg.Client({ connectionString: `postgresql://sv_sandbox:${SANDBOX_PASSWORD}@localhost:5432/persoai_sandbox` });
+  const sb = new pg.Client({ connectionString: `postgresql://sv_sandbox:${SANDBOX_PASSWORD}@${process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL).host : "localhost:5432"}/persoai_sandbox` });
   await sb.connect();
   try {
     const denied = async (name, sql) => {
@@ -236,7 +236,7 @@ async function body(tung, lan, uidA, uidB) {
   check('Gợi ý bậc 3 (AI) chưa mở và nói rõ', h3.json?.available === false);
   const sol = await lan.call('POST', '/practice/solution', { exerciseId: sample });
   check('Xem lời giải trả đúng đáp án mẫu', sol.json?.solution === fixture.exercises.find((e) => e.code === 'sel-01').referenceSql);
-  check('B chưa có nhiệm vụ nên không ghi lần nộp nào', psql(`SELECT COUNT(*) FROM exercise_attempt WHERE user_id = '${uidB}'`) === '0');
+  check('B chưa có nhiệm vụ: lần nộp vẫn được ghi, không gắn nhiệm vụ', psql(`SELECT COUNT(*) > 0, COUNT(task_id) FROM exercise_attempt WHERE user_id = '${uidB}'`) === 't|0');
 
   section('Ghi lần nộp (A, bài 4 của nhiệm vụ)');
   const ex4 = (await tung.call('GET', '/practice/exercises')).json.exercises.find((e) => e.id === 4);

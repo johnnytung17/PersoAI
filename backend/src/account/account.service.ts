@@ -29,6 +29,11 @@ const EXPORT: Record<string, string> = {
   questionsAsked: 'SELECT question, answer, created_at FROM interaction WHERE user_id = $1 ORDER BY id',
   quizAnswers: `SELECT q.stem, q.options, a.choice, a.correct, a.created_at FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id JOIN quiz_item q ON q.id = a.item_id
                  WHERE s.user_id = $1 ORDER BY a.id`,
+  questionsToReview: `SELECT r.course_id, q.stem, r.step, r.due_on, r.lapses, r.last_on, r.done FROM review_card r JOIN quiz_item q ON q.id = r.item_id WHERE r.user_id = $1 ORDER BY r.due_on, r.item_id`,
+  redoQueue: `SELECT r.course_id, r.kind, q.stem, r.exercise_id, r.wrong_count, r.status, r.skip_reason, r.skipped_on, r.created_at FROM retest_item r LEFT JOIN quiz_item q ON q.id = r.quiz_item_id
+               WHERE r.user_id = $1 ORDER BY r.id`,
+  sqlToReview: 'SELECT exercise_id, step, due_on, lapses, last_on, done FROM exercise_review WHERE user_id = $1 ORDER BY due_on, exercise_id',
+  reportedQuestions: 'SELECT q.stem, r.created_at FROM question_report r JOIN quiz_item q ON q.id = r.item_id WHERE r.user_id = $1 ORDER BY r.created_at',
   uploadedQuestions: `SELECT course_id, stem, options, key FROM quiz_item WHERE user_id = $1 AND origin = 'provided' ORDER BY id`,
   sqlExercises: `SELECT exercise_id, action, content, passed, created_at FROM exercise_attempt WHERE user_id = $1 ORDER BY id`,
   codeExercises: `SELECT exercise_id, action, language, content, passed, created_at FROM code_attempt WHERE user_id = $1 ORDER BY id`,

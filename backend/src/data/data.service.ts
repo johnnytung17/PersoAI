@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
-import { appNow, addDays, daysBetween, ddmm, ddmmyyyy, isIsoDate, isoWeekday, parseDeadline, today, weekStartOf, WEEKDAY, WEEKDAY_SHORT } from '../common/dates';
+import { appNow, addDays, daysBetween, ddmm, ddmmyyyy, isIsoDate, isoWeekday, parseDeadline, today, vnDay, weekStartOf, WEEKDAY, WEEKDAY_SHORT } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { aiFetch } from '../llm/ai-service';
 import { parseBusySlots } from '../profile/busy-slots';
@@ -71,6 +71,8 @@ const WORTH_KEEPING = `(t.status <> 'planned' OR t.makeup_of IS NOT NULL OR EXIS
 export type KeptTask = { id: number; date: string; start_time: string | null; minutes: number; title: string; material: string | null; status: string };
 type PlanRow = { id: number; goal_id: number; version: number; status: string; week_start: string; budget_minutes: number; note: string | null; created_at: Date };
 
+const CUT_OFF = 'Việc xử lý bị ngắt giữa chừng nên chưa lập chỉ mục xong. Hãy xoá rồi tải lại tài liệu.';
+
 @Injectable()
 export class DataService {
   private readonly logger = new Logger('DataService');
@@ -97,15 +99,16 @@ export class DataService {
     const now = today();
     const weekStart = this.weekStartOf(now);
     const dateLabel = `${WEEKDAY[isoWeekday(now)]}, ${ddmmyyyy(now)}`;
-    const plans = await this.db.query<PlanRow & { course_id: string; course_name: string; today_tasks: string; open_today: string }>(
+    const rows = await this.db.query<PlanRow & { course_id: string; course_name: string; today_tasks: string; open_today: string }>(
       `SELECT p.*, g.course_id, c.name AS course_name,
               (SELECT COUNT(*) FROM task t WHERE t.plan_id = p.id AND t.date = $3)                          AS today_tasks,
               (SELECT COUNT(*) FROM task t WHERE t.plan_id = p.id AND t.date = $3 AND t.status <> 'done') AS open_today
          FROM plan p JOIN goal g ON g.id = p.goal_id JOIN course c ON c.id = g.course_id
         WHERE g.user_id = $1 AND p.week_start = $2 AND p.status = 'active'
-        ORDER BY c.name, p.id`,
+        ORDER BY c.name, (g.status = 'active') DESC, p.id`,
       [userId, weekStart, now],
     );
+    const plans = rows.filter((p, i) => rows.findIndex((x) => x.course_id === p.course_id) === i); // a goal replaced this week also left a plan
     const courses = plans.map((p) => ({ courseId: p.course_id, courseName: p.course_name, tasksToday: Number(p.today_tasks), openToday: Number(p.open_today) }));
     const [asked] = Number.isSafeInteger(taskId) && plans.length
       ? await this.db.query<{ id: number; plan_id: number }>('SELECT id, plan_id FROM task WHERE id::text = $1 AND plan_id = ANY($2) AND date = $3', [String(taskId), plans.map((p) => p.id), now])
@@ -181,9 +184,11 @@ export class DataService {
   async addLog(userId: string, body: { taskId?: unknown; status?: unknown; minutes?: unknown; note?: unknown; submitted?: unknown }) {
     const sentFor = Number(body.taskId);
     const status = LOG_STATUS_IN[String(body.status)];
-    const minutes = Number(body.minutes);
+    const blank = body.minutes === undefined || body.minutes === null || String(body.minutes).trim() === ''; // Number('') is 0
+    const minutes = Number(body.minutes ?? 0);
     if (!Number.isInteger(sentFor)) throw new BadRequestException('Nhật ký phải gắn với một nhiệm vụ.');
     if (!status) throw new BadRequestException('Trạng thái không hợp lệ.');
+    if (blank && status !== 'skipped') throw new BadRequestException('Hãy nhập số phút bạn đã học.');
     if (!Number.isInteger(minutes) || minutes < 0 || minutes > 600) throw new BadRequestException('Số phút phải là số nguyên từ 0 đến 600.');
     const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
     const submitted = body.submitted === true;
@@ -209,7 +214,8 @@ export class DataService {
         `INSERT INTO study_log (task_id, user_id, date, minutes, status, note, output_submitted) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
         [taskId, userId, today(), minutes, status, note, submitted],
       );
-      await q('UPDATE task SET status = $1 WHERE id = $2', [status, taskId]);
+      // A task reported as missed and studied after all keeps no reason for being missed.
+      await q(`UPDATE task SET status = $1, miss_reason = CASE WHEN $1 = 'skipped' THEN miss_reason END, miss_note = CASE WHEN $1 = 'skipped' THEN miss_note END WHERE id = $2`, [status, taskId]);
       return { id: log.id };
     });
   }
@@ -223,7 +229,7 @@ export class DataService {
   async validationContext(userId: string, plan: { id: number; goal_id: number; week_start: string }): Promise<ValidateOptions> {
     const [{ other }] = await this.db.query<{ other: number }>(
       `SELECT COALESCE(SUM(t.minutes), 0)::int AS other FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
-        WHERE g.user_id = $1 AND p.status = 'active' AND p.week_start = $2 AND p.goal_id <> $3 AND t.status <> 'skipped'`,
+        WHERE g.user_id = $1 AND p.status = 'active' AND p.week_start = $2 AND p.goal_id <> $3 AND t.status <> 'skipped' AND (g.status = 'active' OR t.status = 'done')`,
       [userId, plan.week_start, plan.goal_id],
     );
     const docs = await this.db.query<{ name: string }>(
@@ -286,7 +292,7 @@ export class DataService {
     const find = (ws: string) =>
       this.db.query<PlanRow & { output: string; deadline: string }>(
         `SELECT p.*, g.output, g.deadline FROM plan p JOIN goal g ON g.id = p.goal_id
-          WHERE g.user_id = $1 AND p.week_start = $2 AND ($3::text IS NULL OR g.course_id = $3) ORDER BY p.version DESC`,
+          WHERE g.user_id = $1 AND p.week_start = $2 AND ($3::text IS NULL OR g.course_id = $3) ORDER BY (g.status = 'active') DESC, p.version DESC`,
         [userId, ws, course],
       );
     let weekStart = this.weekStartOf(today());
@@ -297,6 +303,7 @@ export class DataService {
     }
     if (!plans.length) throw new NotFoundException('Chưa có kế hoạch cho tuần này.');
     const latest = plans[0];
+    if (course) plans = plans.filter((p) => p.goal_id === latest.goal_id);
     return {
       plan: {
         id: latest.id,
@@ -311,7 +318,7 @@ export class DataService {
       versions: plans.map((p) => ({
         version: p.version,
         status: PLAN_STATUS[p.status],
-        date: ddmm(new Date(p.created_at).toISOString().slice(0, 10)),
+        date: ddmm(vnDay(p.created_at)),
         note: p.note ?? '',
       })),
     };
@@ -323,7 +330,7 @@ export class DataService {
     const rows = await this.db.query<PlanRow>(
       `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id
         WHERE g.user_id = $1 AND g.course_id = $2 AND p.week_start > $3 AND p.status IN ('active', 'draft')
-        ORDER BY p.week_start, p.version DESC`,
+        ORDER BY p.week_start, (g.status = 'active') DESC, p.version DESC`,
       [userId, course, this.weekStartOf(today())],
     );
     const picked = new Map<string, PlanRow>();
@@ -648,8 +655,8 @@ export class DataService {
     if (found.length !== list.length) throw new NotFoundException('Không tìm thấy môn học.');
     // Remove the student's chunks from the index first; if ai-service fails nothing is deleted (no orphan chunks, AUTH-04).
     const docs = await this.db.query<{ name: string; course_id: string }>(
-      `SELECT name, course_id FROM document WHERE owner_id = $1 AND course_id = ANY($2::text[]) AND status = 'indexed'`,
-      [userId, list],
+      `SELECT name, course_id FROM document WHERE owner_id = $1 AND course_id = ANY($2::text[]) AND (status = 'indexed' OR error = $3)`,
+      [userId, list, CUT_OFF],
     );
     await this.unindex(userId, docs, 'Chưa xoá được môn học vì dịch vụ AI không phản hồi để gỡ tài liệu khỏi chỉ mục. Hãy thử lại.');
     await this.db.tx(async (q) => {
@@ -679,7 +686,7 @@ export class DataService {
     const rows = await this.db.query<{ id: number; output: string; deadline: string; priority: string; status: string; plans: string }>(
       `SELECT g.id, g.output, g.deadline, g.priority, g.status,
               (SELECT COUNT(*) FROM plan p WHERE p.goal_id = g.id) + (SELECT COUNT(*) FROM roadmap r WHERE r.goal_id = g.id) AS plans
-         FROM goal g WHERE g.user_id = $1 AND g.course_id = $2 ORDER BY g.deadline`,
+         FROM goal g WHERE g.user_id = $1 AND g.course_id = $2 ORDER BY (g.status = 'active') DESC, g.deadline DESC`,
       [userId, course],
     );
     // `plans`: how many plans and roadmaps hang on this goal (they are deleted with it, so the screen warns first).
@@ -689,7 +696,7 @@ export class DataService {
       deadline: ddmmyyyy(g.deadline),
       deadlineIso: String(g.deadline).slice(0, 10),
       priority: PRIORITY[g.priority],
-      status: 'Đang theo đuổi',
+      status: g.status !== 'active' ? 'Đã kết thúc' : String(g.deadline).slice(0, 10) < today() ? 'Đã quá hạn' : 'Đang theo đuổi',
       plans: Number(g.plans),
     }));
   }
@@ -724,10 +731,18 @@ export class DataService {
     if (!isIsoDate(deadline)) throw new BadRequestException('Mục tiêu cần có hạn chót.');
     if (!priority) throw new BadRequestException('Mức ưu tiên không hợp lệ.');
     const horizon = this.goalHorizon(deadline);
-    const [g] = await this.db.query<{ course_id: string }>(
-      'UPDATE goal SET output = $3, deadline = $4, priority = $5, horizon = $6 WHERE id = $1 AND user_id = $2 RETURNING course_id',
-      [id, userId, output, deadline, priority, horizon],
-    );
+    // A new deadline takes an ended goal up again, unless another one has its place (one goal per course).
+    const [g] = await this.db.alone(`goal:${userId}`, async () => {
+      const [other] = await this.db.query(
+        `SELECT 1 FROM goal g JOIN goal o ON o.user_id = g.user_id AND o.course_id = g.course_id AND o.id <> g.id AND o.status = 'active' WHERE g.id = $1 AND g.user_id = $2 AND g.status <> 'active'`,
+        [id, userId],
+      );
+      if (other) throw new BadRequestException('Môn này đã có mục tiêu mới nên không mở lại được mục tiêu cũ.');
+      return this.db.query<{ course_id: string }>(
+        `UPDATE goal SET output = $3, deadline = $4, priority = $5, horizon = $6, status = 'active' WHERE id = $1 AND user_id = $2 RETURNING course_id`,
+        [id, userId, output, deadline, priority, horizon],
+      );
+    });
     if (!g) throw new NotFoundException('Không tìm thấy mục tiêu.');
     return this.goals(userId, g.course_id);
   }
@@ -754,13 +769,16 @@ export class DataService {
     const deadline = typeof body.deadline === 'string' ? body.deadline : '';
     const priority = PRIORITY_IN[String(body.priority)];
     if (!output) throw new BadRequestException('Hãy nhập đầu ra mong muốn.');
+    if (output.length > 300) throw new BadRequestException('Mục tiêu tối đa 300 ký tự.');
     if (!isIsoDate(deadline)) throw new BadRequestException('Mục tiêu cần có hạn chót.');
     if (!priority) throw new BadRequestException('Mức ưu tiên không hợp lệ.');
     const horizon = this.goalHorizon(deadline);
     // One goal per course: the roadmap and the weekly plan follow a single goal, so a second one would never get a plan.
     await this.db.alone(`goal:${userId}`, async () => {
-      const [open] = await this.db.query(`SELECT 1 FROM goal WHERE user_id = $1 AND course_id = $2 AND status = 'active'`, [userId, course]);
+      const [open] = await this.db.query(`SELECT 1 FROM goal WHERE user_id = $1 AND course_id = $2 AND status = 'active' AND deadline >= $3`, [userId, course, today()]);
       if (open) throw new BadRequestException('Môn này đã có một mục tiêu đang theo đuổi. Hãy thêm môn khác, hoặc dùng mục tiêu hiện có.');
+      // A goal past its deadline gives its place to the new one; its plans, logs and reports stay.
+      await this.db.query(`UPDATE goal SET status = 'ended' WHERE user_id = $1 AND course_id = $2 AND status = 'active'`, [userId, course]);
       await this.db.query(`INSERT INTO goal (user_id, course_id, output, deadline, priority, horizon) VALUES ($1, $2, $3, $4, $5, $6)`, [
         userId,
         course,
@@ -773,8 +791,14 @@ export class DataService {
     return this.goals(userId, course);
   }
 
+  /** An upload still "processing" after its time limit was cut off (the backend stopped), so nobody will finish it. */
+  private async closeCutOff(userId: string): Promise<void> {
+    await this.db.query(`UPDATE document SET status = 'failed', error = $2 WHERE owner_id = $1 AND status = 'processing' AND created_at < now() - interval '6 minutes'`, [userId, CUT_OFF]);
+  }
+
   async documents(userId: string, courseId?: string) {
     const course = await this.resolveCourse(userId, courseId);
+    await this.closeCutOff(userId);
     // Built-in documents of the course (owner_id NULL, shared by every account) first, then the student's own uploads.
     const rows = await this.db.query<{ id: number; name: string; kind: string; pages: number | null; status: string; error: string | null; ocrPages: number | null; shared: boolean }>(
       `SELECT id, name, kind, pages, status, error, ocr_pages AS "ocrPages", (owner_id IS NULL) AS shared FROM document
@@ -880,6 +904,7 @@ export class DataService {
     if (size > 20 * 1024 * 1024) return fail('File vượt quá 20 MB.');
     if (!content) throw new BadRequestException('Thiếu nội dung file.');
     const doc = await this.db.alone(`document:${userId}`, async () => {
+      await this.closeCutOff(userId);
       const dup = await this.db.query<{ shared: boolean }>(
         `SELECT (owner_id IS NULL) AS shared FROM document WHERE (owner_id = $1 OR owner_id IS NULL) AND course_id = $2 AND name = $3 AND status <> 'failed'`,
         [userId, course, name],
@@ -899,9 +924,12 @@ export class DataService {
     try {
       // Scanned pages are read one by one by the model, so a long scanned file takes minutes.
       const r = await this.callAi('POST', '/ingest', { owner: userId, course, filename: name, content_b64: content, kind: kind === 'own_work' ? 'own_work' : 'course' }, 290000);
-      if (r.ok) {
+      if (r.ok && Number(r.data?.chunks) > 0) {
         status = 'indexed';
         ocrPages = Number(r.data?.ocrPages) || null;
+      } else if (r.ok) {
+        error = 'Dịch vụ AI trả lời không hợp lệ nên chưa lập chỉ mục được. Hãy thử lại sau.';
+        this.logger.warn('/ingest: HTTP 200 nhưng không có số đoạn đã lập chỉ mục');
       }
       else error = r.data?.detail?.message ?? `Dịch vụ AI từ chối tài liệu (HTTP ${r.status}).`;
     } catch (e) {
@@ -926,13 +954,16 @@ export class DataService {
   }
 
   async deleteDocument(userId: string, id: number) {
-    const [doc] = await this.db.query<{ name: string; status: string; course_id: string }>(
-      `SELECT name, status, course_id FROM document WHERE id = $1 AND owner_id = $2`,
-      [id, userId],
+    // `indexed`: an upload that was cut off may have reached the index too, unless a later upload of the same file owns what is there.
+    const [doc] = await this.db.query<{ name: string; indexed: boolean; course_id: string }>(
+      `SELECT d.name, d.course_id, (d.status = 'indexed' OR (d.error = $3 AND NOT EXISTS (
+                SELECT 1 FROM document o WHERE o.owner_id = d.owner_id AND o.course_id = d.course_id AND o.name = d.name AND o.status <> 'failed'))) AS indexed
+         FROM document d WHERE d.id = $1 AND d.owner_id = $2`,
+      [id, userId, CUT_OFF],
     );
     if (!doc) throw new NotFoundException('Không tìm thấy tài liệu.');
     // Remove the chunks from the index first; if ai-service fails, keep the record so no "orphan" chunks remain that could still be retrieved (AUTH-04).
-    if (doc.status === 'indexed') await this.unindex(userId, [doc], 'Chưa gỡ được tài liệu khỏi chỉ mục vì dịch vụ AI không phản hồi. Hãy thử lại.');
+    if (doc.indexed) await this.unindex(userId, [doc], 'Chưa gỡ được tài liệu khỏi chỉ mục vì dịch vụ AI không phản hồi. Hãy thử lại.');
     await this.db.query(`DELETE FROM document WHERE id = $1 AND owner_id = $2`, [id, userId]);
     return this.documents(userId, doc.course_id);
   }
@@ -969,7 +1000,7 @@ export class DataService {
       await q(`SELECT pg_advisory_xact_lock(hashtext('plan:' || id)) FROM goal WHERE user_id = $1 AND course_id = $2 ORDER BY id`, [userId, s.course_id]);
       // The plan of the report's own course: a student with several courses has one active plan in each.
       const [active] = await q<PlanRow>(
-        `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND g.course_id = $3 AND p.status = 'active' AND p.week_start <= $2 ORDER BY p.week_start DESC LIMIT 1 FOR UPDATE OF p`,
+        `SELECT p.* FROM plan p JOIN goal g ON g.id = p.goal_id WHERE g.user_id = $1 AND g.course_id = $3 AND p.status = 'active' AND p.week_start <= $2 ORDER BY p.week_start DESC, (g.status = 'active') DESC LIMIT 1 FOR UPDATE OF p`,
         [userId, this.weekStartOf(today()), s.course_id],
       );
       // RPT-03: a suggestion written against an older plan expires instead of being applied to a plan it never saw.
@@ -1036,9 +1067,9 @@ export class DataService {
     }
     return {
       version: p.version,
-      confirmedAt: p.confirmed_at ? ddmmyyyy(new Date(p.confirmed_at).toISOString().slice(0, 10)) : null,
+      confirmedAt: p.confirmed_at ? ddmmyyyy(vnDay(p.confirmed_at)) : null,
       sourceText: p.source_text ?? '',
-      history: history.map((h) => ({ version: h.version, date: h.confirmed_at ? ddmmyyyy(new Date(h.confirmed_at).toISOString().slice(0, 10)) : '' })),
+      history: history.map((h) => ({ version: h.version, date: h.confirmed_at ? ddmmyyyy(vnDay(h.confirmed_at)) : '' })),
       fields: PROFILE_FIELDS.map((f) => ({
         key: f.key,
         label: f.label,

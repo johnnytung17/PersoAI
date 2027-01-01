@@ -284,7 +284,6 @@ export class PracticeService {
   }
 
   private async record(uid: string, exerciseId: number, taskId: number | null, action: 'run' | 'submit', content: string, passed: boolean | null, diff: unknown, hint: number, ms: number) {
-    if (taskId === null) return; // exercise_attempt needs a task; a student without one just is not logged
     await this.db.query(
       `INSERT INTO exercise_attempt (user_id, task_id, exercise_id, action, content, passed, diff, hint_level, ms, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [uid, taskId, exerciseId, action, content.slice(0, 4000), passed, diff === null ? null : JSON.stringify(diff), hint, ms, appNow()],
@@ -429,7 +428,7 @@ export class PracticeService {
     const [due] = await this.db.query(`SELECT 1 ${DUE_EXERCISES} AND r.exercise_id = $3`, [uid, today(), ex.id]);
     const counted = !done?.ok || !!due;
     if (counted) await this.review(uid, ex.id, false);
-    if (!done?.ok && taskId !== null) {
+    if (!done?.ok) {
       await this.db.tx(async (q) => {
         const [att] = await q<{ id: number }>(
           `INSERT INTO exercise_attempt (user_id, task_id, exercise_id, action, content, passed, hint_level, created_at) VALUES ($1, $2, $3, 'submit', '-- đã xem lời giải', FALSE, 3, $4) RETURNING id`,

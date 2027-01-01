@@ -20,6 +20,17 @@ export function fieldNumber(key: string, raw: string): number {
   if (!m || (unit && !RANGES[key].unit.startsWith(unit))) return NaN;
   return Number(m[1].replace(',', '.'));
 }
+/**
+ * "90 phút mỗi ngày trừ cuối tuần": the week's minutes are multiplied here, never by the model. null when it is not a usable
+ * per-day amount. A day is T2…T7 or CN.
+ */
+export function weeklyFromDaily(daily: unknown): { minutes: number; days: number; total: number } | null {
+  const d = daily as { minutes?: unknown; days?: unknown } | null;
+  const minutes = Number(d?.minutes);
+  const days = new Set((Array.isArray(d?.days) ? d.days : []).map((x) => String(x).trim().toUpperCase()).filter((x) => /^(T[2-7]|CN)$/.test(x))).size;
+  return Number.isInteger(minutes) && minutes >= 5 && minutes <= 720 && days ? { minutes, days, total: minutes * days } : null;
+}
+
 const DAY_WINDOW = 15 * 60 + 30; // 07:00–22:30, the same study window the plan validator uses (V4)
 
 const toMin = (t: string) => {

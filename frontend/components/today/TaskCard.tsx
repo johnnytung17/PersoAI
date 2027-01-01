@@ -319,6 +319,7 @@ function LogFields({
             inputMode="numeric"
             min={0}
             max={600}
+            required={status !== "Bỏ qua"}
             value={minutes}
             onChange={(e) => setMinutes(e.target.value)}
             className="field pr-14"
@@ -364,7 +365,7 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
     if (saving) return;
     if (live) {
       setSaving(true);
-      const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: task.id, status, minutes: Number(minutes), note, submitted } });
+      const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: task.id, status, minutes: minutes === "" ? null : Number(minutes), note, submitted } });
       setSaving(false);
       if (error) return toast.show(error);
     }
@@ -399,7 +400,7 @@ export function WeekPanel({ week, hasFree, reload, onOpen }: { week: WeekTask[];
     e.preventDefault();
     if (!target || saving) return;
     setSaving(true);
-    const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: target.id, status, minutes: Number(minutes), note } });
+    const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: target.id, status, minutes: minutes === "" ? null : Number(minutes), note } });
     setSaving(false);
     if (error) return toast.show(error);
     await reload();

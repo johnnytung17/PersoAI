@@ -1,7 +1,7 @@
 import { BadGatewayException, BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { DataService, PROFILE_FIELDS } from '../data/data.service';
 import { LlmClient } from '../llm/llm-client.service';
-import { ProfileIssue, profileIssues } from './profile-checks';
+import { ProfileIssue, profileIssues, weeklyFromDaily } from './profile-checks';
 import { canonicalValue } from './time-words';
 
 const MAX_TEXT = 2000;
@@ -12,10 +12,12 @@ export type ExtractedField = { key: string; label: string; value: string | null;
 
 // Instructions only; the student's text goes in the user message, wrapped in <narrative> and treated as data.
 const SYSTEM = `Bạn trích hồ sơ học tập của sinh viên từ lời kể của họ.
-Chỉ trả về MỘT đối tượng JSON, không thêm chữ nào khác, dạng {"fields": {"<khóa>": "<giá trị>" hoặc null}, "courses": ["<tên môn>", ...]}.
+Chỉ trả về MỘT đối tượng JSON, không thêm chữ nào khác, dạng {"fields": {"<khóa>": "<giá trị>" hoặc null}, "courses": ["<tên môn>", ...], "daily": {"minutes": <số>, "days": ["T2", ...]} hoặc null, "conflicts": [{"key": "<khóa>", "said": ["<câu 1>", "<câu 2>"]}]}.
 "fields" có đúng 12 khóa:
 ${PROFILE_FIELDS.map((f) => `- ${f.key}: ${f.label}`).join('\n')}
 "courses" là danh sách tên các môn học sinh viên NÓI RÕ là đang học hoặc muốn lập kế hoạch học (tối đa 5 môn, mỗi tên tối đa 60 ký tự, chỉ viết hoa chữ cái đầu tiên của tên, ví dụ "Marketing căn bản", bỏ chữ "môn"). Không suy đoán môn từ ngành học; không có thì trả [].
+"daily": chỉ điền khi sinh viên nói thời gian TỰ HỌC theo từng ngày ("mỗi ngày 90 phút, trừ cuối tuần" → minutes 90, days T2..T6; "ngày nào cũng 1 tiếng" → đủ 7 ngày). Ngày nói rõ là nghỉ hoặc bận cả ngày thì không nằm trong days. Khi đó weekly_budget_min để null, không tự nhân; chỉ ghi weekly_budget_min khi sinh viên nói tổng của cả tuần. Không nói theo ngày thì daily là null.
+"conflicts": các chỗ lời kể tự mâu thuẫn về CÙNG một khóa (hai con số hoặc hai ngày khác nhau cho cùng một điều), "said" chép nguyên văn hai chỗ đó. Khóa đó để giá trị nói sau. Không có thì trả [].
 Quy tắc:
 - Chỉ ghi điều sinh viên NÓI RÕ. Không suy đoán, không điền giá trị phổ biến. Thông tin không có hoặc không chắc thì để null.
 - weekly_budget_min, session_length_min, work_hours_week: chỉ ghi một số nguyên (phút hoặc giờ như tên khóa), ví dụ "180". Đổi đơn vị nếu cần (3 tiếng = 180 phút).
@@ -38,7 +40,7 @@ export class ProfileExtractService {
     private readonly data: DataService,
   ) {}
 
-  async extract(userId: string, text: unknown): Promise<{ fields: ExtractedField[]; courses: string[]; model: string; issues: ProfileIssue[] }> {
+  async extract(userId: string, text: unknown): Promise<{ fields: ExtractedField[]; courses: string[]; model: string; issues: ProfileIssue[]; notes: ProfileIssue[] }> {
     if (typeof text !== 'string' || !text.trim()) throw new BadRequestException('Hãy kể ngắn về việc học của bạn trước.');
     const narrative = text.trim().slice(0, MAX_TEXT).replace(/<\/?narrative>/gi, '');
 
@@ -47,6 +49,12 @@ export class ProfileExtractService {
     const raw = (res.data as { fields?: unknown })?.fields;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new BadGatewayException('Mô hình trả về định dạng hồ sơ không hợp lệ.');
     const got = raw as Record<string, unknown>;
+
+    const daily = weeklyFromDaily((res.data as { daily?: unknown }).daily);
+    const stated = Number(this.clean('weekly_budget_min', got.weekly_budget_min)) || 0;
+    const conflicts = this.conflicts((res.data as { conflicts?: unknown }).conflicts, narrative);
+    if (daily && !stated) got.weekly_budget_min = daily.total;
+    else if (daily && stated !== daily.total) conflicts.push({ key: 'weekly_budget_min', level: 'warning', message: `Bạn ghi ${stated} phút/tuần, nhưng ${daily.minutes} phút × ${daily.days} ngày là ${daily.total} phút/tuần.` });
 
     let asked = 0;
     const fields: ExtractedField[] = PROFILE_FIELDS.map((f) => {
@@ -60,7 +68,18 @@ export class ProfileExtractService {
     this.logger.log(`extracted ${fields.filter((f) => f.value).length}/12 fields, ${courses.length} course suggestions`);
     // ONB-02/06: every extraction is checked for type, range and contradictions before the student sees it.
     const issues = profileIssues(Object.fromEntries(fields.map((f) => [f.key, f.value])));
-    return { fields, courses, model: res.model, issues };
+    return { fields, courses, model: res.model, issues, notes: conflicts };
+  }
+
+  /** What the student said in two different ways. Only quotes really found in their text are shown. */
+  private conflicts(raw: unknown, narrative: string): ProfileIssue[] {
+    const plain = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+    const text = plain(narrative);
+    return (Array.isArray(raw) ? raw : []).slice(0, 5).flatMap((c: { key?: unknown; said?: unknown } | null) => {
+      const said = (Array.isArray(c?.said) ? c.said : []).filter((s): s is string => typeof s === 'string' && s.trim().length > 1 && text.includes(plain(s))).slice(0, 2);
+      if (!PROFILE_FIELDS.some((f) => f.key === c?.key) || said.length < 2 || plain(said[0]) === plain(said[1])) return [];
+      return [{ key: String(c!.key), level: 'warning' as const, message: `Lời kể nói hai điều khác nhau: "${said[0].trim()}" và "${said[1].trim()}".` }];
+    });
   }
 
   /** Course names the student mentioned: suggestions only, nothing is created until they confirm the survey. */

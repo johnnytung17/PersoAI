@@ -69,7 +69,7 @@ check('best week counts study days once', records([T, d(1), d(1), d(8), d(9), d(
 check('no records without data', records([], new Map(), T), { longestDay: null, bestWeek: null });
 
 /* ---- API ---- */
-const psql = (sql) => execFileSync('docker', ['exec', 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', DB, '-At', '-c', sql], { encoding: 'utf8' }).trim().split('\n')[0];
+const psql = (sql) => execFileSync('docker', ['exec', process.env.DB_CONTAINER || 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', DB, '-At', '-c', sql], { encoding: 'utf8' }).trim().split('\n')[0];
 
 async function register(tag) {
   const res = await fetch(`${API}/api/auth/register`, {
@@ -156,6 +156,8 @@ try {
   /* Achievements: the same data, summed up. */
   check('achievements: not signed in → 401', (await fetch(`${API}/api/achievements`)).status, 401);
   const stats = async (u) => (await u.call('GET', '/achievements')).json;
+  check('one right answer is not a perfect quiz', (await stats(a)).totals.perfectQuizzes, 0);
+  psql(`INSERT INTO quiz_attempt (session_id, item_id, choice, correct) SELECT ${session}, ${item}, 0, TRUE FROM generate_series(1, 4)`);
   const before = await stats(a);
   // A second plan version holds copies of finished tasks; a draft is not counted at all.
   const copy = (status, version) => {
@@ -168,7 +170,7 @@ try {
   psql(`INSERT INTO quiz_attempt (session_id, item_id, choice, correct) VALUES (${session}, ${item}, 1, FALSE)`);
   const after = await stats(a);
   check('a finished task copied between versions counts once', after.totals.tasksDone - before.totals.tasksDone, 1);
-  check('questions and right answers', [after.totals.questions, after.totals.correct], [2, 1]);
+  check('questions and right answers', [after.totals.questions, after.totals.correct], [6, 5]);
   check('a quiz with a wrong answer is not perfect', [before.totals.perfectQuizzes, after.totals.perfectQuizzes], [1, 0]);
   check('study days and minutes are summed', [after.totals.studyDays > 0, after.totals.minutes > 0], [true, true]);
   check('calendar ends today', [after.calendar.at(-1).day, after.calendar.at(-1).kind !== 'none'], [T0, true]);

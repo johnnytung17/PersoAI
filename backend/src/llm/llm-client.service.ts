@@ -41,7 +41,11 @@ export class LlmClient {
       if (code === 'budget_exceeded') throw new HttpException('Tạm hết hạn mức LLM. Bạn thử lại sau.', 429);
       throw new BadGatewayException(body?.detail?.message || 'AI chưa trả về kết quả hợp lệ. Bạn thử lại nhé.');
     }
-    const out = (await res.json()) as LlmJsonResult;
+    const out = (await res.json().catch(() => null)) as LlmJsonResult | null;
+    if (!out || typeof out !== 'object' || out.data === undefined || out.data === null || typeof out.data !== 'object') {
+      this.logger.warn(`${purpose}: ai-service /llm/json trả lời không đúng dạng`);
+      throw new BadGatewayException('AI chưa trả về kết quả hợp lệ. Bạn thử lại nhé.');
+    }
     await this.data.saveLlmCall(userId, purpose, out.model, out.tokensIn, out.tokensOut, out.costUsd, false).catch((e: Error) => this.logger.warn(`llm_call_log: ${e.message}`));
     this.logger.log(`${purpose}: model=${out.model} in=${out.tokensIn} out=${out.tokensOut} cost=$${out.costUsd}`);
     return out;

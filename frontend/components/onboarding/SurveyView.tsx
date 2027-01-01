@@ -8,7 +8,7 @@ import { FieldRow, ProvenanceLegend } from "@/components/profile/FieldRow";
 import { useToast } from "@/components/ui/Toast";
 import { apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
-import { ProfileIssues, useProfileIssues } from "@/components/profile/ProfileIssues";
+import { ProfileIssues, useProfileIssues, type ProfileIssue } from "@/components/profile/ProfileIssues";
 import { PROFILE_TEXT, profileValue } from "@/lib/profileText";
 import { profileMaxChars, profileSampleText, profileSampleTextEn, type ProfileField } from "@/lib/mock";
 
@@ -55,7 +55,9 @@ export function SurveyView() {
   }
 
   const missing = fields.filter((f) => !f.value);
-  const issues = useProfileIssues(fields);
+  const [notes, setNotes] = useState<(ProfileIssue & { was: string | null })[]>([]); // contradictions in the narrative, until that field is changed
+  const checked = useProfileIssues(fields);
+  const issues = [...checked, ...notes.filter((n) => fields.some((f) => f.key === n.key && f.value === n.was))];
   const hasError = issues.some((i) => i.level === "error");
   const fieldLabel = (f: ProfileField) => (PROFILE_TEXT[f.key] ? tr(...PROFILE_TEXT[f.key].label) : f.label);
   const issueBox = <ProfileIssues issues={issues} fields={fields.map((f) => ({ ...f, label: fieldLabel(f) }))} />;
@@ -63,10 +65,11 @@ export function SurveyView() {
   // Sends the narrative to NestJS → ai-service → Claude. No sample-data fallback: if it fails the student sees why and can retry.
   async function extract() {
     setExtracting(true);
-    const { data, error } = await apiOrError<{ fields: ProfileField[]; courses?: string[] }>("/profile/extract", { method: "POST", body: { text } });
+    const { data, error } = await apiOrError<{ fields: ProfileField[]; courses?: string[]; notes?: ProfileIssue[] }>("/profile/extract", { method: "POST", body: { text } });
     setExtracting(false);
     if (!data) return toast.show(error ?? tr("Không trích được hồ sơ. Bạn thử lại nhé.", "Could not extract the profile. Please try again."));
     setFields(data.fields);
+    setNotes((data.notes ?? []).map((n) => ({ ...n, was: data.fields.find((f) => f.key === n.key)?.value ?? null })));
     setSuggested((data.courses ?? []).map((name) => ({ name, on: true })));
     setStep(1);
   }
