@@ -146,6 +146,15 @@ def terms_in(question: str) -> List[Tuple[str, str]]:
     return [(text[a:b], en) for a, b, en in sorted(spans)]
 
 
+# Names written the same in both languages: NF levels, SQL keywords, acronyms (3NF, GROUP BY, LEFT JOIN, ERD).
+NAMES = re.compile(r"\b(?:\d?[A-Z]{2,}\d?|[1-9]NF)\b")
+
+
+def english_terms(text: str) -> str:
+    """What a Vietnamese text is about, in English, to search English slides with: its glossary terms and its SQL names. "" when it has none."""
+    return " ".join(dict.fromkeys([*(en for _, en in terms_in(text)), *NAMES.findall(text)]))
+
+
 def unnamed_terms(question: str, passages: Iterable[str]) -> List[str]:
     """Terms of the question that no passage mentions, in English or Vietnamese: the documents cannot answer about those."""
     asked = [(vi, en) for vi, en in terms_in(question) if en in _MUST_BE_NAMED]

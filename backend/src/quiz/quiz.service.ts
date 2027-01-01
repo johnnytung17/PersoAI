@@ -59,6 +59,14 @@ export type FinishedResult = { id: string; topic: string; correct: boolean; flag
 type Tx = <R extends object>(sql: string, params?: unknown[]) => Promise<R[]>;
 type Answer = { itemId: number; choice: number; hintUsed: boolean; seconds: number | null };
 
+/** Questions this student reported as wrong are not asked again ($1 = the student, q = quiz_item). */
+const NOT_REPORTED = `AND NOT EXISTS (SELECT 1 FROM question_report qr WHERE qr.user_id = $1 AND qr.item_id = q.id)`;
+
+/** Sorts last the questions the student last answered right outside this task ($1 = the student, `task` = the task id as text). */
+const knownElsewhere = (task: string): string =>
+  `((SELECT a.correct FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id
+      WHERE a.item_id = q.id AND s.user_id = $1 AND s.task_id::text IS DISTINCT FROM ${task}::text ORDER BY a.created_at DESC LIMIT 1) IS TRUE)`;
+
 const ITEM_SELECT = `SELECT q.id, t.name AS topic, q.stem, q.options, q.key, q.hint, q.why_correct, q.why_wrong, q.origin, q.source, q.place, q.skill`;
 const VN = `AT TIME ZONE 'Asia/Ho_Chi_Minh'`;
 
@@ -222,12 +230,12 @@ export class QuizService {
       const got = await this.db.query<ItemRow>(
         `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
           WHERE q.status = 'active' AND q.course_id = $2 AND (q.user_id IS NULL OR q.user_id = $1)
-            AND (q.origin = 'provided' OR q.lang = (SELECT lang FROM app_user WHERE id = $1))
+            AND (q.origin = 'provided' OR q.content_ref IS NOT NULL OR q.lang = (SELECT lang FROM app_user WHERE id = $1)) ${NOT_REPORTED}
             AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
             AND NOT (q.id = ANY($3::int[]))
             AND (COALESCE(q.place->>'documentId', q.source->>'documentId') = $4::text
                  OR (COALESCE(q.place->>'documentId', q.source->>'documentId') IS NULL AND COALESCE(q.place->>'doc', q.source->>'doc') = $5::text))
-          ORDER BY CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END, md5(q.id::text || $6::text) LIMIT ${Math.max(0, quotas[i] - done)}`,
+          ORDER BY ${knownElsewhere('$6')}, CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END, md5(q.id::text || $6::text) LIMIT ${Math.max(0, quotas[i] - done)}`,
         [userId, t.course, [...answered.map((a) => a.id), ...rows.map((r) => r.id)], String(d.id), d.name, String(taskId)],
       );
       rows.push(...got);
@@ -296,7 +304,7 @@ export class QuizService {
       const rows = await this.db.query<ItemRow>(
         `${ITEM_SELECT} FROM quiz_item q LEFT JOIN topic t ON t.id = q.topic_id
           WHERE q.status = 'active' AND q.course_id = $3 AND (q.user_id IS NULL OR q.user_id = $1)
-            AND (q.origin = 'provided' OR q.lang = (SELECT lang FROM app_user WHERE id = $1))
+            AND (q.origin = 'provided' OR q.content_ref IS NOT NULL OR q.lang = (SELECT lang FROM app_user WHERE id = $1)) ${NOT_REPORTED}
             AND q.id NOT IN (SELECT quiz_item_id FROM retest_item WHERE user_id = $1 AND status = 'pending' AND quiz_item_id IS NOT NULL)
             AND NOT (q.id = ANY($4::int[]))
             AND ($5::int[] IS NULL
@@ -306,6 +314,7 @@ export class QuizService {
             AND (q.content_ref IS NULL OR $6::text IS NULL OR q.place->>'documentId' = $6::text) -- course content: only the lesson of the task's document
           ORDER BY ${wrongFirst ? `((SELECT a.correct FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id WHERE a.item_id = q.id AND s.user_id = $1 ORDER BY a.created_at DESC LIMIT 1) IS FALSE) DESC,` : ''}
                    (COALESCE(q.place->>'documentId', q.source->>'documentId') = $6::text) DESC NULLS LAST,
+                   ${knownElsewhere('$2')},
                    CASE q.origin WHEN 'provided' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END,
                    ${bucket === 'other' ? `array_position($9::text[], q.place->>'topic') NULLS LAST,` : '($9::text[] IS NULL),'} md5(q.id::text || $2::text) LIMIT ${limit}`,
         [userId, String(taskId), course, [...part.skip, ...picked.map((p) => p.id)], topics, t?.doc == null ? null : String(t.doc), bucket === 'today', lesson, closest],
@@ -390,7 +399,7 @@ export class QuizService {
   async redoItems(userId: string, courseId: string | null): Promise<QuizItemOut[]> {
     const rows = await this.db.query<ItemRow>(
       `${ITEM_SELECT}, LEAST(rc.lapses, 3) AS wrong_count FROM review_card rc JOIN quiz_item q ON q.id = rc.item_id LEFT JOIN topic t ON t.id = q.topic_id
-        WHERE rc.user_id = $1 AND ($2::text IS NULL OR rc.course_id = $2) AND NOT rc.done AND rc.due_on <= $3 AND q.status = 'active'
+        WHERE rc.user_id = $1 AND ($2::text IS NULL OR rc.course_id = $2) AND NOT rc.done AND rc.due_on <= $3 AND q.status = 'active' ${NOT_REPORTED}
           AND NOT EXISTS (SELECT 1 FROM quiz_check c WHERE c.user_id = rc.user_id AND c.item_id = q.id AND c.day = $3::date AND c.choice IS NOT NULL)
         ORDER BY rc.due_on, rc.lapses DESC, rc.item_id LIMIT 10`,
       [userId, courseId, today()],
@@ -401,7 +410,8 @@ export class QuizService {
   /** New questions wait until today's reviews are done (at most 10 a day, so the student is never stuck on a long list). */
   /**
    * Practice from the student's own uploaded bank: questions never answered first, then the ones last answered wrong,
-   * then the longest not seen; ties are broken at random so two rounds differ.
+   * then the longest not seen; ties are broken at random so two rounds differ. A question already answered today waits until
+   * tomorrow, because only the first answer of a day counts (an edited question is a new one).
    */
   async practiceBank(userId: string, courseId: string, count: number, chapter?: string): Promise<QuizItemOut[]> {
     const rows = await this.db.query<ItemRow>(
@@ -409,12 +419,15 @@ export class QuizService {
          FROM quiz_item q
          LEFT JOIN topic t ON t.id = q.topic_id
          LEFT JOIN quiz_attempt a ON a.item_id = q.id
-        WHERE q.user_id = $1 AND q.course_id = $2 AND q.origin = 'provided' AND q.status = 'active'
-          ${chapter === undefined ? '' : chapter === '' ? 'AND q.topic_id IS NULL' : 'AND t.name = $3'}
+        WHERE q.user_id = $1 AND q.course_id = $2 AND q.origin = 'provided' AND q.status = 'active' ${NOT_REPORTED}
+          AND NOT EXISTS (SELECT 1 FROM quiz_check c WHERE c.user_id = $1 AND c.item_id = q.id AND c.day = $3::date AND c.choice IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM quiz_attempt x JOIN quiz_session s ON s.id = x.session_id WHERE s.user_id = $1 AND x.item_id = q.id
+                            AND (x.created_at ${VN})::date = $3::date AND (q.edited_at IS NULL OR q.edited_at <= x.created_at))
+          ${chapter === undefined ? '' : chapter === '' ? 'AND q.topic_id IS NULL' : 'AND t.name = $4'}
         GROUP BY q.id, t.name
         ORDER BY (COUNT(a.id) = 0) DESC, ((ARRAY_AGG(a.correct ORDER BY a.created_at DESC))[1] IS FALSE) DESC, MAX(a.created_at) ASC NULLS FIRST, random()
         LIMIT ${Math.max(1, Math.min(200, Math.floor(count)))}`,
-      chapter ? [userId, courseId, chapter] : [userId, courseId],
+      chapter ? [userId, courseId, today(), chapter] : [userId, courseId, today()],
     );
     return rows.map(out);
   }
@@ -694,19 +707,22 @@ export class QuizService {
       await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`practice:${userId}`]);
       const stored = await this.alreadyStored(userId, null, 'practice', answers, q); // sent again because the reply was lost
       if (stored) return stored;
-      const again = await q(
-        `SELECT 1 FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id JOIN quiz_item i ON i.id = a.item_id
+      // Questions already saved today keep that result; the others are saved now. An edited question is a new one.
+      const earlier = await q<{ item_id: number; correct: boolean }>(
+        `SELECT DISTINCT ON (a.item_id) a.item_id, a.correct FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id JOIN quiz_item i ON i.id = a.item_id
           WHERE s.user_id = $1 AND s.kind = 'practice' AND a.item_id = ANY($2) AND (a.created_at ${VN})::date = $3::date
-            AND (i.edited_at IS NULL OR i.edited_at <= a.created_at) LIMIT 1`, // an edited question is a new one,
+            AND (i.edited_at IS NULL OR i.edited_at <= a.created_at) ORDER BY a.item_id, a.id DESC`,
         [userId, answers.map((a) => a.itemId), day],
       );
-      if (again.length) throw new ConflictException('Bài này đã được lưu hôm nay.');
+      const savedOf = new Map(earlier.map((e) => [e.item_id, e.correct]));
+      const fresh = answers.filter((a) => !savedOf.has(a.itemId));
+      const res = [...savedOf].map(([id, correct]) => ({ itemId: String(id), correct }));
+      if (!fresh.length) return res; // all saved already, in other rounds
       const [session] = await q<{ id: number }>(
         `INSERT INTO quiz_session (user_id, task_id, kind, planned_items, started_at, finished_at) VALUES ($1, NULL, 'practice', $2, $3, $3) RETURNING id`,
-        [userId, answers.length, appNow()],
+        [userId, fresh.length, appNow()],
       );
-      const res: { itemId: string; correct: boolean }[] = [];
-      for (const a of answers) {
+      for (const a of fresh) {
         const correct = keyOf.get(a.itemId) === a.choice;
         const [att] = await q<{ id: number }>(
           `INSERT INTO quiz_attempt (session_id, item_id, choice, correct, hint_used, seconds, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
@@ -736,12 +752,24 @@ export class QuizService {
     return { results, correct: results.filter((r) => r.correct).length, wrong: results.filter((r) => !r.correct).length };
   }
 
-  /** A faulty generated question of this student: never asked again, off the redo list, and left out of the figures. */
+  /**
+   * A question the student says is wrong. One the AI wrote for this student is switched off; one of the course or of their own
+   * file stays for others (and in their list), is recorded in question_report and is not asked this student again.
+   */
   async flag(userId: string, rawId: unknown): Promise<{ flagged: true }> {
     const id = Number(rawId);
     if (!Number.isInteger(id)) throw new BadRequestException('Thiếu câu hỏi.');
-    const rows = await this.db.query(`UPDATE quiz_item SET status = 'flagged' WHERE id = $1 AND user_id = $2 AND origin = 'generated' RETURNING id`, [id, userId]);
-    if (!rows.length) throw new NotFoundException('Không tìm thấy câu hỏi.');
+    const off = await this.db.query(`UPDATE quiz_item SET status = 'flagged' WHERE id = $1 AND user_id = $2 AND origin = 'generated' RETURNING id`, [id, userId]);
+    if (!off.length) {
+      const noted = await this.db.query(
+        `INSERT INTO question_report (user_id, item_id, created_at)
+         SELECT $2, q.id, $3 FROM quiz_item q JOIN course c ON c.id = q.course_id
+          WHERE q.id = $1 AND (q.user_id = $2 OR (q.user_id IS NULL AND (c.owner_id IS NULL OR c.owner_id = $2)))
+         ON CONFLICT (user_id, item_id) DO UPDATE SET created_at = EXCLUDED.created_at RETURNING item_id`,
+        [id, userId, appNow()],
+      );
+      if (!noted.length) throw new NotFoundException('Không tìm thấy câu hỏi.');
+    }
     await this.db.query(`DELETE FROM retest_item WHERE user_id = $1 AND quiz_item_id = $2 AND status <> 'cleared'`, [userId, id]);
     await this.db.query(`DELETE FROM review_card WHERE user_id = $1 AND item_id = $2`, [userId, id]);
     return { flagged: true };

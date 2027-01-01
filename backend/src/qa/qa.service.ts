@@ -2,6 +2,7 @@ import { HttpException, Injectable, Logger, ServiceUnavailableException } from '
 import { DataService } from '../data/data.service';
 import { AiQuotaService } from '../llm/ai-quota.service';
 import { aiFetch } from '../llm/ai-service';
+import { answerStyle } from './answer-style';
 import { QaMode, QaResponse, QaTurn } from './qa.types';
 
 // Owner comes from the login session; the course is checked against that user (DataService.resolveCourse) before reaching ai-service.
@@ -21,13 +22,14 @@ export class QaService {
     const course = await this.data.resolveCourse(userId, courseId ?? fromTask ?? undefined); // 404 for a course that is not this user's, not a fake "AI paused" answer
     const info = await this.data.courseInfo(userId, course).catch(() => ({ name: '', documents: new Map<string, number>() }));
     const lang = await this.data.userLang(userId);
+    const style = answerStyle((await this.data.profileContext(userId).catch(() => null))?.values);
     const notAnswered = (answer: string): QaResponse => ({ answer, refusal: true, sources: [], rankingBefore: [], rankingAfter: [], config: 'unavailable', taskId, latencyMs: 0, fallback: true });
     try {
       // Counted until the answer and its cost are saved.
       return await this.quota.use(userId, 'qa', async () => {
         const res = await aiFetch('/qa', {
           method: 'POST',
-          body: { question, owner: userId, course, course_name: info.name, task_id: taskId, mode, history, lang, searched_as: searchedAs },
+          body: { question, owner: userId, course, course_name: info.name, task_id: taskId, mode, history, lang, searched_as: searchedAs, ...style },
           timeoutMs: 90_000, // retrieval on a CPU alone takes about 30 s
         });
         if (res.status === 503 && mode !== 'answer') throw new ServiceUnavailableException('Giải thích thêm cần trợ lý AI, hiện chưa bật.');

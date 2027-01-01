@@ -161,9 +161,10 @@ export class SandboxService {
   /**
    * Run one checked statement in a transaction that is always rolled back.
    * `kind` 'select' wraps the text so at most `limit`+1 rows are fetched; 'dml' returns the affected row count.
+   * `before` (trusted statements) changes the sample rows first, in the same transaction.
    * `then` (a trusted SELECT) runs in the same transaction after the statement, to show what the data looks like afterwards.
    */
-  async run(sql: string, kind: 'select' | 'dml', opts: { limit?: number; then?: string } = {}): Promise<SandboxResult & { after?: SandboxResult }> {
+  async run(sql: string, kind: 'select' | 'dml', opts: { limit?: number; then?: string; before?: string } = {}): Promise<SandboxResult & { after?: SandboxResult }> {
     await this.ensure();
     const limit = opts.limit ?? DISPLAY_ROWS;
     const client = await (this.pool as Pool).connect().catch((e: Error) => {
@@ -176,6 +177,7 @@ export class SandboxService {
     try {
       await client.query('BEGIN');
       await client.query(`SET LOCAL statement_timeout = ${STATEMENT_TIMEOUT_MS}`);
+      if (opts.before) await client.query(opts.before);
       const main = await this.exec(client, sql, kind, limit);
       const after = opts.then ? await this.exec(client, opts.then, 'select', limit) : undefined;
       return after ? { ...main, after } : main;

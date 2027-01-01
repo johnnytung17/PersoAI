@@ -14,10 +14,15 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .glossary import NAMES, _plain, terms_in
+
 MIN_PAGE_WORDS = 8  # a title-only slide is rarely the evidence
 WINDOW_WORDS = 60
 MAX_TEXT_CHARS = 600
 _TAG = re.compile(r"\[(S\d+)\]")
+_CONTENTS = re.compile(r"^\W*(?:\d+\W+)?(?:table of contents|contents|outline|agenda|objectives|mục lục|nội dung(?: chính| bài học)?|mục tiêu)\b", re.I)
+NAMED_BONUS = 0.25  # cosines of pages of one passage lie within about 0.1–0.2 of each other
+CONTENTS_PENALTY = 0.5  # below any page with some content
 
 
 @dataclass(frozen=True)
@@ -106,7 +111,24 @@ class FocusFinder:
             return passages[0]
         texts = [p.text[:1500] for p in passages]
         vecs = self._vectors([claim, *texts])
-        return passages[int(np.argmax(vecs[1:] @ vecs[0]))]
+        return passages[int(np.argmax(vecs[1:] @ vecs[0] + self._named(claim, passages)))]
+
+    @staticmethod
+    def _named(claim: str, passages: Sequence[Passage]) -> np.ndarray:
+        """Closeness alone opened the 1NF page for a point on 3NF. Pages that carry the names and terms of the claim come first
+        (the fewer pages have one, the more it counts), contents pages last."""
+        low = [" " + norm(p.text) + " " for p in passages]
+        flat = [" " + _plain(p.text) + " " for p in passages]
+        rows = [[f" {w.lower()} " in t for t in low] for w in dict.fromkeys(NAMES.findall(claim))]
+        for vi, en in terms_in(claim):
+            words = f" {_plain(en)}"  # also the plural
+            rows.append([words in f or f" {vi} " in f for f in flat])
+        extra = np.array([-CONTENTS_PENALTY if _CONTENTS.match(p.text) else 0.0 for p in passages])
+        found = np.array([r for r in rows if any(r) and not all(r)], dtype=float)
+        if len(found):
+            weight = 1.0 - found.mean(axis=1)
+            extra = extra + NAMED_BONUS * (weight @ found) / weight.sum()
+        return extra
 
 
 def _public(p: Passage) -> Dict[str, Any]:

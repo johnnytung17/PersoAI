@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
-import { appNow, addDays, daysBetween, ddmm, ddmmyyyy, isoWeekday, parseDeadline, today, weekStartOf, WEEKDAY, WEEKDAY_SHORT } from '../common/dates';
+import { appNow, addDays, daysBetween, ddmm, ddmmyyyy, isIsoDate, isoWeekday, parseDeadline, today, weekStartOf, WEEKDAY, WEEKDAY_SHORT } from '../common/dates';
 import { DbService } from '../db/db.service';
 import { aiFetch } from '../llm/ai-service';
 import { parseBusySlots } from '../profile/busy-slots';
@@ -120,6 +120,13 @@ export class DataService {
     );
     const done = tasks.filter((t) => t.status === 'done').length;
     const due = tasks.filter((t) => t.date === now);
+    // Reported as missed but never given another day: the week list still offers one.
+    const missed = new Set(
+      (await this.db.query<{ id: number }>(
+        `SELECT t.id FROM task t WHERE t.plan_id = $1 AND t.status = 'skipped' AND t.miss_reason IS NOT NULL AND NOT EXISTS (SELECT 1 FROM task m WHERE m.makeup_of = t.id)`,
+        [plan.id],
+      )).map((t) => t.id),
+    );
     const current = due.find((t) => t.id === asked?.id) ?? due.find((t) => t.status !== 'done' && t.status !== 'skipped') ?? due[0] ?? null;
     // The same task in earlier versions of the plan, newest first: the browser kept its steps and answers under those ids.
     const earlier = current
@@ -155,6 +162,7 @@ export class DataService {
         date: ddmm(t.date),
         current: t.id === current?.id,
         dueToday: t.date === now,
+        canMakeup: missed.has(t.id) || undefined,
         state: t.status === 'done' ? 'done' : t.status === 'skipped' ? 'skipped' : t.date < now ? 'overdue' : t.date === now ? 'today' : 'next',
       })),
       others: tasks
@@ -170,14 +178,15 @@ export class DataService {
     };
   }
 
-  async addLog(userId: string, body: { taskId?: unknown; status?: unknown; minutes?: unknown; note?: unknown }) {
+  async addLog(userId: string, body: { taskId?: unknown; status?: unknown; minutes?: unknown; note?: unknown; submitted?: unknown }) {
     const sentFor = Number(body.taskId);
     const status = LOG_STATUS_IN[String(body.status)];
     const minutes = Number(body.minutes);
     if (!Number.isInteger(sentFor)) throw new BadRequestException('Nhật ký phải gắn với một nhiệm vụ.');
     if (!status) throw new BadRequestException('Trạng thái không hợp lệ.');
-    if (!Number.isFinite(minutes) || minutes < 0 || minutes > 600) throw new BadRequestException('Số phút phải từ 0 đến 600.');
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 600) throw new BadRequestException('Số phút phải là số nguyên từ 0 đến 600.');
     const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
+    const submitted = body.submitted === true;
     const owned = await this.db.query<{ id: number; course_id: string }>(
       `SELECT t.id, g.course_id FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id WHERE t.id = $1 AND g.user_id = $2`,
       [sentFor, userId],
@@ -191,14 +200,14 @@ export class DataService {
       // One log at a time per student; the same log again within a minute is a double click or a retry, not a second session.
       await q('SELECT pg_advisory_xact_lock(hashtext($1))', [`log:${userId}`]);
       const [same] = await q<{ id: number }>(
-        `SELECT id FROM study_log WHERE task_id = $1 AND user_id = $2 AND date = $3 AND minutes = $4 AND status = $5 AND note IS NOT DISTINCT FROM $6
+        `SELECT id FROM study_log WHERE task_id = $1 AND user_id = $2 AND date = $3 AND minutes = $4 AND status = $5 AND note IS NOT DISTINCT FROM $6 AND output_submitted = $7
            AND created_at > clock_timestamp() - interval '1 minute' ORDER BY id DESC LIMIT 1`,
-        [taskId, userId, today(), minutes, status, note],
+        [taskId, userId, today(), minutes, status, note, submitted],
       );
       if (same) return { id: same.id };
       const [log] = await q<{ id: number }>(
-        `INSERT INTO study_log (task_id, user_id, date, minutes, status, note) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [taskId, userId, today(), minutes, status, note],
+        `INSERT INTO study_log (task_id, user_id, date, minutes, status, note, output_submitted) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [taskId, userId, today(), minutes, status, note, submitted],
       );
       await q('UPDATE task SET status = $1 WHERE id = $2', [status, taskId]);
       return { id: log.id };
@@ -450,16 +459,21 @@ export class DataService {
     const minutes = Number(body.minutes);
     const date = typeof body.date === 'string' ? body.date : '';
     const time = typeof body.time === 'string' && body.time ? body.time : null;
-    if (!title || !Number.isFinite(minutes) || minutes < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!title || !Number.isInteger(minutes) || minutes < 0 || minutes > 1440 || !isIsoDate(date)) {
       throw new BadRequestException('Nhiệm vụ cần tên, số phút và ngày hợp lệ.');
     }
+    if (time && !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)) throw new BadRequestException('Giờ bắt đầu cần có dạng giờ:phút, ví dụ 19:30.');
     return this.db.tx(async (q) => {
       const [row] = await q<TaskRow & PlanRow & { task_id: number }>(
-        `SELECT t.id AS task_id, t.title, p.* FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
+        `SELECT t.id AS task_id, t.title, t.date, p.* FROM task t JOIN plan p ON p.id = t.plan_id JOIN goal g ON g.id = p.goal_id
           WHERE t.id = $1 AND g.user_id = $2`,
         [taskId, userId],
       );
       if (!row) throw new NotFoundException('Không tìm thấy nhiệm vụ.');
+      if (date !== row.date) {
+        if (date < today()) throw new BadRequestException('Không chuyển được nhiệm vụ về một ngày đã qua.');
+        if (this.weekStartOf(date) !== row.week_start) throw new BadRequestException('Nhiệm vụ phải nằm trong tuần của kế hoạch này.');
+      }
       let targetTask = taskId;
       // Editing an applied plan creates a new draft and keeps the old snapshot unchanged (PLN-05).
       if (row.status !== 'draft') {
@@ -479,7 +493,7 @@ export class DataService {
         );
         targetTask = copy.id;
       }
-      await q('UPDATE task SET title = $1, minutes = $2, date = $3, start_time = $4 WHERE id = $5', [title, minutes, date, time, targetTask]);
+      await q('UPDATE task SET focus_at = CASE WHEN title = $1 THEN focus_at END, title = $1, minutes = $2, date = $3, start_time = $4 WHERE id = $5', [title, minutes, date, time, targetTask]);
       return { taskId: String(targetTask) };
     });
   }
@@ -540,6 +554,7 @@ export class DataService {
    * No id → the default course. Throws 404 for an unknown or someone else's course.
    */
   async resolveCourse(userId: string, id?: string): Promise<string> {
+    if (id !== undefined && id !== null && typeof id !== 'string') throw new BadRequestException('Môn học không hợp lệ.'); // ?course=a&course=b
     const cid = id && id.trim() ? id.trim() : COURSE;
     if (!this.db.available) return cid; // Q&A still works without a database; ai-service filters by owner + course anyway
     const rows = await this.db.query(`SELECT 1 FROM course WHERE id = $1 AND (owner_id IS NULL OR owner_id = $2)`, [cid, userId]);
@@ -644,6 +659,7 @@ export class DataService {
       await q(`DELETE FROM goal WHERE user_id = $1 AND course_id = ANY($2::text[])`, u); // roadmaps, plans, tasks, logs
       await q(`DELETE FROM retest_item WHERE user_id = $1 AND course_id = ANY($2::text[])`, u);
       await q(`DELETE FROM review_card WHERE user_id = $1 AND course_id = ANY($2::text[])`, u);
+      await q(`DELETE FROM exercise_review WHERE user_id = $1 AND exercise_id IN (SELECT id FROM exercise WHERE course_id = ANY($2::text[]))`, u);
       await q(`DELETE FROM quiz_item WHERE user_id = $1 AND course_id = ANY($2::text[])`, u);
       await q(`DELETE FROM exercise WHERE owner_id = $1 AND course_id = ANY($2::text[])`, u);
       await q(`DELETE FROM interaction WHERE thread_id IN (SELECT id FROM chat_thread WHERE user_id = $1 AND course_id = ANY($2::text[]))`, u);
@@ -705,7 +721,7 @@ export class DataService {
     const priority = PRIORITY_IN[String(body.priority)];
     if (!output) throw new BadRequestException('Hãy nhập đầu ra mong muốn.');
     if (output.length > 300) throw new BadRequestException('Mục tiêu tối đa 300 ký tự.');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) throw new BadRequestException('Mục tiêu cần có hạn chót.');
+    if (!isIsoDate(deadline)) throw new BadRequestException('Mục tiêu cần có hạn chót.');
     if (!priority) throw new BadRequestException('Mức ưu tiên không hợp lệ.');
     const horizon = this.goalHorizon(deadline);
     const [g] = await this.db.query<{ course_id: string }>(
@@ -738,7 +754,7 @@ export class DataService {
     const deadline = typeof body.deadline === 'string' ? body.deadline : '';
     const priority = PRIORITY_IN[String(body.priority)];
     if (!output) throw new BadRequestException('Hãy nhập đầu ra mong muốn.');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)) throw new BadRequestException('Mục tiêu cần có hạn chót.');
+    if (!isIsoDate(deadline)) throw new BadRequestException('Mục tiêu cần có hạn chót.');
     if (!priority) throw new BadRequestException('Mức ưu tiên không hợp lệ.');
     const horizon = this.goalHorizon(deadline);
     // One goal per course: the roadmap and the weekly plan follow a single goal, so a second one would never get a plan.
@@ -1037,7 +1053,8 @@ export class DataService {
     if (!Array.isArray(body.fields)) throw new BadRequestException('Thiếu danh sách trường hồ sơ.');
     const data: Record<string, string | null> = {};
     const origins: Record<string, string> = {};
-    for (const f of body.fields as { key: string; value: string | null; source?: string }[]) {
+    for (const f of body.fields as ({ key: string; value: string | null; source?: string } | null)[]) {
+      if (!f || typeof f !== 'object') throw new BadRequestException('Danh sách trường hồ sơ không hợp lệ.');
       if (!PROFILE_FIELDS.some((x) => x.key === f.key)) continue;
       data[f.key] = f.value && String(f.value).trim() ? canonicalValue(f.key, String(f.value)).slice(0, 300) : null;
       if (data[f.key]) origins[f.key] = ORIGIN_IN[f.source ?? ''] === 'typed' ? 'typed' : 'confirmed';

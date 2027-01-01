@@ -6,6 +6,7 @@ import { DbService } from '../db/db.service';
 import { courseSections } from '../lessons/section-match';
 import { DUE_EXERCISES, MAX_SQL_REVIEWS, nextCard } from '../quiz/review';
 import { Grade, ResultSet, describeDiff, display, grade } from './grader';
+import { SECOND_DATA } from './second-data';
 import { GRADING_ROWS, SandboxService, SandboxSqlError } from './sandbox.service';
 import { type Candidate, chooseExercises, exerciseCount, TASK_EXERCISES, taskSkills } from './skills';
 import { checkSql } from './sql-guard';
@@ -69,6 +70,12 @@ export async function sqlTask(db: DbService, uid: string, taskId: number): Promi
 
 function cell(v: unknown): string {
   return display(v);
+}
+
+/** What to say when the exercise asks for NOT EXISTS and the statement has none (the result alone cannot tell); null otherwise. */
+function usesAskedForm(prompt: string, sql: string): string | null {
+  const code = sql.replace(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'/g, ' ');
+  return /\bdùng NOT EXISTS\b/iu.test(prompt) && !/\bnot\s+exists\b/i.test(code) ? 'Kết quả đúng, nhưng đề yêu cầu viết bằng NOT EXISTS.' : null;
 }
 
 @Injectable()
@@ -289,18 +296,43 @@ export class PracticeService {
   }
 
   /** Result of the exercise's own answer (cached: the sandbox data never changes). */
-  private async answerOf(ex: ExerciseRow): Promise<ResultSet> {
-    const k = `${ex.id}|${ex.reference_sql}|${ex.check_sql ?? ''}`;
+  private async answerOf(ex: ExerciseRow, before?: string): Promise<ResultSet> {
+    const k = `${before ? '2|' : ''}${ex.id}|${ex.reference_sql}|${ex.check_sql ?? ''}`;
     const hit = this.answers.get(k);
     if (hit) return hit;
     const r =
       ex.kind === 'sql_dml'
-        ? (await this.sandbox.run(ex.reference_sql, 'dml', { then: ex.check_sql ?? undefined, limit: GRADING_ROWS })).after
-        : await this.sandbox.run(ex.reference_sql, 'select', { limit: GRADING_ROWS });
+        ? (await this.sandbox.run(ex.reference_sql, 'dml', { before, then: ex.check_sql ?? undefined, limit: GRADING_ROWS })).after
+        : await this.sandbox.run(ex.reference_sql, 'select', { before, limit: GRADING_ROWS });
     if (!r) throw new Error(`Bài ${ex.id} thiếu check_sql`);
     const set = this.toSet(r);
     this.answers.set(k, set);
     return set;
+  }
+
+  /**
+   * Grades a submission that is right on the sample data once more on the second data set; null when it is right there too.
+   * An exercise whose own answer does not work on that set is graded on the sample data alone.
+   */
+  private async checkElsewhere(uid: string, ex: ExerciseRow, sql: string, kind: 'select' | 'dml'): Promise<string | null> {
+    const answer = await this.answerOf(ex, SECOND_DATA).catch((e: Error) => {
+      if (!(e instanceof SandboxSqlError)) throw e;
+      this.logger.warn(`Bài ${ex.id}: đáp án không chạy được trên bộ dữ liệu thứ hai: ${e.message}`);
+      return null;
+    });
+    if (!answer) return null;
+    const start = 'Câu lệnh đúng với dữ liệu đang hiển thị nhưng chưa đúng khi chấm lại trên một bộ dữ liệu khác';
+    const end = 'Hãy xem lại điều kiện (>, >=, tên cột, nhóm) và đừng ghi sẵn kết quả vào câu lệnh.';
+    try {
+      const r = await this.sandbox.runFor(uid, sql, kind, { before: SECOND_DATA, limit: GRADING_ROWS, then: kind === 'dml' ? (ex.check_sql ?? undefined) : undefined });
+      const student = kind === 'dml' ? r.after : r;
+      if (!student) return null;
+      const again = grade(this.toSet(student), answer, ex.order_matters);
+      return again.passed ? null : `${start}: ${describeDiff(again.diff, student.columns.length, answer.columns.length)}. ${end}`;
+    } catch (e) {
+      if (!(e instanceof SandboxSqlError)) throw e;
+      return `${start}: ${e.message} ${end}`;
+    }
   }
 
   private guard(ex: ExerciseRow, sql: unknown) {
@@ -345,7 +377,7 @@ export class PracticeService {
     if ('error' in checked && checked.error) return checked.error;
     const g = checked.g!;
     const taskId = await this.resolveTask(uid, ex.id, body.taskId);
-    const hint = Math.min(3, Math.max(0, Number(body.hintLevel) || 0));
+    const hint = Math.min(3, Math.max(0, Math.trunc(Number(body.hintLevel)) || 0));
     const answer = await this.answerOf(ex);
     let result: Grade;
     let ms = 0;
@@ -364,9 +396,12 @@ export class PracticeService {
       await this.review(uid, ex.id, false);
       return { kind: 'error', blocked: false, timeout: err.timeout, message: err.message, counted: true };
     }
-    await this.record(uid, ex.id, taskId, 'submit', String(body.sql), result.passed, result.passed ? null : result.diff, hint, ms);
-    await this.review(uid, ex.id, result.passed);
-    if (result.passed) return { kind: 'pass', ms };
+    const why = !result.passed ? null : usesAskedForm(ex.prompt, g.sql) ?? (await this.checkElsewhere(uid, ex, g.sql, g.kind));
+    const passed = result.passed && why === null;
+    await this.record(uid, ex.id, taskId, 'submit', String(body.sql), passed, passed ? null : why ? { why } : result.diff, hint, ms);
+    await this.review(uid, ex.id, passed);
+    if (passed) return { kind: 'pass', ms };
+    if (why) return { kind: 'fail', ms, diff: why, counts: result.diff, exampleColumns: [], examples: [] };
     return {
       kind: 'fail',
       ms,

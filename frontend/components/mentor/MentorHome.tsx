@@ -109,12 +109,12 @@ export function MentorHome() {
           <h2 id="students-heading" className="text-base font-semibold text-ink-900">
             {tr("Đang theo dõi", "Following")} ({accepted.length})
           </h2>
-          <ul className="mt-3 grid gap-3 lg:grid-cols-2">
+          <ul className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
             {accepted.map((r) => {
               const w = r.week;
               const ratio = w && w.total ? w.done / w.total : 0;
               return (
-                <li key={r.linkId} className={`card p-4 ${r.needsAttention ? "ring-1 ring-amber-300" : ""}`}>
+                <li key={r.linkId} className={`card min-w-0 p-4 ${r.needsAttention ? "ring-1 ring-amber-300" : ""}`}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-ink-900">

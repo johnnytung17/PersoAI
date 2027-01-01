@@ -199,7 +199,8 @@ try {
     assert.ok(sent.every((r) => r.status < 300 && r.json.results?.length === 2 && r.json.wrong === 1), JSON.stringify(sent.map((r) => r.json)));
     assert.equal(psql(`SELECT COUNT(*) FROM quiz_session WHERE user_id = '${uid}' AND kind = 'practice'`), '1');
     const mixed = await call('POST', '/study/finish', { course, answers: [round[0], { itemId: item(6), choice: 0 }] });
-    assert.equal(mixed.status, 409);
+    assert.ok(mixed.status < 300 && mixed.json.results.length === 2, JSON.stringify(mixed.json));
+    assert.equal(psql(`SELECT COUNT(*) FROM quiz_attempt a JOIN quiz_session s ON s.id = a.session_id WHERE s.user_id = '${uid}' AND s.kind = 'practice'`), '3');
   });
 } finally {
   psql(`DELETE FROM app_user WHERE email = '${EMAIL}'`);

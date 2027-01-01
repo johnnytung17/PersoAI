@@ -54,7 +54,12 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((new Date(`${b}T00:00:00Z`).getTime() - new Date(`${a}T00:00:00Z`).getTime()) / 86400000);
 }
 
-export const isIsoDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+/** A real calendar day (30 February is refused) in a year the app can plan for. */
+export const isIsoDate = (s: unknown): s is string => {
+  if (typeof s !== 'string' || !/^20\d{2}-\d{2}-\d{2}$/.test(s)) return false;
+  const t = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s;
+};
 
 /**
  * Deadline written inside free text, e.g. "Đạt trên 8 điểm thi cuối kỳ (thi ngày 20/12)", "hạn 20/12/2026", "trước ngày 5 tháng 1".

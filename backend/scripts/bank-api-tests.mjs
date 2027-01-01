@@ -25,7 +25,7 @@ const section = (t) => {
   out.push('', `## ${t}`);
   console.log(`## ${t}`);
 };
-const psql = (sql) => execFileSync('docker', ['exec', 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', 'persoai', '-At', '-c', sql], { encoding: 'utf8' }).trim();
+const psql = (sql) => execFileSync('docker', ['exec', process.env.DB_CONTAINER || 'persoai-postgres', 'psql', '-q', '-U', 'persoai', '-d', process.env.DB || 'persoai', '-At', '-c', sql], { encoding: 'utf8' }).trim();
 function client() {
   let cookie = '';
   return {
@@ -226,7 +226,7 @@ async function body(a, b, none, uidA, uidB) {
   const over = await a.call('POST', '/quiz/finish', { taskId: short, kind: 'end_of_session', answers: Array.from({ length: 21 }, (_, i) => ({ itemId: 100000 + i, choice: 0 })) });
   check('21 câu trả lời → 400', over.status === 400);
   const flag = await a.call('POST', '/study/flag', { itemId: aItem });
-  check('Báo lỗi câu của sinh viên: không lỗi 500 (câu này chỉ xoá được, không "báo lỗi")', flag.status >= 400 && flag.status < 500 || (flag.status === 200 && flag.json?.flagged === 0), `${flag.status} ${JSON.stringify(flag.json)}`);
+  check('Báo lỗi câu của sinh viên: ghi nhận, câu vẫn còn trong bộ', flag.status === 200 && flag.json?.flagged === true && psql(`SELECT status FROM quiz_item WHERE id = ${aItem}`) === 'active' && psql(`SELECT COUNT(*) FROM question_report WHERE item_id = ${aItem}`) === '1', `${flag.status} ${JSON.stringify(flag.json)}`);
 
   section('Xoá bộ câu hỏi');
   const del = await a.call('DELETE', '/study/bank?course=csdl');

@@ -3,6 +3,7 @@
 import { ArrowLeft, CheckCircle2, Flag, Lightbulb, XCircle } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { SourceModal, type SourceRef } from "@/components/ui/SourceModal";
+import { useToast } from "@/components/ui/Toast";
 import { apiOrError } from "@/lib/api";
 import type { Pair, Tr } from "@/lib/i18n";
 import type { QuizItem } from "@/lib/mock";
@@ -71,6 +72,7 @@ export function QuizRunner({
   extra?: ReactNode;
 }) {
   const { tr } = useLang();
+  const toast = useToast();
   const [saved] = useState(() => readProgress(saveKey, items.map((i) => i.id)));
   const [index, setIndex] = useState(saved.index);
   const [draft, setDraft] = useState<number | null>(null);
@@ -131,10 +133,16 @@ export function QuizRunner({
     setEvidence((e) => ({ ...e, [id]: { id, loading: false, ...(data ?? { error: err ?? tr("Chưa tìm được dẫn chứng lúc này.", "No evidence found right now.") }) } }));
   }
 
+  async function report(ids: string[]) {
+    const sent = await Promise.all(ids.map((id) => apiOrError("/study/flag", { method: "POST", body: { itemId: Number(id) } })));
+    const lost = sent.filter((r) => !r.data).length;
+    if (lost) toast.show(tr(`Chưa gửi được ${lost} câu báo lỗi, nên các câu này có thể xuất hiện lại.`, `Could not send ${lost} report(s), so these questions may come up again.`));
+  }
+
   function next() {
     if (index < items.length - 1) return go(index + 1);
-    // A reported question is dropped for good (own AI questions only; the server refuses any other). Sample items have no server row.
-    for (const i of items) if (flags[i.id] && i.key === undefined) void apiOrError("/study/flag", { method: "POST", body: { itemId: Number(i.id) } });
+    // A reported question is not asked again. Sample items have no server row.
+    void report(items.filter((i) => flags[i.id] && i.key === undefined).map((i) => i.id));
     if (saveKey) window.localStorage.removeItem(saveKey);
     onFinish(
       items.map((i) => {

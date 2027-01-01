@@ -8,11 +8,12 @@ export class HealthController {
 
   @Public()
   @Get()
-  health(): { status: string; service: string; database: string; time: string } {
+  async health(): Promise<{ status: string; service: string; database: string; time: string }> {
+    const connected = await this.db.alive();
     return {
-      status: 'ok',
+      status: connected ? 'ok' : 'degraded', // the process answers, but nothing that needs data works
       service: 'persoai-backend',
-      database: this.db.available ? 'postgresql: connected' : 'postgresql: unavailable',
+      database: connected ? 'postgresql: connected' : 'postgresql: unavailable',
       time: new Date().toISOString(),
     };
   }

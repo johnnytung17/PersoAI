@@ -9,6 +9,9 @@ import { databaseUrl } from './db-url';
 types.setTypeParser(1082, (v: string) => v);
 types.setTypeParser(1083, (v: string) => v);
 
+/** Time between two attempts to reach PostgreSQL while it is not up yet. */
+const RETRY_MS = 3000;
+
 @Injectable()
 export class DbService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('DbService');
@@ -17,6 +20,9 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
     connectionTimeoutMillis: 3000,
   });
   private ready = false;
+  private retry?: NodeJS.Timeout;
+  private lastError = '';
+  private closed = false;
   /** The transaction the running code is in. `query` and `tx` called inside it use its connection: taking a second one while
    * holding the first leaves everybody waiting as soon as all connections are held that way. */
   private readonly current = new AsyncLocalStorage<{ client: PoolClient; open: boolean }>();
@@ -32,6 +38,16 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit(): Promise<void> {
+    await this.connect();
+  }
+
+  /** Whether the database answers right now (health check). */
+  async alive(): Promise<boolean> {
+    return this.ready && this.pool.query('SELECT 1').then(() => true, () => false);
+  }
+
+  /** Creates or updates the tables. PostgreSQL may start after the backend, so it is tried again until it answers. */
+  private async connect(): Promise<void> {
     try {
       const dir = join(__dirname, '..', '..', 'db');
       await this.pool.query(readFileSync(join(dir, 'schema.sql'), 'utf8'));
@@ -44,11 +60,18 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
       this.logger.log('Đã kết nối PostgreSQL.');
     } catch (err) {
       // The API keeps running (Q&A, plan validation); data APIs return 503 until a database is available.
-      this.logger.warn(`Chưa kết nối được PostgreSQL: ${(err as Error).message}`);
+      const message = (err as Error).message || (err as { code?: string }).code || 'không rõ lý do';
+      if (message !== this.lastError) this.logger.warn(`Chưa kết nối được PostgreSQL, sẽ thử lại mỗi ${RETRY_MS / 1000} giây: ${message}`);
+      this.lastError = message;
+      if (this.closed) return;
+      this.retry = setTimeout(() => void this.connect(), RETRY_MS);
+      this.retry.unref();
     }
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.closed = true;
+    clearTimeout(this.retry);
     await this.pool.end();
   }
 

@@ -12,9 +12,10 @@ type Slot = { date: string; label: string; load: number; cap: number };
 
 /**
  * Missed task → reason → make-up day (advisor request #4).
+ * A task already reported as missed (`canMakeup`) opens at the second step.
  * Step 1 marks the task as missed with a reason (the mentor sees it). Step 2 offers up to 3 days that still fit the daily load.
  */
-export function MakeupDialog({ task, onClose, onDone }: { task: { id: string; title: string; minutes: number } | null; onClose: () => void; onDone: () => void }) {
+export function MakeupDialog({ task, onClose, onDone }: { task: { id: string; title: string; minutes: number; canMakeup?: boolean } | null; onClose: () => void; onDone: () => void }) {
   const { tr } = useLang();
   const toast = useToast();
   const [reasons, setReasons] = useState<Reason[]>([]);
@@ -30,7 +31,27 @@ export function MakeupDialog({ task, onClose, onDone }: { task: { id: string; ti
     setDate(null);
     setNote("");
     setReason("busy");
+    if (task.canMakeup) {
+      // The reason is known: only the day is left to choose.
+      let open = true;
+      setBusy(true);
+      void apiOrError<Slot[]>(`/tasks/${task.id}/makeup-slots`).then(({ data, error }) => {
+        if (!open) return;
+        setBusy(false);
+        if (!data) {
+          toast.show(error ?? tr("Chưa tìm được ngày làm bù. Bạn thử lại nhé.", "Could not look for a day. Please try again."));
+          return onClose();
+        }
+        setSlots(data);
+        setDate(data[0]?.date ?? null);
+      });
+      return () => {
+        open = false;
+        setBusy(false);
+      };
+    }
     void api<Reason[]>("/miss-reasons").then((r) => r && setReasons(r));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per task, not when the parent renders again
   }, [task]);
 
   async function markMissed() {
@@ -55,7 +76,7 @@ export function MakeupDialog({ task, onClose, onDone }: { task: { id: string; ti
     onClose();
   }
 
-  const step2 = slots !== null;
+  const step2 = slots !== null || !!task?.canMakeup;
   return (
     <Modal
       open={task !== null}
@@ -74,7 +95,7 @@ export function MakeupDialog({ task, onClose, onDone }: { task: { id: string; ti
               {tr("Lưu lý do và tìm ngày làm bù", "Save reason and find a day")}
             </button>
           ) : (
-            slots.length > 0 && (
+            !!slots?.length && (
               <button type="button" className="btn-primary" onClick={book} disabled={busy || !date}>
                 {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
                 {tr("Xếp làm bù", "Schedule make-up")}
@@ -105,6 +126,11 @@ export function MakeupDialog({ task, onClose, onDone }: { task: { id: string; ti
           </div>
           <p className="text-xs text-ink-500">{tr("Lý do được lưu cùng nhiệm vụ; mentor (nếu bạn đã đồng ý) sẽ thấy lý do này.", "The reason is saved with the task; your mentor (if you accepted one) can see it.")}</p>
         </div>
+      ) : !slots ? (
+        <p className="flex items-center gap-2 text-sm text-ink-500">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          {tr("Đang tìm ngày còn chỗ…", "Looking for days with room…")}
+        </p>
       ) : slots.length === 0 ? (
         <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900 ring-1 ring-amber-200">
           {tr("7 ngày tới không còn ngày nào đủ chỗ trong kế hoạch đang áp dụng. Việc này đã được ghi là bỏ lỡ; bạn có thể đưa vào kế hoạch tuần sau.", "None of the next 7 days has room in the active plan. The task is recorded as missed; you can add it to next week's plan.")}

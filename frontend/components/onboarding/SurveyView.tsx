@@ -33,6 +33,14 @@ export function SurveyView() {
   const [added, setAdded] = useState<string[]>([]);
 
   const textRef = useRef<HTMLTextAreaElement>(null);
+  // Answers typed without pressing "Lưu": kept when the student goes to another step.
+  const drafts = useRef(new Map<string, string>());
+  const keepDraft = (key: string) => (value: string | null) => void (value === null ? drafts.current.delete(key) : drafts.current.set(key, value));
+  function goTo(next: number) {
+    for (const [key, value] of drafts.current) update(key, value);
+    drafts.current.clear();
+    setStep(next);
+  }
 
   // Adds a starter sentence on a new line and puts the cursor at its first "…" so the student can type straight away.
   function insertStarter(starter: string) {
@@ -157,7 +165,7 @@ export function SurveyView() {
           {issueBox}
           <dl className="card mt-4 divide-y divide-line">
             {fields.filter((f) => f.value).map((f) => (
-              <FieldRow key={`${f.key}-${f.value}`} field={f} onChange={(v) => update(f.key, v)} />
+              <FieldRow key={`${f.key}-${f.value}`} field={f} onChange={(v) => update(f.key, v)} onDraft={keepDraft(f.key)} />
             ))}
           </dl>
         </section>
@@ -173,7 +181,7 @@ export function SurveyView() {
             {fields
               .filter((f) => f.question)
               .map((f) => (
-                <FieldRow key={`${f.key}-${f.value ?? ""}`} field={f} onChange={(v) => update(f.key, v)} />
+                <FieldRow key={`${f.key}-${f.value ?? ""}`} field={f} onChange={(v) => update(f.key, v)} onDraft={keepDraft(f.key)} />
               ))}
           </dl>
         </section>
@@ -233,12 +241,12 @@ export function SurveyView() {
 
       {step > 0 && !saved && (
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
-          <button type="button" className="btn-ghost" onClick={() => setStep((s) => s - 1)}>
+          <button type="button" className="btn-ghost" onClick={() => goTo(step - 1)}>
             <ArrowLeft className="h-4 w-4" aria-hidden />
             {tr("Quay lại", "Back")}
           </button>
           {step < 3 ? (
-            <button type="button" className="btn-primary" onClick={() => setStep((s) => s + 1)}>
+            <button type="button" className="btn-primary" onClick={() => goTo(step + 1)}>
               {tr("Tiếp tục", "Continue")}
               <ArrowRight className="h-4 w-4" aria-hidden />
             </button>

@@ -158,10 +158,12 @@ try {
     await s.edit(id, { key: 1 });
     assert.equal(num(`SELECT COUNT(*) FROM quiz_check WHERE user_id = '${s.uid}'`), 1);
   });
-  await check('B99 câu chưa sửa: nộp lại trong ngày vẫn bị từ chối như trước', async () => {
+  await check('B99 câu chưa sửa: nộp lại trong ngày không tính hai lần', async () => {
     await a.check(q5, 0);
     await a.finish([q5, 0]);
-    assert.equal((await a.finish([q5, 0], [q3, 1])).status, 409);
+    const f = await a.finish([q5, 0], [q3, 1]);
+    assert.equal(f.status < 300, true, JSON.stringify(f.json));
+    assert.equal(num(`SELECT COUNT(*) FROM quiz_attempt WHERE item_id = ${q5}`), 1);
   });
 
   /* ---------------- B100: questions that arrive while others are being placed ---------------- */

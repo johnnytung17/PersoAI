@@ -44,6 +44,10 @@ export type EvidenceOut = { verdict: 'supports' | 'contradicts' | 'none' | 'no_d
 const topicKey = (s: string) => s.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /** Practice from the student's documents: topics of each document, generated quizzes, and progress by topic. */
+/** Documents split into topics before a roadmap or plan is written, and how long that may hold it up. */
+const LEARN_DOCS = 4;
+const LEARN_WAIT_MS = 45_000;
+
 @Injectable()
 export class StudyService {
   private readonly logger = new Logger('StudyService');
@@ -280,7 +284,10 @@ export class StudyService {
     // One chapter (its name), questions without a chapter ('' ), or all of them (absent).
     const chapter = body.chapter === undefined || body.chapter === null ? undefined : typeof body.chapter === 'string' ? body.chapter.trim() : (() => { throw new BadRequestException('Chương không hợp lệ.'); })();
     const items = await this.quiz.practiceBank(uid, course, count, chapter);
-    if (!items.length) throw new BadRequestException('Chương này chưa có câu nào.');
+    if (!items.length) {
+      const some = (await this.bankChapters(uid, course)).some((c) => c.n > 0 && (chapter === undefined || (c.name ?? '') === chapter));
+      throw new BadRequestException(some ? 'Hôm nay bạn đã làm hết các câu này. Mai quay lại luyện tiếp, hoặc chọn chương khác.' : 'Chương này chưa có câu nào.');
+    }
     return { items, requested: body.count === 'all' ? items.length : count };
   }
 
@@ -303,6 +310,7 @@ export class StudyService {
       // An answer given today was to the old question: it no longer counts as the locked one (see schema.sql).
       await t('UPDATE quiz_item SET edited_at = $2 WHERE id = $1', [id, appNow()]);
       await t('UPDATE quiz_check SET choice = NULL WHERE user_id = $1 AND item_id = $2 AND day = $3', [uid, id, today()]);
+      await t('DELETE FROM question_report WHERE user_id = $1 AND item_id = $2', [uid, id]); // reported as wrong, now corrected
     });
     this.placeInBackground(uid, row.course_id); // the new wording may belong somewhere else
     return { id, stem: q.stem, options: q.options, key: q.key };
@@ -505,8 +513,10 @@ export class StudyService {
       if (!t) return;
       const tasks = await this.db.query<{ id: number; title: string; output: string; material: string | null }>(
         `SELECT id, title, output, material FROM task k WHERE plan_id = $1 AND minutes > 0 AND (id = $2 OR (date < $3::date AND status = 'done'))
-            AND NOT EXISTS (SELECT 1 FROM task_topic tt WHERE tt.task_id = k.id) ORDER BY date DESC, id LIMIT 7`,
-        [t.plan_id, taskId, t.date],
+            AND NOT EXISTS (SELECT 1 FROM task_topic tt WHERE tt.task_id = k.id)
+            AND (k.focus_at IS NULL OR k.focus_at < now() - interval '1 day' -- looked for already and nothing found
+                 OR EXISTS (SELECT 1 FROM document d WHERE d.course_id = $4 AND (d.owner_id = $5 OR d.owner_id IS NULL) AND d.created_at > k.focus_at)) ORDER BY date DESC, id LIMIT 7`,
+        [t.plan_id, taskId, t.date, t.course_id, uid],
       );
       if (!tasks.length) return;
       const docs = await this.docs(uid, t.course_id);
@@ -527,6 +537,7 @@ export class StudyService {
             [k.id, uid, doc.id, hit.chunk],
           );
         }
+        await this.db.query('UPDATE task SET focus_at = now() WHERE id = $1', [k.id]);
       }
     } catch (e) {
       this.logger.warn(`task topic ${taskId}: ${(e as Error).message}`);
@@ -715,6 +726,26 @@ export class StudyService {
   /** Split a document into topics once per student; the mapping disappears with the document (ON DELETE CASCADE). */
   ensureTopics(uid: string, course: string, courseName: string, doc: Doc): Promise<void> {
     return this.once.run(`topics:${uid}:${doc.id}`, () => this.splitTopics(uid, course, courseName, doc));
+  }
+
+  /**
+   * Makes sure the student's newest documents of a course are split into topics, so that a roadmap or a plan is written from what
+   * they contain and not from their file names. Best effort: what takes longer than `LEARN_WAIT_MS` finishes in the background.
+   */
+  async learnTopics(uid: string, course: string): Promise<void> {
+    const docs = await this.db.query<Doc>(
+      `SELECT d.id, d.name FROM document d WHERE d.owner_id = $1 AND d.course_id = $2 AND d.status = 'indexed' AND d.kind <> 'own_work'
+          AND NOT EXISTS (SELECT 1 FROM topic_source ts WHERE ts.user_id = $1 AND ts.document_id = d.id) ORDER BY d.id DESC LIMIT ${LEARN_DOCS}`,
+      [uid, course],
+    );
+    if (!docs.length) return;
+    const name = await this.courseName(course);
+    const work = (async () => {
+      for (const d of docs) await this.ensureTopics(uid, course, name, d); // one after the other: each one sees the topics of the last
+    })().catch((e: Error) => this.logger.warn(`topics of course ${course}: ${e.message}`));
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([work, new Promise<void>((done) => (timer = setTimeout(done, LEARN_WAIT_MS)))]);
+    clearTimeout(timer);
   }
 
   private async splitTopics(uid: string, course: string, courseName: string, doc: Doc): Promise<void> {
