@@ -45,7 +45,7 @@ import {
 } from "@/lib/mock";
 
 const TITLE: Pair = ["Môn học & tài liệu", "Courses & materials"];
-const SUBTITLE: Pair = ["Mục tiêu, hạn chót và tài liệu của từng môn. PersoAI chỉ trả lời từ tài liệu đã lập chỉ mục.", "Goals, deadlines and materials of each course. PersoAI answers only from indexed materials."];
+const SUBTITLE: Pair = ["Mục tiêu, hạn chót và tài liệu của từng môn. PersoAI trả lời từ tài liệu đã lập chỉ mục; phần ngoài tài liệu chỉ hiện khi bạn bấm và có cảnh báo.", "Goals, deadlines and materials of each course. PersoAI answers from indexed materials; anything from outside them appears only on request, with a warning."];
 
 const KIND_TEXT: Record<DocKind, Pair> = { "Tài liệu môn": ["Tài liệu môn", "Course material"], "Bài làm của tôi": ["Bài làm của tôi", "My own work"], "Tham khảo": ["Tham khảo", "Reference"] };
 const STATUS_TEXT: Record<Doc["status"], Pair> = { "Đã lập chỉ mục": ["Đã lập chỉ mục", "Indexed"], "Đang xử lý": ["Đang xử lý", "Processing"], Lỗi: ["Lỗi", "Failed"] };
@@ -496,7 +496,7 @@ function CoursesBody({
         <header className="min-w-0 flex-1 basis-72">
           <h1 className="page-title lg:sr-only">{tr(...TITLE)}</h1>
           <p className="mt-0.5 text-sm text-ink-500">
-            {hasList && tr(`${courses.length} môn · `, `${courses.length} courses · `)}{tr("PersoAI chỉ trả lời từ tài liệu đã lập chỉ mục.", "PersoAI answers only from indexed materials.")}
+            {hasList && tr(`${courses.length} môn · `, `${courses.length} courses · `)}{tr("PersoAI trả lời từ tài liệu đã lập chỉ mục; phần ngoài tài liệu chỉ hiện khi bạn bấm và có cảnh báo.", "PersoAI answers from indexed materials; anything from outside them appears only on request, with a warning.")}
           </p>
         </header>
         {hasList && (
@@ -592,7 +592,7 @@ function CoursesBody({
             <p className="label-eyebrow">{tr("Môn học", "Course")}</p>
             <h2 className="mt-1 text-xl font-semibold text-ink-900">{courseLabel}</h2>
             {current && !current.builtIn && (
-              <p className="mt-2 text-sm text-ink-500">{tr("Môn bạn tự thêm. Hỏi đáp chỉ trả lời từ tài liệu bạn tải lên cho môn này.", "A course you added. Answers come only from the materials you upload for it.")}</p>
+              <p className="mt-2 text-sm text-ink-500">{tr("Môn bạn tự thêm. Hỏi đáp trả lời từ tài liệu bạn tải lên cho môn này.", "A course you added. Answers come from the materials you upload for it.")}</p>
             )}
             <div className="mt-4 flex flex-wrap gap-1.5">
               <span className="pill bg-indigo-50 text-indigo-700">{tr(`${docs.length} tài liệu`, `${docs.length} documents`)}</span>

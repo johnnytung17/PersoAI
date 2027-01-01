@@ -1,8 +1,10 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { DataService } from '../data/data.service';
-import { QaResponse, QaTurn } from './qa.types';
+import { QaMode, QaResponse, QaTurn } from './qa.types';
 
 // Owner comes from the login session; the course is checked against that user (DataService.resolveCourse) before reaching ai-service.
+const SAVED_AS: Record<QaMode, string> = { answer: '', expand: '[Giải thích kỹ hơn] ', example: '[Cho ví dụ] ', beyond: '[Ngoài slide] ' };
+
 @Injectable()
 export class QaService {
   private readonly logger = new Logger('QaService');
@@ -10,7 +12,7 @@ export class QaService {
 
   private readonly pyUrl = (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
 
-  async ask(userId: string, question: string, taskId: string | null, courseId?: string, mode: 'answer' | 'expand' | 'example' = 'answer', history: QaTurn[] = [], searchedAs = ''): Promise<QaResponse> {
+  async ask(userId: string, question: string, taskId: string | null, courseId?: string, mode: QaMode = 'answer', history: QaTurn[] = [], searchedAs = ''): Promise<QaResponse> {
     // A question asked from a task searches that task's course; otherwise the course sent by the page (default csdl).
     const fromTask = !courseId && taskId && /^\d+$/.test(taskId) ? await this.data.courseOfTask(userId, Number(taskId)).catch(() => null) : null;
     const course = await this.data.resolveCourse(userId, courseId ?? fromTask ?? undefined); // 404 for a course that is not this user's, not a fake "AI paused" answer
@@ -32,7 +34,7 @@ export class QaService {
       this.logger.log(`task=${taskId ?? '-'} config=${data.config} sources=${data.sources.length} ${data.latencyMs}ms`);
       // Save the Q&A turn with the task, cited sources, config and latency (RAG-07).
       await this.data
-        .saveInteraction(userId, taskId, mode === 'answer' ? question : `[${mode === 'expand' ? 'Giải thích kỹ hơn' : 'Cho ví dụ'}] ${question}`, data.answer, data.sources.map((s) => s.id), { config: data.config, topN: 20, topK: 5 }, data.latencyMs)
+        .saveInteraction(userId, taskId, SAVED_AS[mode] + question, data.answer, data.sources.map((s) => s.id), { config: data.config, topN: 20, topK: 5 }, data.latencyMs)
         .catch((e: Error) => this.logger.warn(`Không lưu được lượt hỏi đáp: ${e.message}`));
       if (data.llm?.called) {
         await this.data

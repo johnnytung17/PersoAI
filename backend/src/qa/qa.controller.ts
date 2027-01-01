@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { CurrentUser } from '../auth/auth.guard';
 import { QaService } from './qa.service';
-import { QaResponse, QaTurn } from './qa.types';
+import { QA_MODES, QaResponse, QaTurn } from './qa.types';
 
 const MAX_TURNS = 3;
 
@@ -32,8 +32,8 @@ export class QaController {
     }
     const taskId = typeof body?.taskId === 'string' ? body.taskId : null;
     const course = typeof body?.course === 'string' ? body.course : undefined;
-    // CHAT-09: "expand" / "example" re-use the Top-5 of the same question; anything else is a normal answer.
-    const mode = body?.mode === 'expand' || body?.mode === 'example' ? body.mode : 'answer';
+    // CHAT-09: the other modes add to the answer of the same question; anything unknown is a normal answer.
+    const mode = QA_MODES.find((m) => m === body?.mode) ?? 'answer';
     return this.qa.ask(uid, question, taskId, course, mode, mode === 'answer' ? cleanHistory(body?.history) : [], mode !== 'answer' && typeof body?.searchedAs === 'string' ? clip(body.searchedAs, 500) : '');
   }
 }

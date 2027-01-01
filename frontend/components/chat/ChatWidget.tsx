@@ -44,7 +44,10 @@ type Msg =
       limit?: boolean;
       taskId?: string;
       course?: string;
-      expanding?: "expand" | "example";
+      expanding?: "expand" | "example" | "beyond";
+      /** Explained from outside the materials on request; kept apart from the sourced answer and always shown with a warning. */
+      beyond?: { text: string; check: string[] };
+      beyondError?: string;
       /** Page that does what the student asked for, when the chat cannot. */
       link?: { href: string; label: string };
     };
@@ -99,6 +102,35 @@ function Rich({ text, active, onCite }: { text: string; active: string | null; o
         return <span key={i}>{part}</span>;
       })}
     </>
+  );
+}
+
+/** Text from outside the materials. The warning belongs to this block, so the text is never shown without it. */
+function Beyond({ text, check }: { text: string; check: string[] }) {
+  const { tr } = useLang();
+  return (
+    <section className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3" aria-label={tr("Giải thích ngoài slide", "Explanation from outside the slides")}>
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        {tr("Ngoài slide: có thể đúng hoặc sai", "Outside the slides: may be right or wrong")}
+      </p>
+      <p className="mt-1 text-xs text-amber-800">
+        {tr("AI viết phần này từ kiến thức chung, không có nguồn trong tài liệu môn học. Hãy kiểm tra lại với giáo trình hoặc thầy cô trước khi dùng để làm bài hay ôn thi.", "AI wrote this from general knowledge, with no source in the course materials. Check it with a textbook or your teacher before using it for assignments or exams.")}
+      </p>
+      <p className="mt-2 whitespace-pre-line text-ink-700">
+        <Rich text={text} active={null} onCite={() => undefined} />
+      </p>
+      {check.length > 0 && (
+        <>
+          <p className="mt-2 text-xs font-semibold text-ink-900">{tr("Nên kiểm tra lại:", "Worth checking:")}</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-ink-700">
+            {check.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -175,6 +207,15 @@ export function ChatWidget({ pathname }: { pathname: string }) {
       expanded: `${kind === "example" ? tr("Ví dụ: ", "Example: ") : ""}${r.answer}`,
       sources: [...cur.sources, ...extra],
     }));
+  }
+
+  // What the materials do not cover, or a step further than them: general knowledge of the AI, asked for with a button.
+  async function goBeyond(m: Extract<Msg, { role: "assistant" }>) {
+    if (!m.question) return;
+    patch(m.id, () => ({ expanding: "beyond", beyondError: undefined }));
+    const r = await askQuestion(m.question, m.taskId ?? todayTaskId, m.course, "beyond", [], m.searchedAs);
+    const text = r && !r.fallback ? r.answer : tr("Chưa lấy được phần giải thích ngoài slide (trợ lý AI chưa bật hoặc đang bận). Bạn thử lại sau.", "Could not get the explanation from outside the slides (the AI assistant is off or busy). Please try again later.");
+    patch(m.id, () => ({ expanding: undefined, ...(r?.beyond ? { beyond: { text, check: r.check ?? [] } } : { beyondError: text }) }));
   }
 
   function toggleCite(msg: string, id: string, sources: ChatSource[], focus?: Focus) {
@@ -333,7 +374,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
               {messages.length === 0 && noCourse && (
                 <div className="rounded-lg border border-line p-4">
                   <p className="text-sm font-semibold text-ink-900">{tr("Chưa có môn học để hỏi", "No course to ask about yet")}</p>
-                  <p className="mt-1 text-sm text-ink-500">{tr("Trợ lý chỉ trả lời từ tài liệu môn của bạn. Thêm một môn và tải tài liệu, sau đó bạn có thể hỏi ở đây.", "The assistant answers only from your course materials. Add a course and upload materials, then ask here.")}</p>
+                  <p className="mt-1 text-sm text-ink-500">{tr("Trợ lý trả lời từ tài liệu môn của bạn. Thêm một môn và tải tài liệu, sau đó bạn có thể hỏi ở đây.", "The assistant answers from your course materials. Add a course and upload materials, then ask here.")}</p>
                   <Link href="/mon-hoc" onClick={() => setOpen(false)} className="btn-primary mt-3 px-3 py-1.5 text-xs">
                     {tr("Thêm môn học", "Add a course")}
                   </Link>
@@ -341,7 +382,7 @@ export function ChatWidget({ pathname }: { pathname: string }) {
               )}
               {messages.length === 0 && !noCourse && (
                 <div className="pt-1">
-                  <p className="text-sm text-ink-500">{tr("Hỏi về", "Ask about")} {onLesson ? tr("trang đang xem hoặc nhiệm vụ này", "this page or task") : courseName}. {tr("Câu trả lời ngắn, lấy từ tài liệu môn và có nguồn [S].", "Answers are short, taken from the course materials and cited [S].")}</p>
+                  <p className="text-sm text-ink-500">{tr("Hỏi về", "Ask about")} {onLesson ? tr("trang đang xem hoặc nhiệm vụ này", "this page or task") : courseName}. {tr("Câu trả lời ngắn, lấy từ tài liệu môn và có nguồn [S]. Cần thêm phần ngoài slide thì bấm nút dưới câu trả lời.", "Answers are short, taken from the course materials and cited [S]. For more than the slides, use the button under an answer.")}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {(!openTask && courseId === DEFAULT_COURSE ? [tr("Khi nào dùng HAVING thay WHERE?", "When do I use HAVING instead of WHERE?")] : []).map((q) => (
                       <button key={q} type="button" onClick={() => ask(q)} className={`${chip} border-indigo-600 text-indigo-600 hover:bg-indigo-50`}>
@@ -488,25 +529,48 @@ export function ChatWidget({ pathname }: { pathname: string }) {
                       </div>
                     )}
 
-                    {m.mode === "rag" && !m.expanded && (
+                    {m.beyond && <Beyond text={m.beyond.text} check={m.beyond.check} />}
+                    {m.beyondError && <p className="mt-3 text-xs text-amber-800" role="alert">{m.beyondError}</p>}
+
+                    {m.mode === "refusal" && m.question && !m.beyond && (
+                      <button type="button" className="btn-secondary mt-3 px-3 py-1.5 text-xs" disabled={!!m.expanding} onClick={() => void goBeyond(m)}>
+                        {m.expanding === "beyond" ? tr("Đang giải thích…", "Explaining…") : tr("Giải thích ngoài slide", "Explain from outside the slides")}
+                      </button>
+                    )}
+
+                    {m.mode === "rag" && (!m.expanded || !m.beyond) && (
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                        <button
-                          type="button"
-                          className="focus-ring rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
-                          disabled={!!m.expanding}
-                          onClick={() => followUp(m, "expand")}
-                        >
-                          {m.expanding === "expand" ? tr("Đang giải thích…", "Explaining…") : tr("Giải thích kỹ hơn", "Explain more")}
-                        </button>
-                        <button
-                          type="button"
-                          className="focus-ring inline-flex items-center gap-1 rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
-                          disabled={!!m.expanding}
-                          onClick={() => followUp(m, "example")}
-                        >
-                          <Lightbulb className="h-3 w-3" aria-hidden />
-                          {m.expanding === "example" ? tr("Đang tìm ví dụ…", "Finding an example…") : tr("Cho ví dụ", "Give an example")}
-                        </button>
+                        {!m.expanded && (
+                          <>
+                            <button
+                              type="button"
+                              className="focus-ring rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+                              disabled={!!m.expanding}
+                              onClick={() => followUp(m, "expand")}
+                            >
+                              {m.expanding === "expand" ? tr("Đang giải thích…", "Explaining…") : tr("Giải thích kỹ hơn", "Explain more")}
+                            </button>
+                            <button
+                              type="button"
+                              className="focus-ring inline-flex items-center gap-1 rounded font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+                              disabled={!!m.expanding}
+                              onClick={() => followUp(m, "example")}
+                            >
+                              <Lightbulb className="h-3 w-3" aria-hidden />
+                              {m.expanding === "example" ? tr("Đang tìm ví dụ…", "Finding an example…") : tr("Cho ví dụ", "Give an example")}
+                            </button>
+                          </>
+                        )}
+                        {!m.beyond && (
+                          <button
+                            type="button"
+                            className="focus-ring rounded font-semibold text-amber-800 hover:underline disabled:opacity-50"
+                            disabled={!!m.expanding}
+                            onClick={() => void goBeyond(m)}
+                          >
+                            {m.expanding === "beyond" ? tr("Đang giải thích…", "Explaining…") : tr("Nâng cao ngoài slide", "Go beyond the slides")}
+                          </button>
+                        )}
                       </div>
                     )}
                   </article>

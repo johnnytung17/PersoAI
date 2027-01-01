@@ -12,6 +12,8 @@ from typing import Any, Dict, Iterable
 
 from llm.base import LLMProvider, LLMResponse
 
+from .beyond import FAILED, OFF_TOPIC
+
 
 _VIETNAMESE = re.compile(r"\b([Tt])iếng Việt\b")
 
@@ -36,6 +38,8 @@ FIXED_TEXTS: Dict[str, str] = {
     "Trợ lý AI tạm hết hạn mức sử dụng. Bạn thử lại sau hoặc xem trực tiếp các đoạn tài liệu liên quan.":
         "The AI assistant has reached its usage limit for now. Try again later, or read the related passages directly.",
     SEARCH_FAILED: "The AI assistant failed while searching your materials, so this question has no answer yet. Please ask again.",
+    FAILED: "The AI assistant could not write the explanation from outside your materials. Please try again.",
+    OFF_TOPIC: "This question is not related to the course, so the assistant does not explain it further.",
 }
 
 

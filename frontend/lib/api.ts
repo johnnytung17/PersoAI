@@ -39,6 +39,10 @@ export type AskResult = {
   chat?: boolean;
   /** With `chat`: general knowledge from outside the course documents, not verified. */
   general?: boolean;
+  /** Mode "beyond": explained from outside the course documents, so it has no sources and may be wrong. */
+  beyond?: boolean;
+  /** With `beyond`: what to verify. */
+  check?: string[];
   sources: Source[];
   config: string;
   candidates: number;
@@ -52,7 +56,7 @@ export type AskResult = {
 };
 
 // The app runs a single variant (re-ranking on by default in NestJS); A/B comparison runs separately via experiments/run_ab.py.
-export async function askQuestion(question: string, taskId: string, course?: string, mode: "answer" | "expand" | "example" = "answer", history: ChatTurn[] = [], searchedAs?: string): Promise<AskResult | null> {
+export async function askQuestion(question: string, taskId: string, course?: string, mode: "answer" | "expand" | "example" | "beyond" = "answer", history: ChatTurn[] = [], searchedAs?: string): Promise<AskResult | null> {
   try {
     const res = await fetch(`${API_URL}/api/qa/ask`, {
       method: "POST",
@@ -71,6 +75,8 @@ export async function askQuestion(question: string, taskId: string, course?: str
       refusal: data.refusal,
       chat: data.chat === true,
       general: data.general === true,
+      beyond: data.beyond === true,
+      check: data.check ?? [],
       config: data.config,
       candidates: data.rankingBefore?.length ?? 0,
       latencyMs: data.latencyMs,
