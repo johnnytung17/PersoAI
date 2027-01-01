@@ -164,7 +164,7 @@ export function TaskBrief({ task }: { task: Task }) {
         </div>
       </dl>
       <p className="border-t border-line pt-3 text-sm text-ink-700">
-        {tr("Đọc phần liên quan trong tài liệu, rồi bấm “Hỏi AI” để hỏi. Trợ lý chỉ trả lời từ tài liệu của môn này và trích dẫn nguồn.", "Read the relevant part of the material, then use “Ask AI” for questions. The assistant answers only from this course's materials and cites them.")}
+        {tr("Đọc phần liên quan trong tài liệu, rồi bấm “Hỏi AI” để hỏi. Trợ lý trả lời từ tài liệu của môn này và trích dẫn nguồn.", "Read the relevant part of the material, then use “Ask AI” for questions. The assistant answers from this course's materials and cites them.")}
       </p>
     </section>
   );

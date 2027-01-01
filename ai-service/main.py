@@ -40,6 +40,7 @@ from study.course import clean_course_name, provider_for_course
 from study.focus import FocusFinder, PageTexts, add_focus, find_page
 from study.jsoncall import complete_json
 from study.followup import MAX_TURNS, merge_usage, standalone_question
+from study.beyond import FAILED as BEYOND_FAILED, explain_beyond
 from study.glossary import is_database_course, terms_in, unnamed_terms
 from study.language import SEARCH_FAILED, english_answer, has_foreign_document, has_vietnamese, in_language
 from study.requery import english_question, lacks_accents, vietnamese_question
@@ -208,7 +209,8 @@ class AskRequest(BaseModel):
     learning_style: Literal["read", "examples", "practice", "mixed"] = "mixed"
     explain_language: Literal["vi", "en", "mixed"] = "vi"
     # CHAT-09: follow-up on the same Top-5 as the answer to `question`. Needs the LLM (no extractive version).
-    mode: Literal["answer", "expand", "example"] = "answer"
+    # "beyond": general knowledge from outside the documents (study/beyond.py), on request and without sources.
+    mode: Literal["answer", "expand", "example", "beyond"] = "answer"
     searched_as: str = Field("", max_length=500)  # follow-up: `searchedAs` of that answer, so the same passages are found again
     lang: Literal["vi", "en"] = "vi"  # the app's VI | EN switch: language of everything the model writes
     # Last turns of the same conversation, oldest first; used only to resolve a follow-up question (mode "answer").
@@ -266,7 +268,10 @@ async def qa(req: AskRequest) -> Dict:
                 english = qa_llm.prepare(rag, req.searched_as, req.owner, req.course)  # torch: main thread
                 if _strong(english):
                     prep, asked = english, _with_english(req.question, req.searched_as)
-            out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, asked, req.mode, provider, cache, explain_language=req.explain_language)
+            if req.mode == "beyond":
+                out = await _outside_the_documents(rag, prep, req, in_language(llm["qa"], req.lang), llm.get("quiz"))
+            else:
+                out = await asyncio.to_thread(qa_llm.respond_followup, rag, prep, asked, req.mode, provider, cache, explain_language=req.explain_language)
         else:
             out = await asyncio.to_thread(answer_or_explain, rag, prep, req, provider, cache)
             # In EN mode an English question over English documents needs no Vietnamese rewrite: translating it would not help.
@@ -285,13 +290,26 @@ async def qa(req: AskRequest) -> Dict:
     failed = _ai_failure(out)
     if failed:
         out["aiFailed"] = failed
-        out["answer"] = qa_llm.BUDGET_TEXT if failed == "budget" else SEARCH_FAILED
+        out["answer"] = qa_llm.BUDGET_TEXT if failed == "budget" else BEYOND_FAILED if req.mode == "beyond" else SEARCH_FAILED
     elif req.mode == "answer" and out["refusal"]:  # a refusal is cold for "Chào bạn": answer conversation as conversation
         out = await asyncio.to_thread(_chat_instead_of_refusal, out, original, req, llm)
     if req.question != original:
         out["standaloneQuestion"] = req.question
     out["taskId"] = req.task_id
     return english_answer(out) if req.lang == "en" else out
+
+
+async def _outside_the_documents(rag, prep, req: AskRequest, provider, reviewer) -> Dict:
+    """An explanation the documents do not back: no sources, `beyond` makes the app show its warning.
+    The reviewer is the quiz task's provider: it thinks before answering, which finds more mistakes than the Q&A one."""
+    result, usage = await asyncio.to_thread(explain_beyond, provider, req.question, req.course_name, [e.text for e in prep.evidence], reviewer)
+    out = {**qa_llm._base(rag, prep, result["answer"], not result["answer"], []), "llm": {"called": False}}
+    _note_failure(out, usage)
+    if usage.model:
+        out["llm"]["called"] = True
+    if result["related"]:
+        out.update(beyond=True, check=result["check"])
+    return out
 
 
 async def _search_in_vietnamese(rag, req: AskRequest, provider, cache, refused: Dict) -> tuple[Dict, AskRequest]:

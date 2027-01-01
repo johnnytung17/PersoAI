@@ -1,3 +1,7 @@
+/** "expand" / "example": more on the same sources. "beyond": general knowledge from outside the documents. */
+export type QaMode = 'answer' | 'expand' | 'example' | 'beyond';
+export const QA_MODES: readonly QaMode[] = ['answer', 'expand', 'example', 'beyond'];
+
 export interface QaFocus {
   page: number | null;
   text: string;
@@ -78,6 +82,10 @@ export interface QaResponse {
   chat?: boolean;
   /** with `chat`: general knowledge from outside the course documents, unverified */
   general?: boolean;
+  /** mode "beyond": an explanation from outside the documents, never with sources; the app shows a warning with it */
+  beyond?: boolean;
+  /** with `beyond`: what the student should verify */
+  check?: string[];
   sources: QaSource[];
   rankingBefore: RankedChunk[];
   rankingAfter: RankedChunk[];
