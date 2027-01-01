@@ -12,6 +12,7 @@ export type Lesson = {
   title: string;
   summary: string;
   objectives: string[];
+  reviewed?: boolean;
   sections: {
     id: string;
     title: string;
@@ -37,7 +38,9 @@ export function LessonView({ lessons, onSlide, onPractise }: { lessons: Lesson[]
           <header className="space-y-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h3 className="text-lg font-semibold text-ink-900">{lesson.title}</h3>
-              <span className="pill bg-amber-100 text-amber-800">{tr("AI soạn – chưa duyệt", "AI-written – not reviewed")}</span>
+              <span className={`pill ${lesson.reviewed ? "bg-emerald-50 text-emerald-700" : "bg-amber-100 text-amber-800"}`}>
+                {lesson.reviewed ? tr("AI soạn, đã duyệt", "AI-written, reviewed") : tr("AI soạn – chưa duyệt", "AI-written – not reviewed")}
+              </span>
             </div>
             {lesson.summary && <p className="text-sm text-ink-700"><Rich text={lesson.summary} /></p>}
             {lesson.objectives.length > 0 && (

@@ -1,16 +1,38 @@
 // Reads the course content files (backend/content/csdl/chN/lessons.json + exercises.json, see FORMAT.md there).
 // Read on every request: the files are small and may be edited while the server runs. A missing folder or a broken
 // file or entry only means "no lesson", never an error.
+import { createHash } from 'crypto';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 
 export type LessonExample = { title: string; text?: string; code?: string; table?: { columns: string[]; rows: string[][] } };
 export type LessonSection = { id: string; title: string; pages: [number, number]; points: string[]; examples: LessonExample[]; pitfalls: string[]; checks: { q: string; a: string }[] };
-export type Lesson = { id: string; doc: string; title: string; summary: string; objectives: string[]; sections: LessonSection[] };
+export type Lesson = { id: string; doc: string; title: string; summary: string; objectives: string[]; sections: LessonSection[]; reviewed?: boolean };
 /** A written exercise. `modelAnswer` stays on the server until the student has submitted an answer. */
 export type WrittenExercise = { ref: string; section: string; page: number | null; level: string; prompt: string; conceptHint: string; criteria: string[]; modelAnswer: string };
 
 export const contentDir = () => process.env.CONTENT_DIR || join(__dirname, '..', '..', 'content', 'csdl');
+
+/**
+ * What a person approved, stored in reviewed.json as hashes of the approved text (content-approve.mjs), so an item edited
+ * afterwards counts as not reviewed again. Hints, explanations of wrong options, lesson summaries and objectives were not
+ * part of the review and are left out.
+ */
+export type Reviewed = { quiz: Record<string, string>; lessons: Record<string, string> };
+
+const hash = (parts: unknown): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+export const quizReviewHash = (q: { stem: string; options: string[]; key: number; why_correct: string }): string => hash([q.stem, q.options, q.key, q.why_correct]);
+export const sectionReviewHash = (s: LessonSection): string =>
+  hash([s.points, s.examples.map((e) => [e.title, e.text ?? '', e.code ?? '', e.table?.columns ?? [], e.table?.rows ?? []]), s.pitfalls, s.checks.map((c) => [c.q, c.a])]);
+
+export function readReviewed(dir = contentDir()): Reviewed {
+  try {
+    const r = JSON.parse(readFileSync(join(dir, 'reviewed.json'), 'utf8').replace(/^\uFEFF/, '')) as Partial<Reviewed>;
+    return { quiz: r.quiz ?? {}, lessons: r.lessons ?? {} };
+  } catch {
+    return { quiz: {}, lessons: {} };
+  }
+}
 
 type Raw = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -86,5 +108,7 @@ export function readContent(dir = contentDir()): { lessons: Lesson[]; exercises:
     lessons.push(...list(c, 'lessons.json', 'lessons').map(lesson).filter((l): l is Lesson => !!l));
     exercises.push(...list(c, 'exercises.json', 'exercises').map(written).filter((x): x is WrittenExercise => !!x));
   }
+  const approved = readReviewed(dir).lessons;
+  for (const l of lessons) l.reviewed = l.sections.every((s) => approved[s.id] === sectionReviewHash(s));
   return { lessons, exercises };
 }
