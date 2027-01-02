@@ -6,6 +6,7 @@
 // The link is valid 14 days and once. Environment: DB_CONTAINER, DB (defaults persoai-postgres, persoai).
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 const CONTAINER = process.env.DB_CONTAINER || 'persoai-postgres';
 const DB = process.env.DB || 'persoai';
@@ -36,6 +37,16 @@ function tailscaleUrl() {
   return '';
 }
 
+/** BETA_DOMAIN in backend/.env: the own domain the beta is published on (start-prod.ps1 -Beta). */
+function domainUrl() {
+  try {
+    const domain = /^\s*BETA_DOMAIN\s*=\s*([a-z0-9.-]+)\s*$/m.exec(readFileSync(new URL('../.env', import.meta.url), 'utf8'))?.[1];
+    return domain ? `https://${domain}` : '';
+  } catch {
+    return '';
+  }
+}
+
 const args = process.argv.slice(2);
 const at = args.indexOf('--url');
 const urlArg = at >= 0 ? args.splice(at, 2)[1] : '';
@@ -45,8 +56,8 @@ const bad = emails.find((e) => !/^[^\s@,;'"\\]+@[^\s@,;'"\\]+\.[^\s@,;'"\\]+$/.t
 if (bad !== undefined) fail(`Not an email address: ${bad}`);
 
 if (command === 'add' && emails.length) {
-  const url = (urlArg || process.env.PUBLIC_URL || tailscaleUrl()).replace(/\/+$/, '');
-  if (!url) fail('Address unknown: sign in to Tailscale first, or pass --url https://...');
+  const url = (urlArg || process.env.PUBLIC_URL || domainUrl() || tailscaleUrl()).replace(/\/+$/, '');
+  if (!url) fail('Address unknown: set BETA_DOMAIN in backend/.env, sign in to Tailscale, or pass --url https://...');
   for (const email of emails) {
     const token = randomBytes(24).toString('base64url');
     psql(
