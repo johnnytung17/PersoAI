@@ -9,7 +9,9 @@ export type RankedSection = CourseSection & { score: number; named: string[] };
 
 /** Different names of one idea → one spelling. Written without accents; applied to tasks and sections alike. */
 const SAME: [RegExp, string][] = [
-  [/\bview of data\b/g, 'viewofdata'],
+  [/\b(view of data|khung nhin (cua |ve )?du lieu)\b/g, 'viewofdata'],
+  [/\b(da tri|multi valued)\b/g, 'multivalued'],
+  [/\b(rang buoc toan ven|integrity constraints?)\b/g, 'toanven rangbuoc'],
   [/\b((chuyen|convert|doi) (so do |mo hinh |luoc do )?(er[dm]?|eer)( diagram| model)? (thanh|sang|to|into)|(anh xa|mapping|map) (so do |mo hinh |luoc do )?(er[dm]?|eer))\b/g, 'anhxa er'],
   [/\b(chuyen|doi) ((moi )?(ket hop|lien ket|quan he) )/g, 'anhxa relationship '],
   // What goes wrong when updating a badly designed table, not the UPDATE statement.
@@ -22,6 +24,9 @@ const SAME: [RegExp, string][] = [
   [/\b(them|chen) (du lieu|ban ghi|dong)\b/g, 'insert'],
   [/\b(sua|cap nhat) (du lieu|ban ghi|dong)\b/g, 'update'],
   [/\bxoa (du lieu|ban ghi|dong)\b/g, 'delete'],
+  // The groups of SQL commands, unless it is about a trigger on them.
+  [/\bdml\b(?! triggers?)/g, 'insert update delete'],
+  [/\bddl\b(?! triggers?)/g, 'create table alter drop'],
   [/\bhop giao( va)? (hieu|tru)\b/g, 'union intersection difference'],
   [/\bphep hop\b/g, 'union'],
   [/\bphep giao\b/g, 'intersection'],
@@ -109,10 +114,19 @@ const counts = (list: string[]) => list.reduce((m, t) => m.set(t, (m.get(t) ?? 0
 /** A word asked about again and again says more than one mentioned once. */
 const share = (n: number) => n / (n + 2);
 
+type Words = { title: Set<string>; text: Map<string, number> };
+const WORDS_OF = new WeakMap<CourseSection, Words>();
+/** The words of a section. Kept while the section is in use: one plan compares dozens of titles with the same sections, and splitting their texts each time held up every other request. */
+function wordsOf(section: CourseSection): Words {
+  let words = WORDS_OF.get(section);
+  if (!words) WORDS_OF.set(section, (words = { title: new Set(terms(section.title)), text: counts(terms(section.text)) }));
+  return words;
+}
+
 type Scored = RankedSection & { parts: Map<string, number> };
 
 function score(task: { title: string; output?: string | null }, sections: CourseSection[]): Scored[] {
-  const bags = sections.map((s) => ({ title: new Set(terms(s.title)), text: counts(terms(s.text)) }));
+  const bags = sections.map(wordsOf);
   const rarity = (t: string, field: 'title' | 'text') => Math.log(1 + sections.length / (0.5 + bags.filter((b) => b[field].has(t)).length));
   // The title says what the task is about; its output only helps.
   const query = new Map<string, number>();
@@ -145,13 +159,13 @@ function rankDocuments(task: { title: string; output?: string | null }, sections
   const named = new Set<string>();
   // Here a word is rare when at most 2 documents have it in a title: "JOIN" has several sections, all in two files.
   const files = new Map<string, Set<string>>();
-  for (const s of sections) for (const t of terms(s.title)) if (!t.includes('_')) files.set(t, (files.get(t) ?? new Set()).add(s.doc));
+  for (const s of sections) for (const t of wordsOf(s).title) if (!t.includes('_')) files.set(t, (files.get(t) ?? new Set()).add(s.doc));
   const rare = (t: string) => asked.has(t) && (files.get(t)?.size ?? 9) <= 2;
   const docs = new Map<string, Map<string, number>>();
-  for (const s of score(task, sections)) {
+  for (const [i, s] of score(task, sections).entries()) {
     const best = docs.get(s.doc) ?? new Map<string, number>();
     for (const [t, v] of s.parts) best.set(t, Math.max(best.get(t) ?? 0, v));
-    const words = terms(s.title);
+    const words = [...wordsOf(sections[i]).title];
     if (words.some((t) => asked.has(t))) titled.add(s.doc);
     if (words.some(rare)) named.add(s.doc);
     docs.set(s.doc, best);
@@ -210,7 +224,7 @@ export function materialFor(task: { title: string; output?: string | null; mater
   const allowed = (doc: string) => !among?.length || among.includes(doc);
   const chosen = allowed(task.material) ? task.material : '';
   const exact = exactIn(task.title);
-  const naming = new Set(sections.filter((s) => allowed(s.doc) && exactIn(s.title).some((t) => exact.includes(t))).map((s) => s.doc));
+  const naming = new Set(sections.filter((s) => allowed(s.doc) && exact.some((t) => wordsOf(s).title.has(t))).map((s) => s.doc));
   if (naming.has(chosen)) return chosen;
   // Ranked against the whole course first: how rare a word is does not depend on the chapter named.
   const ranked = rankDocuments(task, sections).filter((s) => allowed(s.doc) && (!naming.size || naming.has(s.doc)));
@@ -239,7 +253,7 @@ export function subjectsOf(task: { title: string; material?: string | null }, se
   if (parts.length < 2) return [];
   const ranks = parts.map((title) => {
     const exact = exactIn(title);
-    const naming = new Set(sections.filter((s) => exactIn(s.title).some((t) => exact.includes(t))).map((s) => s.doc));
+    const naming = new Set(sections.filter((s) => exact.some((t) => wordsOf(s).title.has(t))).map((s) => s.doc));
     return { title, docs: rankDocuments({ title }, sections).filter((d) => allowed(d.doc) && d.named && d.score >= MIN_SCORE && (!naming.size || naming.has(d.doc))) };
   });
   const out: Subject[] = [];
@@ -256,6 +270,28 @@ export function subjectsOf(task: { title: string; material?: string | null }, se
     else out.push({ title, doc, documentId: sections.find((s) => s.doc === doc)!.documentId });
   }
   return out.length > 1 ? out.slice(0, MAX_SUBJECTS) : [];
+}
+
+/** From this share of the best match on, a document has something about the subject, even if another one is its main place. */
+const TOUCHES = 0.3;
+
+/**
+ * The subjects of a text that the course clearly teaches, each with the documents that do, best first; a part that names no subject
+ * is left out. `touched` also has the documents that only come near it (foreign keys: chapter 2, but CREATE TABLE in chapter 4 uses them).
+ */
+export function taughtIn(text: string, sections: CourseSection[]): { title: string; docs: string[]; touched: string[] }[] {
+  return text
+    .normalize('NFC')
+    .split(BETWEEN)
+    .filter((p) => terms(p).length)
+    .flatMap((title) => {
+      const exact = exactIn(title);
+      const naming = new Set(sections.filter((s) => exact.some((t) => wordsOf(s).title.has(t))).map((s) => s.doc));
+      const all = rankDocuments({ title }, sections);
+      const ranked = all.filter((d) => d.titled && (!naming.size || naming.has(d.doc)));
+      const best = ranked[0];
+      return best && best.named && best.score >= MIN_SCORE ? [{ title, docs: ranked.filter((d) => d.score >= best.score * KEEP).map((d) => d.doc), touched: all.filter((d) => d.score >= best.score * (d.titled ? TOUCHES : KEEP)).map((d) => d.doc) }] : [];
+    });
 }
 
 /**
