@@ -39,7 +39,7 @@ export function MakeupDialog({ task, onClose, onDone }: { task: { id: string; ti
         if (!open) return;
         setBusy(false);
         if (!data) {
-          toast.show(error ?? tr("Chưa tìm được ngày làm bù. Bạn thử lại nhé.", "Could not look for a day. Please try again."));
+          toast.fail(error ?? tr("Chưa tìm được ngày làm bù. Bạn thử lại nhé.", "Could not look for a day. Please try again."));
           return onClose();
         }
         setSlots(data);
@@ -59,7 +59,7 @@ export function MakeupDialog({ task, onClose, onDone }: { task: { id: string; ti
     setBusy(true);
     const { data, error } = await apiOrError<{ slots: Slot[] }>(`/tasks/${task.id}/miss`, { method: "POST", body: { reason, note } });
     setBusy(false);
-    if (error || !data) return toast.show(error ?? tr("Không lưu được.", "Could not save."));
+    if (error || !data) return toast.fail(error ?? tr("Không lưu được.", "Could not save."));
     setSlots(data.slots);
     setDate(data.slots[0]?.date ?? null);
     onDone(); // the task is now "skipped" in the list
@@ -70,7 +70,7 @@ export function MakeupDialog({ task, onClose, onDone }: { task: { id: string; ti
     setBusy(true);
     const { data, error } = await apiOrError<{ label: string }>(`/tasks/${task.id}/makeup`, { method: "POST", body: { date } });
     setBusy(false);
-    if (error || !data) return toast.show(error ?? tr("Không xếp được buổi làm bù.", "Could not schedule the make-up session."));
+    if (error || !data) return toast.fail(error ?? tr("Không xếp được buổi làm bù.", "Could not schedule the make-up session."));
     toast.show(tr(`Đã xếp làm bù vào ${data.label}.`, `Make-up scheduled on ${data.label}.`));
     onDone();
     onClose();

@@ -160,7 +160,7 @@ function ProfileFields() {
     setSaving(true);
     const { data: p, error } = await apiOrError<ProfileResponse>("/profile", { method: "POST", body: { fields: next } });
     setSaving(false);
-    if (!p) return toast.show(error ?? tr("Không lưu được hồ sơ.", "Could not save the profile."));
+    if (!p) return toast.fail(error ?? tr("Không lưu được hồ sơ.", "Could not save the profile."));
     forget(p.version);
     setFields(p.fields);
     setHistory(p.history);

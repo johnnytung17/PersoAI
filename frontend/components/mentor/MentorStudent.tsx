@@ -72,7 +72,7 @@ export function MentorStudent({ id }: { id: string }) {
     setSending(true);
     const r = await apiOrError(`/mentor/students/${encodeURIComponent(id)}/nudge`, { method: "POST", body: { message: message.trim() } });
     setSending(false);
-    if (r.error) return toast.show(r.error);
+    if (r.error) return toast.fail(r.error);
     setNudgeOpen(false);
     setMessage("");
     toast.show(tr(`Đã gửi lời nhắc tới ${personName(data!.student.name, lang)}.`, `Nudge sent to ${personName(data!.student.name, lang)}.`));
@@ -204,7 +204,7 @@ export function MentorStudent({ id }: { id: string }) {
           {tr("Trò chuyện với", "Chat with")} {personName(data.student.name, lang)}
         </h2>
         <p className="mb-3 mt-1 text-xs text-ink-500">{tr("Chỉ bạn và học viên thấy cuộc trò chuyện này. Nếu học viên ngừng chia sẻ, bạn sẽ không còn xem được.", "Only you and the student see this chat. If the student stops sharing, you lose access.")}</p>
-        <MentorChat linkId={data.linkId} otherName={personName(data.student.name, lang)} />
+        <MentorChat linkId={data.linkId} otherName={personName(data.student.name, lang)} onGone={load} />
       </section>
 
       <InsightsPanel data={data.insights} who="mentor" />

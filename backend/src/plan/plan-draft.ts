@@ -20,6 +20,8 @@ export type DraftInput = {
   place?: (tasks: DraftTask[]) => DraftTask[];
   /** What the draft leaves out of the milestone (app only; not part of the RQ3 measurements). Sent back once, never blocks a plan. */
   gaps?: (tasks: DraftTask[]) => string[];
+  /** Cuts a week that is still longer than its milestone after the model was asked (app only; not part of the RQ3 measurements). */
+  fit?: (tasks: DraftTask[]) => DraftTask[];
   /** Calls the LLM with the system prompt and the <data> block; returns the parsed JSON. */
   callLlm: (system: string, user: string) => Promise<unknown>;
 };
@@ -130,6 +132,16 @@ export async function draftWeek(validator: PlanValidatorService, input: DraftInp
       tasks = kept;
       problems = [];
       attempts.push({ attempt: attempts.length + 1, checks: r.checks, kind: 'fallback' });
+    }
+  }
+  if (input.fit && tasks.length && !problems.length) {
+    const cut = input.fit(tasks);
+    const total = (list: DraftTask[]) => list.reduce((s, t) => s + t.minutes, 0);
+    const r = checkDraft(validator, input, cut);
+    if (cut !== tasks && !r.problems.length) {
+      if (total(cut) < total(tasks)) fallbackNote += ` · Code rút từ ${total(tasks)} xuống ${total(cut)} phút cho khớp cột mốc lộ trình`;
+      tasks = cut;
+      attempts.push({ attempt: attempts.length + 1, checks: r.checks, kind: 'fit' });
     }
   }
   for (const gap of tasks.length ? input.gaps?.(tasks) ?? [] : []) fallbackNote += ` · ${gap}`;

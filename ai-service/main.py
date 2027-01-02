@@ -523,7 +523,8 @@ async def ingest(req: IngestRequest) -> Dict:
                 data, read = await _read_scans(llm["quiz"], data, scans, req.owner)
         result = await state["ingest"].add(req.owner, req.course, req.filename, data, req.kind)
         PAGES.save(req.owner, req.course, result["doc"], data)  # keep the PDF (with the copied text) so its pages can be shown as slides
-        return {**result, "ocrPages": read}
+        path = PAGES.find(req.owner, req.course, result["doc"], in_base_corpus=False) if req.filename.lower().endswith(".pdf") else None
+        return {**result, "ocrPages": read, **({"pages": PAGES.count(path)} if path else {})}
     except UnsupportedFormat as e:
         raise HTTPException(415, {"code": "unsupported_format", "message": str(e)})
     except NoTextError as e:

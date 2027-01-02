@@ -282,7 +282,7 @@ export class DataService {
           missed: t.status === 'skipped' || undefined,
           done: t.status === 'done' || undefined,
         })),
-        rest: (wd === 7 || week[i].rest) && dayTasks.length === 0 ? true : undefined,
+        rest: week[i].rest && dayTasks.length === 0 ? true : undefined,
         restDay: week[i].rest,
       };
     });
@@ -315,6 +315,8 @@ export class DataService {
         goal: `${latest.output}, hạn ${ddmm(latest.deadline)}`,
         deadline: latest.deadline,
         budget: latest.budget_minutes,
+        /** Minutes the roadmap asks for this week; null without a milestone. */
+        target: (await this.validationContext(userId, latest)).milestone?.minutes ?? null,
       },
       days: await this.planDays(userId, latest),
       versions: plans.map((p) => ({
@@ -808,6 +810,7 @@ export class DataService {
         WHERE (owner_id = $1 OR owner_id IS NULL) AND course_id = $2 ORDER BY (owner_id IS NULL) DESC, id`,
       [userId, course],
     );
+    for (const d of rows) if (!d.shared && !d.pages && d.status === 'indexed' && /\.pdf$/i.test(d.name)) void this.documentPages(userId, d.id).catch(() => undefined); // uploaded before the count was saved: shown from the next load
     return rows.map((d) => ({
       id: String(d.id),
       name: d.name,
@@ -847,6 +850,7 @@ export class DataService {
   async documentPages(userId: string, id: number) {
     const res = await this.pages(userId, id, 'info');
     const { pages } = (await res.json()) as { pages: number };
+    if (pages > 0) await this.db.query('UPDATE document SET pages = $3 WHERE id = $1 AND owner_id = $2 AND pages IS NULL', [id, userId, pages]);
     return { pages };
   }
 
@@ -924,12 +928,14 @@ export class DataService {
     let status = 'failed';
     let error: string | null = null;
     let ocrPages: number | null = null;
+    let pages: number | null = null;
     try {
       // Scanned pages are read one by one by the model, so a long scanned file takes minutes.
       const r = await this.callAi('POST', '/ingest', { owner: userId, course, filename: name, content_b64: content, kind: kind === 'own_work' ? 'own_work' : 'course' }, 290000);
       if (r.ok && Number(r.data?.chunks) > 0) {
         status = 'indexed';
         ocrPages = Number(r.data?.ocrPages) || null;
+        pages = Number(r.data?.pages) || null;
       } else if (r.ok) {
         error = 'Dịch vụ AI trả lời không hợp lệ nên chưa lập chỉ mục được. Hãy thử lại sau.';
         this.logger.warn('/ingest: HTTP 200 nhưng không có số đoạn đã lập chỉ mục');
@@ -939,7 +945,7 @@ export class DataService {
       error = 'Dịch vụ AI chưa phản hồi nên chưa lập chỉ mục được. Hãy thử lại sau.';
       this.logger.warn(`/ingest lỗi: ${(e as Error).message}`);
     }
-    await this.db.query(`UPDATE document SET status = $1, error = $2, ocr_pages = $3 WHERE id = $4`, [status, error, ocrPages, doc.id]);
+    await this.db.query(`UPDATE document SET status = $1, error = $2, ocr_pages = $3, pages = $4 WHERE id = $5`, [status, error, ocrPages, pages, doc.id]);
     return this.documents(userId, course);
   }
 

@@ -28,7 +28,7 @@ export function PracticeLanguageSelect({ courseId }: { courseId: string }) {
     const res = await apiOrError("/practice/setting", { method: "PUT", body: { courseId, language } });
     if (res.error) {
       setValue(before);
-      toast.show(res.error);
+      toast.fail(res.error);
     }
   }
 

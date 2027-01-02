@@ -50,7 +50,7 @@ export function MentorAccess() {
 
   async function decide(l: Link, decision: "accepted" | "declined" | "revoked") {
     const { error } = await apiOrError(`/mentor-links/${l.id}/decision`, { method: "POST", body: { decision } });
-    if (error) return toast.show(error);
+    if (error) return toast.fail(error);
     toast.show(decision === "accepted" ? tr(`${personName(l.name, lang)} đã có thể xem tiến độ của bạn.`, `${personName(l.name, lang)} can now see your progress.`) : decision === "declined" ? tr("Đã từ chối lời mời.", "Invitation declined.") : tr(`Đã ngừng chia sẻ với ${personName(l.name, lang)}.`, `Stopped sharing with ${personName(l.name, lang)}.`));
     if (decision === "revoked") setChatOpen(null);
     void load();
@@ -69,7 +69,7 @@ export function MentorAccess() {
     if (!email.emailReminders && !email.emailVerified) return void sendCode();
     const next = !email.emailReminders;
     const { error } = await apiOrError("/notifications/settings", { method: "PUT", body: { emailReminders: next } });
-    if (error) return toast.show(error);
+    if (error) return toast.fail(error);
     setEmail({ ...email, emailReminders: next });
     toast.show(next ? tr("Đã bật email nhắc nhở.", "Email reminders on.") : tr("Đã tắt email nhắc nhở.", "Email reminders off."));
   }
@@ -81,7 +81,8 @@ export function MentorAccess() {
     setBusy(false);
     // 429 = a code was sent a moment ago: keep the field open so it can still be typed.
     if (data || status === 429) setCodeSent(true);
-    toast.show(error ?? (data?.simulated ? tr("Chế độ giả lập: mã được lưu trên máy chủ, không gửi đi.", "Simulation mode: the code is kept on the server and is not sent.") : tr(`Đã gửi mã tới ${data?.email}.`, `Code sent to ${data?.email}.`)));
+    if (error) return toast.fail(error);
+    toast.show(data?.simulated ? tr("Chế độ giả lập: mã được lưu trên máy chủ, không gửi đi.", "Simulation mode: the code is kept on the server and is not sent.") : tr(`Đã gửi mã tới ${data?.email}.`, `Code sent to ${data?.email}.`));
   }
 
   async function verifyCode(e: React.FormEvent) {
@@ -90,7 +91,7 @@ export function MentorAccess() {
     setBusy(true);
     const { error } = await apiOrError("/notifications/email/verify", { method: "POST", body: { code } });
     setBusy(false);
-    if (error) return toast.show(error);
+    if (error) return toast.fail(error);
     setCodeSent(false);
     setCode("");
     setEmail((cur) => cur && { ...cur, emailReminders: true, emailVerified: true });

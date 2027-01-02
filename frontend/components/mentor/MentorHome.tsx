@@ -61,7 +61,7 @@ export function MentorHome() {
     setSending(true);
     const { error } = await apiOrError("/mentor/links", { method: "POST", body: { email: email.trim() } });
     setSending(false);
-    if (error) return toast.show(error);
+    if (error) return toast.fail(error);
     setEmail("");
     toast.show(tr("Đã gửi lời mời. Học viên cần đồng ý trước khi bạn xem được tiến độ.", "Invitation sent. The student must accept before you can see their progress."));
     void load();
@@ -69,7 +69,7 @@ export function MentorHome() {
 
   async function cancel(r: MentorStudentRow) {
     const { error } = await apiOrError(`/mentor/links/${r.linkId}`, { method: "DELETE" });
-    if (error) return toast.show(error);
+    if (error) return toast.fail(error);
     toast.show(r.status === "pending" ? tr("Đã huỷ lời mời.", "Invitation cancelled.") : tr(`Đã ngừng theo dõi ${personName(r.name, lang)}.`, `Stopped following ${personName(r.name, lang)}.`));
     void load();
   }

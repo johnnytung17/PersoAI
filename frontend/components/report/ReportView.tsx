@@ -363,12 +363,12 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
     setGenerating(true);
     const { data: r, error } = await apiOrError<ApiReport>(`/reports/${report.key}/generate?course=${course}`, { method: "POST" });
     setGenerating(false);
-    if (!r) return toast.show(error ?? tr("Không tạo được báo cáo.", "Could not create the report."));
+    if (!r) return toast.fail(error ?? tr("Không tạo được báo cáo.", "Could not create the report."));
     const w = toWeekly(r, courseName);
     setList((l) => l.map((x) => (x.key === w.key ? w : x)));
     setGeneratedAt((g) => ({ ...g, [w.key]: true }));
     // RPT-04: each generation is a new version; earlier snapshots are kept.
-    toast.show(w.logCount === 0 ? tr("Tuần này chưa có nhật ký nào, chưa đủ dữ liệu để báo cáo", "No study log this week, not enough data for a report") : tr(`Đã tạo báo cáo phiên bản ${w.version ?? 1} từ ${w.logCount} nhật ký học`, `Report version ${w.version ?? 1} created from ${w.logCount} study logs`));
+    (w.logCount === 0 ? toast.note : toast.show)(w.logCount === 0 ? tr("Tuần này chưa có nhật ký nào, chưa đủ dữ liệu để báo cáo", "No study log this week, not enough data for a report") : tr(`Đã tạo báo cáo phiên bản ${w.version ?? 1} từ ${w.logCount} nhật ký học`, `Report version ${w.version ?? 1} created from ${w.logCount} study logs`));
   }
 
   async function decide(id: string, decision: "accepted" | "rejected") {
@@ -377,12 +377,12 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
       body: { decision },
     });
     if (error) {
-      toast.show(error);
+      toast.fail(error);
       return { ok: false };
     }
     if (data?.status === "expired") {
       // RPT-03: the plan changed after the report, so this suggestion no longer applies.
-      toast.show(tr("Gợi ý đã hết hạn vì kế hoạch đã thay đổi sau khi tạo báo cáo. Hãy tạo lại báo cáo.", "This suggestion expired because the plan changed after the report. Create the report again."));
+      toast.fail(tr("Gợi ý đã hết hạn vì kế hoạch đã thay đổi sau khi tạo báo cáo. Hãy tạo lại báo cáo.", "This suggestion expired because the plan changed after the report. Create the report again."));
       return { ok: false };
     }
     return { ok: true, version: data?.newPlanVersion ?? null };

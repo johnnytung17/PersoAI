@@ -68,7 +68,7 @@ export function SurveyView() {
     setExtracting(true);
     const { data, error } = await apiOrError<{ fields: ProfileField[]; courses?: string[]; notes?: ProfileIssue[] }>("/profile/extract", { method: "POST", body: { text } });
     setExtracting(false);
-    if (!data) return toast.show(error ?? tr("Không trích được hồ sơ. Bạn thử lại nhé.", "Could not extract the profile. Please try again."));
+    if (!data) return toast.fail(error ?? tr("Không trích được hồ sơ. Bạn thử lại nhé.", "Could not extract the profile. Please try again."));
     setFields(data.fields);
     setNotes((data.notes ?? []).map((n) => ({ ...n, was: data.fields.find((f) => f.key === n.key)?.value ?? null })));
     setSuggested((data.courses ?? []).map((name) => ({ name, on: true })));
@@ -85,7 +85,7 @@ export function SurveyView() {
     setSaving(true);
     const { data, error } = await apiOrError<{ version: number }>("/profile", { method: "POST", body: { sourceText: text, fields } });
     setSaving(false);
-    if (!data) return toast.show(error ?? tr("Không lưu được hồ sơ. Bạn thử lại nhé.", "Could not save the profile. Please try again."));
+    if (!data) return toast.fail(error ?? tr("Không lưu được hồ sơ. Bạn thử lại nhé.", "Could not save the profile. Please try again."));
     setFields((fs) => fs.map((f) => (f.value ? { ...f, source: f.source === "Tự nhập" ? "Tự nhập" : "Đã xác nhận" } : f)));
     setSaved(true);
     complete("survey");

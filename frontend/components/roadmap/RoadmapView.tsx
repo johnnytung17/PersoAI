@@ -105,12 +105,12 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
     );
     if (!r) {
       setBusy(null);
-      return toast.show(error ?? tr("Chưa đề xuất được hướng học.", "Could not propose directions."));
+      return toast.fail(error ?? tr("Chưa đề xuất được hướng học.", "Could not propose directions."));
     }
     if (r.sessionId === null && r.questions?.length) {
       setBusy(null);
       setQuestions(r.questions);
-      return toast.show(tr("Trả lời vài câu ngắn để PersoAI đề xuất hướng học phù hợp hơn.", "Answer a few short questions so PersoAI can propose better directions."));
+      return toast.note(tr("Trả lời vài câu ngắn để PersoAI đề xuất hướng học phù hợp hơn.", "Answer a few short questions so PersoAI can propose better directions."));
     }
     setQuestions(null);
     await load();
@@ -123,7 +123,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
     setBusy("drafting");
     const { data: d, error } = await apiOrError<Data>("/roadmap/draft", { method: "POST", body: { sessionId: data.directions.sessionId, index: picked } });
     setBusy(null);
-    if (!d) return toast.show(error ?? tr("Chưa soạn được lộ trình.", "Could not draft the roadmap."));
+    if (!d) return toast.fail(error ?? tr("Chưa soạn được lộ trình.", "Could not draft the roadmap."));
     apply(d);
     setChangeDir(false); // the direction is chosen: close the picker and show the draft
   }
@@ -133,7 +133,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
     setBusy("confirming");
     const { data: d, error } = await apiOrError<Data>(`/roadmap/${data.draft.id}/confirm`, { method: "POST" });
     setBusy(null);
-    if (!d) return toast.show(error ?? tr("Chưa lưu được lộ trình.", "Could not save the roadmap."));
+    if (!d) return toast.fail(error ?? tr("Chưa lưu được lộ trình.", "Could not save the roadmap."));
     apply(d);
     onConfirmed();
     const v = d.active?.version ?? 1;
@@ -143,7 +143,7 @@ function RoadmapBody({ courseId, onConfirmed }: { courseId: string; onConfirmed:
   async function discard() {
     if (!data?.draft) return;
     const { data: d, error } = await apiOrError<Data>(`/roadmap/${data.draft.id}/discard`, { method: "POST" });
-    if (!d) return toast.show(error ?? tr("Chưa bỏ được bản nháp.", "Could not discard the draft."));
+    if (!d) return toast.fail(error ?? tr("Chưa bỏ được bản nháp.", "Could not discard the draft."));
     apply(d);
   }
 

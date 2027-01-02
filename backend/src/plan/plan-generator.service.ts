@@ -5,6 +5,7 @@ import { Once } from '../common/once';
 import { DbService } from '../db/db.service';
 import { LlmClient } from '../llm/llm-client.service';
 import { draftWeek, type DraftTask } from './plan-draft';
+import { FIT_RULE, fitMinutes, tooLong, tooShort, weekSize } from './plan-fit';
 import { PlanValidatorService } from './plan-validator.service';
 import { chapterDocs, chapterNumbers, chaptersIn, courseChapters, withoutChapters } from '../quiz/chapters';
 import { courseSections, documentTopics, materialFor, subjectsOf, type CourseSection } from '../lessons/section-match';
@@ -145,6 +146,8 @@ export class PlanGeneratorService {
     const keptDrafts = kept.map((t) => ({ date: t.date, time: null, minutes: t.minutes, title: t.title, output: '', criteria: '', material: t.material ?? '' }));
     const cover = milestoneChapters(`${ms.topic ?? ''}. ${ms.output}`, docs).filter((c) => !kept.length || missingChapters([c.chapter], keptDrafts, sections, docs).length);
 
+    const missing = (list: DraftTask[]) => missingChapters(cover.map((c) => c.chapter), list, sections, docs);
+
     // PLN-04: the first draft plus at most 2 repairs, then code reduces the scope (plan-draft.ts, shared with the RQ3 harness).
     // With the validator switched off (RQ3 baseline) the first draft is kept as it is; its checks are still logged.
     const validate = useValidator ?? process.env.PLAN_VALIDATOR !== 'off';
@@ -158,12 +161,15 @@ export class PlanGeneratorService {
       validate,
       // Code has the last word on the hours: every task is moved into free time (the RQ3 harness does not pass this step).
       place: validate ? (tasks) => placeTasks(baseDays, usable, withMaterials(tasks, sections, docs), { date: now, minute: toMin(appNow().slice(11, 16)) }) : undefined,
-      gaps: (tasks) => missingChapters(cover.map((c) => c.chapter), tasks, sections, docs),
+      // The week also has to match the minutes of its milestone: asked for once, then cut by code.
+      gaps: (tasks) => [...missing(tasks), ...(validate ? [tooLong(tasks, target), tooShort(tasks)].filter((x): x is string => x !== null) : [])],
+      fit: validate ? (tasks) => (tooLong(tasks, target) || tooShort(tasks) ? fitMinutes(tasks, target, `${ms.topic ?? ''} ${ms.output}`, (list) => missing(list).length <= missing(tasks).length) : tasks) : undefined,
       payload: {
         course: course,
         goal: { output: goal.output, deadline: goal.deadline },
         milestone: { week: ms.week_index, topic: ms.topic, output: ms.output, check: ms.verify_method },
         targetMinutes: target,
+        ...(validate ? weekSize(target, profile.values.session_length_min, cover.length) : {}),
         budgetMinutes: left,
         sessionLengthMin: profile.values.session_length_min,
         preferredTimes: profile.values.preferred_times,
@@ -175,7 +181,7 @@ export class PlanGeneratorService {
         ...(kept.length ? { kept: kept.map((t) => ({ date: t.date, title: t.title, minutes: t.minutes, done: t.status === 'done' })) } : {}),
         days: dayInfos.filter((d) => d.usable).map((d) => ({ date: d.date, weekday: d.weekday, busy: d.busy })),
       },
-      callLlm: async (system, user) => (await this.llm.json(userId, 'plan_week', system + (topics ? MATERIAL_RULE : '') + (cover.length ? COVER_RULE : '') + (kept.length ? KEPT_RULE : ''), user, 3500)).data,
+      callLlm: async (system, user) => (await this.llm.json(userId, 'plan_week', system + (validate ? FIT_RULE : '') + (topics ? MATERIAL_RULE : '') + (cover.length ? COVER_RULE : '') + (kept.length ? KEPT_RULE : ''), user, 3500)).data,
     });
     const { tasks, attempts, problems, fallbackNote } = draft;
     if (!tasks.length) throw new BadGatewayException('AI chưa xếp được nhiệm vụ hợp lệ. Bạn thử lại nhé.');

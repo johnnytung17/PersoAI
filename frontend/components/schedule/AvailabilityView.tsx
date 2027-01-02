@@ -128,7 +128,7 @@ export function AvailabilityView() {
     setSaving(true);
     const r = await apiOrError<Availability>("/availability", { method: "PUT", body: { slots: slotsOf(cells) } });
     setSaving(false);
-    if (!r.data) return toast.show(r.error ?? tr("Chưa lưu được giờ rảnh.", "Could not save your free hours."));
+    if (!r.data) return toast.fail(r.error ?? tr("Chưa lưu được giờ rảnh.", "Could not save your free hours."));
     setData(r.data);
     setDirty(false);
     toast.show(tr("Đã lưu giờ rảnh. Vào Kế hoạch tuần để xếp lại các nhiệm vụ sắp tới.", "Free hours saved. Go to the weekly plan to reschedule upcoming tasks."));
