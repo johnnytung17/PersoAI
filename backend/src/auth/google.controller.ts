@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Get, HttpCode, Post, Query, Req,
 import type { CookieOptions, Request, Response } from 'express';
 import { AnyRole, Public, readCookie, setSessionCookie } from './auth.guard';
 import { AuthService, SESSION_COOKIE } from './auth.service';
+import { clientIp } from './beta';
 import { CONFIRM_MS, GoogleAuthService, OAUTH_MS, OAuthState, Pending } from './google.service';
 
 export const OAUTH_COOKIE = 'persoai_oauth';
@@ -105,7 +106,7 @@ export class GoogleAuthController {
   @Post('google/link')
   @HttpCode(200)
   async link(@Body() body: Record<string, unknown>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const user = await this.google.linkWithPassword(this.pending(req, 'link'), body?.password, req.socket.remoteAddress ?? '?');
+    const user = await this.google.linkWithPassword(this.pending(req, 'link'), body?.password, clientIp(req));
     res.clearCookie(PENDING_COOKIE, FLOW);
     setSessionCookie(res, this.auth.issueToken(user.id));
     return { user };

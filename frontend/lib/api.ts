@@ -2,7 +2,8 @@
 import { currentLang, translate, type Lang } from "./i18n";
 import type { Source } from "./mock";
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/$/, "");
+// "same-origin": the pages and the API share one address (published app), Next.js passes /api on to the backend.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL === "same-origin" ? "" : (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/$/, "");
 
 /** The session is an httpOnly cookie issued by NestJS; every request must send the cookie. */
 const CREDENTIALS: RequestCredentials = "include";
@@ -209,13 +210,16 @@ async function authPlain(path: string, body: unknown): Promise<{ error: string |
   }
 }
 
+export type BetaInfo = { inviteOnly: boolean; surveyUrl: string; email: string | null };
+
 export const authApi = {
+  beta: (invite: string) => api<BetaInfo>(`/auth/beta?invite=${encodeURIComponent(invite)}`),
   forgot: (email: string) => authPlain("forgot", { email }),
   resetPassword: (email: string, code: string, password: string) => authPlain("reset", { email, code, password }),
   me: () => authCall("me", "GET"),
   login: (email: string, password: string) => authCall("login", "POST", { email, password }),
-  register: (email: string, password: string, displayName: string, consent: boolean, role: Role = "student") =>
-    authCall("register", "POST", { email, password, displayName, consent, role, lang: currentLang() }),
+  register: (email: string, password: string, displayName: string, consent: boolean, role: Role = "student", invite = "") =>
+    authCall("register", "POST", { email, password, displayName, consent, role, invite, lang: currentLang() }),
   logout: () => authCall("logout", "POST", {}),
   setLang: (lang: Lang) => authCall("lang", "PUT", { lang }),
   setAvatar: (avatar: string | null) => authCall("avatar", "PUT", { avatar }),

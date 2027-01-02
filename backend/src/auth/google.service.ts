@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { DbService } from '../db/db.service';
 import { AuthService, AuthUser, Lang, Role } from './auth.service';
+import { inviteOnly, isInvited, useInvite } from './beta';
 import { GOOGLE_AUTH_URL, GoogleConfig, googleConfig } from './google-config';
 
 export const OAUTH_MS = 10 * 60_000;
@@ -14,7 +15,7 @@ export type OAuthState = { state: string; nonce: string; verifier: string; inten
 export type Pending = { kind: 'new' | 'link'; sub: string; email: string; name: string; authoritative: boolean; lang: Lang; userId?: string };
 export type Identity = { sub: string; email: string; name: string; verified: boolean; authoritative: boolean };
 /** `error` is a short code put in the address of the web page; it never carries the email. */
-export type Outcome = { user: string } | { pending: Pending } | { error: 'unverified' | 'other_google' };
+export type Outcome = { user: string } | { pending: Pending } | { error: 'unverified' | 'other_google' | 'not_invited' };
 
 @Injectable()
 export class GoogleAuthService {
@@ -111,6 +112,7 @@ export class GoogleAuthService {
       'SELECT id, google_sub, email_verified_at IS NOT NULL AS verified FROM app_user WHERE email = $1',
       [id.email],
     );
+    if (!same && inviteOnly() && !(await isInvited(this.db, id.email))) return { error: 'not_invited' };
     if (!same) return { pending: { kind: 'new', ...pending } };
     if (same.google_sub) return { error: 'other_google' };
     // Registration does not check the email, so someone else may have made this account and still know its password. Without
@@ -135,6 +137,7 @@ export class GoogleAuthService {
     if (body.consent !== true) throw new BadRequestException('Bạn cần đồng ý với điều khoản dữ liệu để tạo tài khoản.');
     const role: Role = body.role === 'mentor' ? 'mentor' : 'student';
     const lang: Lang = body.lang === 'en' || body.lang === 'vi' ? body.lang : pending.lang;
+    if (inviteOnly() && !(await isInvited(this.db, pending.email))) throw new ForbiddenException('PersoAI đang dùng thử theo lời mời. Email này chưa được mời.');
     const id = `u-${randomUUID().slice(0, 8)}`;
     const rows = await this.db.query(
       `INSERT INTO app_user (id, email, password_hash, display_name, consent_at, role, lang, google_sub, email_verified_at)
@@ -142,6 +145,7 @@ export class GoogleAuthService {
       [id, pending.email, displayName, role, lang, pending.sub, pending.authoritative],
     );
     if (!rows.length) throw new ConflictException('Email này đã được đăng ký. Hãy bấm "Tiếp tục với Google" lại.');
+    if (inviteOnly()) await useInvite(this.db, pending.email);
     return (await this.auth.me(id)) as AuthUser;
   }
 

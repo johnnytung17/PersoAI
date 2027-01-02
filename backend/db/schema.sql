@@ -670,6 +670,15 @@ CREATE TABLE IF NOT EXISTS password_reset (
   sends      INT  NOT NULL DEFAULT 1
 );
 
+-- Invite-only beta: who may create an account. Only the hash of the link's token is kept (scripts/beta-invite.mjs).
+CREATE TABLE IF NOT EXISTS beta_invite (
+  email      TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at    TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Signup date (weekly report only lists weeks that end on or after it). Existing accounts are backfilled so their old weeks stay visible.
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ;
 UPDATE app_user SET created_at = COALESCE(consent_at, '2026-01-01') WHERE created_at IS NULL;

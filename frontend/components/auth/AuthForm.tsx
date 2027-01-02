@@ -7,7 +7,7 @@ import Link from "next/link";
 import { GoogleButton } from "@/components/auth/GoogleButton";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { authApi, type Role } from "@/lib/api";
+import { authApi, type BetaInfo, type Role } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
 import { useLang } from "@/lib/i18n";
 
@@ -20,6 +20,7 @@ function Field({
   icon,
   autoComplete,
   hint,
+  readOnly,
 }: {
   id: string;
   label: string;
@@ -29,6 +30,7 @@ function Field({
   icon: React.ReactNode;
   autoComplete: string;
   hint?: string;
+  readOnly?: boolean;
 }) {
   const { tr } = useLang();
   const [show, setShow] = useState(false);
@@ -49,7 +51,8 @@ function Field({
           onChange={(e) => onChange(e.target.value)}
           autoComplete={autoComplete}
           required
-          className="field pl-10 pr-11"
+          readOnly={readOnly}
+          className={`field pl-10 pr-11 ${readOnly ? "bg-slate-100" : ""}`}
         />
         {isPassword && (
           <button
@@ -81,6 +84,22 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const isLogin = mode === "login";
   const demo = useDemo();
 
+  // Invite-only beta: who may register, and where to ask for an invite. The link is /dang-ky?moi=<token>.
+  const [beta, setBeta] = useState<BetaInfo | null | undefined>(undefined);
+  const [invite, setInvite] = useState("");
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get("moi") ?? "";
+    setInvite(token);
+    void authApi.beta(token).then((info) => {
+      setBeta(info);
+      if (info?.email) setEmail(info.email);
+    });
+  }, []);
+  const closed = beta?.inviteOnly === true;
+  const invited = !isLogin && closed && !!beta.email;
+  // Nothing of the registration form is shown until it is known whether this visitor may use it.
+  const showForm = isLogin || (beta !== undefined && (!closed || invited));
+
   // With a valid session there is no need to stay on the login/registration page.
   useEffect(() => {
     if (demo.session === "in" && !busy) router.replace("/");
@@ -100,7 +119,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           ? tr("Google chưa xác minh email của tài khoản này.", "Google has not verified this account's email.")
           : googleError === "other_google"
             ? tr("Email này đã liên kết với một tài khoản Google khác.", "This email is already linked to another Google account.")
-            : tr("Không đăng nhập được bằng Google. Bạn thử lại nhé.", "Could not sign in with Google. Please try again.");
+            : googleError === "not_invited"
+              ? tr("PersoAI đang dùng thử theo lời mời. Email này chưa được mời.", "PersoAI is in an invite-only trial. This email has not been invited.")
+              : tr("Không đăng nhập được bằng Google. Bạn thử lại nhé.", "Could not sign in with Google. Please try again.");
   const shownError = error ?? googleMessage;
 
   async function submit(e: React.FormEvent) {
@@ -128,7 +149,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     }
     setError(null);
     setBusy(true);
-    const r = isLogin ? await authApi.login(email.trim(), password) : await authApi.register(email.trim(), password, displayName.trim(), consent, role);
+    const r = isLogin ? await authApi.login(email.trim(), password) : await authApi.register(email.trim(), password, displayName.trim(), consent, role, invite);
     if (!r.user) {
       setBusy(false);
       setError(r.error ?? tr("Không đăng nhập được.", "Could not log in."));
@@ -178,6 +199,27 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             {isLogin ? tr("Chào mừng bạn quay lại. Đăng nhập để tiếp tục kế hoạch tuần.", "Welcome back. Log in to continue your weekly plan.") : tr("Chỉ cần email và mật khẩu. Hồ sơ học tập sẽ tạo ở bước sau.", "Just an email and a password. Your study profile comes next.")}
           </p>
 
+          {invited && (
+            <p className="mt-4 break-words rounded-xl bg-emerald-50 px-3.5 py-3 text-sm text-emerald-800 ring-1 ring-emerald-200">
+              <strong className="block">{tr("Bạn được mời dùng thử PersoAI.", "You are invited to try PersoAI.")}</strong>
+              {tr(`Link mời dành riêng cho ${beta.email}.`, `This invite link is for ${beta.email} only.`)}
+            </p>
+          )}
+          {!isLogin && closed && !invited && (
+            <p role="alert" className="mt-4 rounded-xl bg-amber-50 px-3.5 py-3 text-sm text-amber-800 ring-1 ring-amber-200">
+              <strong className="block">{tr("PersoAI đang dùng thử theo lời mời.", "PersoAI is in an invite-only trial.")}</strong>
+              {invite
+                ? tr("Link mời này không còn dùng được. Bạn hãy xin link mới.", "This invite link no longer works. Please ask for a new one.")
+                : tr("Bạn cần link mời để tạo tài khoản.", "You need an invite link to create an account.")}{" "}
+              {beta.surveyUrl && (
+                <a href={beta.surveyUrl} target="_blank" rel="noopener noreferrer" className="focus-ring rounded font-semibold underline">
+                  {tr("Điền khảo sát đăng ký", "Fill in the sign-up survey")}
+                </a>
+              )}
+            </p>
+          )}
+
+          {showForm && (
           <form onSubmit={submit} className="card mt-6 space-y-4 p-6" noValidate>
             {shownError && (
               <p role="alert" className="flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-medium text-rose-700 ring-1 ring-rose-200">
@@ -208,7 +250,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             {!isLogin && (
               <Field id="name" label={tr("Tên hiển thị", "Display name")} type="text" value={displayName} onChange={setDisplayName} icon={<User className="h-4 w-4" />} autoComplete="name" />
             )}
-            <Field id="email" label="Email" type="email" value={email} onChange={setEmail} icon={<Mail className="h-4 w-4" />} autoComplete="email" />
+            <Field id="email" label="Email" type="email" value={email} onChange={setEmail} readOnly={invited} icon={<Mail className="h-4 w-4" />} autoComplete="email" />
             <Field
               id="password"
               label={tr("Mật khẩu", "Password")}
@@ -262,6 +304,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               </p>
             )}
           </form>
+          )}
 
           <p className="mt-5 text-center text-sm text-ink-500">
             {isLogin ? tr("Chưa có tài khoản? ", "No account yet? ") : tr("Đã có tài khoản? ", "Already have an account? ")}
@@ -269,6 +312,15 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               {isLogin ? tr("Đăng ký", "Sign up") : tr("Đăng nhập", "Log in")}
             </Link>
           </p>
+          {isLogin && closed && beta.surveyUrl && (
+            <aside className="card mt-4 p-4 text-sm text-ink-700 shadow-lg lg:fixed lg:bottom-6 lg:right-6 lg:mt-0 lg:w-72">
+              <strong className="block text-ink-900">{tr("Chưa đăng ký dùng thử?", "Not in the trial yet?")}</strong>
+              <p className="mt-1">{tr("Điền khảo sát ngắn, bạn sẽ nhận link mời qua email.", "Fill in a short survey and you will get an invite link by email.")}</p>
+              <a href={beta.surveyUrl} target="_blank" rel="noopener noreferrer" className="focus-ring mt-2 inline-block rounded font-semibold text-indigo-600 hover:underline">
+                {tr("Điền khảo sát đăng ký →", "Fill in the survey →")}
+              </a>
+            </aside>
+          )}
         </div>
       </section>
     </div>

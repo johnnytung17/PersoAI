@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common'
 import type { Request, Response } from 'express';
 import { AnyRole, clearSessionCookie, CurrentUser, readCookie } from '../auth/auth.guard';
 import { AuthService } from '../auth/auth.service';
+import { clientIp } from '../auth/beta';
 import { CONFIRM_COOKIE } from '../auth/google.controller';
 import { AccountService } from './account.service';
 
@@ -25,7 +26,7 @@ export class AccountController {
   @HttpCode(200)
   async remove(@CurrentUser() uid: string, @Body() body: { password?: unknown }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const confirmed = this.auth.open<{ uid: string }>('confirm', readCookie(req.headers.cookie, CONFIRM_COOKIE))?.uid === uid;
-    await this.account.remove(uid, body?.password, req.socket.remoteAddress ?? '?', confirmed);
+    await this.account.remove(uid, body?.password, clientIp(req), confirmed);
     res.clearCookie(CONFIRM_COOKIE, { path: '/api/account' });
     clearSessionCookie(res);
     return { ok: true };
