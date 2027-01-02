@@ -1,14 +1,11 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { THEME_KEY as KEY } from "./theme-script";
 
 export type Theme = "light" | "dark";
 
-const KEY = "persoai-theme";
 const CHANGE = "persoai-theme-change";
-
-/** Inline in <head>: puts the saved theme on <html> before anything is drawn. Light unless dark was chosen. */
-export const themeScript = `try{if(localStorage.getItem("${KEY}")==="dark")document.documentElement.classList.add("dark")}catch(e){}`;
 
 const read = (): Theme => (document.documentElement.classList.contains("dark") ? "dark" : "light");
 
