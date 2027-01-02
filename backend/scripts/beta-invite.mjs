@@ -1,16 +1,19 @@
-// Invite-only beta: who may create an account. Prints a personal link per email; only a hash of it is stored, so a link
-// is shown once. Sending it is up to you.
-// Run:  node scripts/beta-invite.mjs add a@example.com b@example.com [--url https://host]   (again = new link, old one stops working)
+// Invite-only beta: who may create an account. Emails each person an introduction with their personal link and prints the
+// link; only a hash of it is stored, so a link is shown once.
+// Run:  node scripts/beta-invite.mjs add a@example.com b@example.com [--url https://host] [--no-mail]
+//       (again = new link, the old one stops working; --no-mail = print the link only, you send it)
+//       Mail needs MAIL_USER and MAIL_PASS in backend/.env and a built backend (npm run build).
 //       node scripts/beta-invite.mjs list
 //       node scripts/beta-invite.mjs remove a@example.com     (does not delete an account already created)
-// The link is valid 14 days and once. Environment: DB_CONTAINER, DB (defaults persoai-postgres, persoai).
+// The link is valid 3 days and once. Environment: DB_CONTAINER, DB (defaults persoai-postgres, persoai).
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 
 const CONTAINER = process.env.DB_CONTAINER || 'persoai-postgres';
 const DB = process.env.DB || 'persoai';
-const DAYS = 14;
+const DAYS = 3;
 
 const psql = (sql, vars = {}) =>
   execFileSync(
@@ -47,7 +50,46 @@ function domainUrl() {
   }
 }
 
+/** The mail settings and transport of the app; null (with the reason) when the link has to be sent by hand. */
+function mailer() {
+  const require = createRequire(import.meta.url);
+  let lib;
+  try {
+    lib = require('../dist/reminders/mail-config.js');
+  } catch {
+    return { why: 'backend not built (npm run build)' };
+  }
+  const { host, port, user, pass, fromName } = lib.mailConfig(lib.mailVars());
+  if (!user || !pass) return { why: 'MAIL_USER / MAIL_PASS not set in backend/.env' };
+  const local = host === '127.0.0.1' || host === 'localhost';
+  const transport = require('nodemailer').createTransport({
+    host, port, secure: port === 465, requireTLS: port !== 465 && !local, auth: { user, pass },
+    connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
+  });
+  return { transport, from: { name: fromName, address: user }, undeliverable: lib.isUndeliverable };
+}
+
+function inviteMail(link) {
+  const intro = 'PersoAI là trợ lý học tập cá nhân hoá: lập lộ trình và kế hoạch tuần theo giờ rảnh của bạn, hỏi đáp có trích nguồn từ tài liệu học, và luyện tập sau mỗi buổi.';
+  const notes = [
+    `Link chỉ dành cho địa chỉ email này, dùng được một lần và có hạn ${DAYS} ngày. Đừng chuyển cho người khác.`,
+    'Đây là bản dùng thử của một đồ án sinh viên, chạy trên máy cá nhân nên có lúc không truy cập được. Nội dung do AI tạo có thể sai.',
+    'Bạn có thể tải hoặc xoá dữ liệu của mình ở trang Quyền riêng tư.',
+  ];
+  return {
+    subject: '[PersoAI] Mời bạn dùng thử',
+    text: `Chào bạn,\n\nBạn được mời dùng thử PersoAI.\n${intro}\n\nTạo tài khoản: ${link}\n\n- ${notes.join('\n- ')}\n`,
+    html: `<div style="font:15px/1.6 Arial,sans-serif;color:#1f2937;max-width:520px">
+<p>Chào bạn,</p><p><b>Bạn được mời dùng thử PersoAI.</b><br>${intro}</p>
+<p><a href="${link}" style="display:inline-block;background:#0056D2;color:#fff;text-decoration:none;font-weight:bold;padding:11px 22px;border-radius:8px">Tạo tài khoản</a></p>
+<p style="font-size:13px;color:#6b7280">Nút không bấm được thì mở: <a href="${link}">${link}</a></p>
+<ul style="font-size:13px;color:#6b7280;padding-left:18px">${notes.map((n) => `<li>${n}</li>`).join('')}</ul></div>`,
+  };
+}
+
 const args = process.argv.slice(2);
+const noMail = args.includes('--no-mail');
+if (noMail) args.splice(args.indexOf('--no-mail'), 1);
 const at = args.indexOf('--url');
 const urlArg = at >= 0 ? args.splice(at, 2)[1] : '';
 const [command, ...rest] = args;
@@ -58,6 +100,7 @@ if (bad !== undefined) fail(`Not an email address: ${bad}`);
 if (command === 'add' && emails.length) {
   const url = (urlArg || process.env.PUBLIC_URL || domainUrl() || tailscaleUrl()).replace(/\/+$/, '');
   if (!url) fail('Address unknown: set BETA_DOMAIN in backend/.env, sign in to Tailscale, or pass --url https://...');
+  const mail = noMail ? { why: '--no-mail' } : mailer();
   for (const email of emails) {
     const token = randomBytes(24).toString('base64url');
     psql(
@@ -65,7 +108,19 @@ if (command === 'add' && emails.length) {
        ON CONFLICT (email) DO UPDATE SET token_hash = EXCLUDED.token_hash, expires_at = EXCLUDED.expires_at, used_at = NULL;`,
       { email, hash: createHash('sha256').update(`invite:${token}`).digest('hex') },
     );
-    console.log(`${email}\n  ${url}/dang-ky?moi=${token}`);
+    const link = `${url}/dang-ky?moi=${token}`;
+    console.log(`${email}\n  ${link}`);
+    if (!mail.transport || mail.undeliverable(email)) {
+      console.log(`  NOT emailed (${mail.transport ? 'sample address' : mail.why}): send the link yourself.`);
+      continue;
+    }
+    try {
+      await mail.transport.sendMail({ from: mail.from, to: email, ...inviteMail(link) });
+      console.log('  emailed');
+    } catch (e) {
+      console.log(`  NOT emailed (${e.code ?? e.message}): send the link yourself.`);
+      process.exitCode = 1;
+    }
   }
 } else if (command === 'list') {
   console.log(
@@ -76,5 +131,5 @@ if (command === 'add' && emails.length) {
 } else if (command === 'remove' && emails.length) {
   for (const email of emails) console.log(`${email}: ${psql(`DELETE FROM beta_invite WHERE email = :'email' RETURNING 'removed';`, { email }) || 'not on the list'}`);
 } else {
-  fail('Usage: node scripts/beta-invite.mjs add <email...> [--url https://host] | list | remove <email...>');
+  fail('Usage: node scripts/beta-invite.mjs add <email...> [--url https://host] [--no-mail] | list | remove <email...>');
 }

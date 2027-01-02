@@ -1,10 +1,12 @@
 // Invite-only beta: who may register (form and Google), the public gate once the app is published, per-visitor limits and
 // the invite script. Starts its own backends (ports 4140–4141) and a fake Google token endpoint; nothing leaves this computer.
 // Run: npm run build, then node scripts/beta-tests.mjs   (PostgreSQL in Docker; DATABASE_URL + DB_CONTAINER for a test database)
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const BACKEND = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CONTAINER = process.env.DB_CONTAINER || 'persoai-postgres';
@@ -22,7 +24,7 @@ const check = (name, ok, detail = '') => {
 };
 const psql = (sql) => execFileSync('docker', ['exec', CONTAINER, 'psql', '-U', 'persoai', '-d', DB, '-qAt', '-c', sql], { encoding: 'utf8' }).trim();
 const invite = (...args) =>
-  execFileSync(process.execPath, ['scripts/beta-invite.mjs', ...args], { cwd: BACKEND, encoding: 'utf8', env: { ...process.env, DB_CONTAINER: CONTAINER, DB } });
+  execFileSync(process.execPath, ['scripts/beta-invite.mjs', ...args], { cwd: BACKEND, encoding: 'utf8', env: { ...process.env, DB_CONTAINER: CONTAINER, DB, MAIL_USER: '', MAIL_PASS: '' } });
 const tokenFor = (email) => /\?moi=([\w-]+)/.exec(invite('add', email, '--url', `https://${HOST}`))[1];
 
 /* ---- Fake Google token endpoint: the code is the email ---- */
@@ -144,6 +146,51 @@ try {
   invite('remove', removed);
   r = await call(port, 'POST', '/auth/google/complete', { cookie: pending.cookie, body: { consent: true } });
   check('Gỡ lời mời giữa chừng → 403', r.status === 403, `status ${r.status}`);
+
+  console.log('## Email mời');
+  const inbox = [];
+  const smtp = createTcpServer((s) => {
+    let buf = '';
+    let data = false;
+    s.write('220 test\r\n');
+    s.on('data', (d) => {
+      buf += d;
+      for (let i; (i = buf.indexOf(data ? '\r\n.\r\n' : '\r\n')) >= 0; ) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + (data ? 5 : 2));
+        if (data) {
+          inbox.push(line);
+          data = false;
+          s.write('250 ok\r\n');
+        } else if (/^EHLO/i.test(line)) s.write('250-test\r\n250 AUTH PLAIN\r\n');
+        else if (/^AUTH/i.test(line)) s.write('235 ok\r\n');
+        else if (/^DATA/i.test(line)) {
+          data = true;
+          s.write('354 go\r\n');
+        } else s.write('250 ok\r\n');
+      }
+    });
+  });
+  await new Promise((r) => smtp.listen(0, '127.0.0.1', r));
+  // Asynchronous: the fake server lives in this process and has to keep answering.
+  const send = (args, extra = {}) =>
+    promisify(execFile)(process.execPath, ['scripts/beta-invite.mjs', 'add', ...args, '--url', `https://${HOST}`], {
+      cwd: BACKEND,
+      env: { ...process.env, DB_CONTAINER: CONTAINER, DB, MAIL_HOST: '127.0.0.1', MAIL_PORT: String(smtp.address().port), MAIL_USER: 'moi@persoai.vn', MAIL_PASS: 'x', ...extra },
+    }).then((o) => o.stdout);
+  const friend = `beta-mail-${STAMP}@mail-test.vn`;
+  let out = await send([friend]);
+  const got = inbox[0]?.replace(/=\r\n/g, '').replace(/=3D/g, '=') ?? '';
+  const sentToken = /\?moi=([\w-]+)/.exec(out)?.[1];
+  check('Mời → gửi một email tới đúng người, trong thư có đúng link vừa in', out.includes('emailed') && inbox.length === 1 && got.includes(`To: ${friend}`) && !!sentToken && got.includes(sentToken), out);
+  out = await send([`beta-no-${STAMP}@mail-test.vn`, '--no-mail']);
+  check('--no-mail → không gửi, vẫn in link', inbox.length === 1 && out.includes('NOT emailed') && out.includes('?moi='), out);
+  out = await send([mail('sample')]);
+  check('Địa chỉ mẫu → không gửi', inbox.length === 1 && out.includes('sample address'), out);
+  out = await send([`beta-down-${STAMP}@mail-test.vn`], { MAIL_PORT: '1' }).catch((e) => e.stdout);
+  check('Máy chủ thư lỗi → báo chưa gửi, link vẫn in ra', out.includes('NOT emailed') && out.includes('?moi='), out);
+  smtp.close();
+  psql(`DELETE FROM beta_invite WHERE email LIKE 'beta-%-${STAMP}@mail-test.vn'`);
 
   console.log('## Cổng chặn khi đã công khai');
   const forwarded = (host) => ({ 'x-forwarded-for': '203.0.113.5', 'x-forwarded-host': host });
