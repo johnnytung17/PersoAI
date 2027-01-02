@@ -136,7 +136,7 @@ export function QuizRunner({
   async function report(ids: string[]) {
     const sent = await Promise.all(ids.map((id) => apiOrError("/study/flag", { method: "POST", body: { itemId: Number(id) } })));
     const lost = sent.filter((r) => !r.data).length;
-    if (lost) toast.show(tr(`Chưa gửi được ${lost} câu báo lỗi, nên các câu này có thể xuất hiện lại.`, `Could not send ${lost} report(s), so these questions may come up again.`));
+    if (lost) toast.fail(tr(`Chưa gửi được ${lost} câu báo lỗi, nên các câu này có thể xuất hiện lại.`, `Could not send ${lost} report(s), so these questions may come up again.`));
   }
 
   function next() {

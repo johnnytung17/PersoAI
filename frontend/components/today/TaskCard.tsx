@@ -377,7 +377,7 @@ export function LogStep({ task, live, onSaved }: { task: Task; live: boolean; on
       setSaving(true);
       const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: task.id, status, minutes: minutes === "" ? null : Number(minutes), note, submitted } });
       setSaving(false);
-      if (error) return toast.show(error);
+      if (error) return toast.fail(error);
     }
     toast.show(tr("Đã ghi nhật ký", "Log saved"));
     onSaved(status);
@@ -412,7 +412,7 @@ export function WeekPanel({ week, hasFree, reload, onOpen }: { week: WeekTask[];
     setSaving(true);
     const { error } = await apiOrError("/logs", { method: "POST", body: { taskId: target.id, status, minutes: minutes === "" ? null : Number(minutes), note } });
     setSaving(false);
-    if (error) return toast.show(error);
+    if (error) return toast.fail(error);
     await reload();
     toast.show(tr(`Đã ghi nhật ký muộn cho "${target.title}"`, `Late log saved for "${target.title}"`));
     setTarget(null);

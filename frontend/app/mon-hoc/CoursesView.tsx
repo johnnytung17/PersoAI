@@ -305,7 +305,7 @@ function CoursesBody({
     setDeletingCourses(false);
     if (!data) {
       setConfirmCourses(false);
-      return toast.show(error ?? tr("Không xoá được môn học.", "Could not delete the course."));
+      return toast.fail(error ?? tr("Không xoá được môn học.", "Could not delete the course."));
     }
     setCourses(data.courses);
     if (picked.includes(courseId)) {
@@ -342,19 +342,18 @@ function CoursesBody({
   async function uploadLive(file: File) {
     const { name, size } = file;
     setDocs((d) => [...d.filter((x) => x.id || x.name !== name), { name, kind: pendingKind, status: "Đang xử lý" }]); // one waiting row per file name
-    toast.show(size > MAX_BYTES ? tr(`"${name}" vượt quá 20 MB`, `"${name}" is larger than 20 MB`) : tr(`Đang trích chữ và lập chỉ mục "${name}"`, `Extracting and indexing "${name}"`));
+    if (size <= MAX_BYTES) toast.note(tr(`Đang trích chữ và lập chỉ mục "${name}"`, `Extracting and indexing "${name}"`));
     const contentB64 = size > MAX_BYTES ? "" : await fileToBase64(file);
     const { data: d, error } = await apiOrError<Doc[]>(`/documents?course=${encodeURIComponent(courseId)}`, { method: "POST", body: { name, kind: pendingKind, size, contentB64 } });
     if (!d) {
       setDocs((x) => x.filter((y) => !(y.name === name && !y.id)));
-      return toast.show(error ?? tr("Không tải lên được tài liệu.", "Could not upload the document."));
+      return toast.fail(error ?? tr("Không tải lên được tài liệu.", "Could not upload the document."));
     }
     setDocs(d);
     const mine = d.filter((x) => x.name === name).pop();
+    if (mine?.status === "Lỗi") return toast.fail(size > MAX_BYTES ? tr(`"${name}" vượt quá 20 MB`, `"${name}" is larger than 20 MB`) : tr(`Không lập chỉ mục được "${name}"`, `Could not index "${name}"`));
     toast.show(
-      mine?.status === "Lỗi"
-        ? tr(`Không lập chỉ mục được "${name}"`, `Could not index "${name}"`)
-        : mine?.ocrPages
+      mine?.ocrPages
           ? tr(`Đã lập chỉ mục "${name}". ${mine.ocrPages} trang được đọc bằng AI, nên đối chiếu lại`, `Indexed "${name}". ${mine.ocrPages} pages were read by AI, please check them`)
           : tr(`Đã lập chỉ mục "${name}"`, `Indexed "${name}"`),
     );
@@ -374,11 +373,11 @@ function CoursesBody({
     if (live) return void uploadLive(file);
     if (size > MAX_BYTES) {
       setDocs((d) => [...d, { name, kind: pendingKind, status: "Lỗi", error: tr("File vượt quá 20 MB.", "The file is larger than 20 MB.") }]);
-      toast.show(tr(`"${name}" vượt quá 20 MB`, `"${name}" is larger than 20 MB`));
+      toast.fail(tr(`"${name}" vượt quá 20 MB`, `"${name}" is larger than 20 MB`));
       return;
     }
     setDocs((d) => [...d, { name, kind: pendingKind, status: "Đang xử lý" }]);
-    toast.show(tr(`Đang trích chữ và lập chỉ mục "${name}"`, `Extracting and indexing "${name}"`));
+    toast.note(tr(`Đang trích chữ và lập chỉ mục "${name}"`, `Extracting and indexing "${name}"`));
     // Sample: a file with "scan" in its name simulates a scanned PDF without a text layer.
     const scanned = /scan/i.test(name);
     window.setTimeout(() => {
@@ -398,7 +397,7 @@ function CoursesBody({
     if (!toDelete) return;
     if (live && toDelete.id) {
       const d = await api<Doc[]>(`/documents/${toDelete.id}`, { method: "DELETE" });
-      if (!d) return toast.show(tr("Không xoá được tài liệu.", "Could not delete the document."));
+      if (!d) return toast.fail(tr("Không xoá được tài liệu.", "Could not delete the document."));
       setDocs(d);
     } else setDocs((d) => d.filter((x) => x.name !== toDelete.name));
     toast.show(tr(`Đã xoá "${toDelete.name}" và các đoạn đã lập chỉ mục`, `Deleted "${toDelete.name}" and its indexed passages`));
@@ -433,7 +432,7 @@ function CoursesBody({
     setGoalToDelete(null);
     if (live) {
       const { data, error } = await apiOrError<Goal[]>(`/goals/${g.id}`, { method: "DELETE" });
-      if (error || !data) return toast.show(error ?? tr("Không xoá được mục tiêu", "Could not delete the goal"));
+      if (error || !data) return toast.fail(error ?? tr("Không xoá được mục tiêu", "Could not delete the goal"));
       setGoals(data);
       if (data.length === 0) void loadSuggestion();
     } else {

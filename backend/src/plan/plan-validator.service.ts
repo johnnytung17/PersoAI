@@ -24,7 +24,7 @@ export function dayCapacity(day: PlanDayInput): number {
   return totalMinutes(freeRanges({ ...day, free: undefined }));
 }
 
-const words = (s: string) =>
+export const words = (s: string) =>
   new Set(
     s
       .toLowerCase()

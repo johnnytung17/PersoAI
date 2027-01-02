@@ -133,7 +133,7 @@ export function TodayView() {
     if (!known) return;
     const res = await apiOrError<{ courseId: string; language: PracticeLanguage }>("/practice/setting", { method: "PUT", body: { courseId: known.courseId, language } });
     if (res.data) setSetting({ ...known, language: res.data.language });
-    else toast.show(res.error ?? tr("Chưa đổi được ngôn ngữ.", "Could not change the language."));
+    else toast.fail(res.error ?? tr("Chưa đổi được ngôn ngữ.", "Could not change the language."));
   }
   const steps = sessionSteps.filter((s) => (s.key !== "retest" || hasRetest) && (s.key !== "practice" || hasPractice));
   const weekLabel = firstWeek && !real ? "Tuần 1 · 0/5 nhiệm vụ xong" : today.weekLabel;
@@ -261,7 +261,7 @@ export function TodayView() {
     // Redo first: while earlier wrong answers are not redone, every other step leads back to the Redo step.
     if (retestPending && key !== "retest" && !force) {
       setCurrent("retest");
-      toast.show(tr("Hãy làm lại các câu sai của buổi trước để học nội dung mới", "Redo last session's wrong answers before starting new content"));
+      toast.note(tr("Hãy làm lại các câu sai của buổi trước để học nội dung mới", "Redo last session's wrong answers before starting new content"));
       return;
     }
     setCurrent(key);
@@ -334,7 +334,7 @@ export function TodayView() {
     setMaking(true);
     const res = await apiOrError<{ items: QuizItem[] }>("/study/quiz", { method: "POST", body: { taskId: Number(id) } });
     setMaking(false);
-    if (!res.data) return toast.show(res.error ?? tr("Chưa tạo được câu hỏi.", "Could not create questions."));
+    if (!res.data) return toast.fail(res.error ?? tr("Chưa tạo được câu hỏi.", "Could not create questions."));
     // The new questions join the ones already in the bank, so ask the server for the whole set.
     const all = await apiOrError<Quiz>(`/quiz/session?task=${id}`);
     if (openTask.current !== id) return;
@@ -551,10 +551,10 @@ export function TodayView() {
                   onSkip={async (reason) => {
                     const res = await apiOrError<{ skipped: number }>("/quiz/retest/skip", { method: "POST", body: { taskId: Number(task.id), reason } });
                     if (res.error) {
-                      toast.show(res.error);
+                      toast.fail(res.error);
                       return false;
                     }
-                    toast.show(tr("Đã bỏ qua phần làm lại hôm nay; các câu này sẽ hỏi lại ở buổi sau.", "Redo skipped for today; these questions come back next session."));
+                    toast.note(tr("Đã bỏ qua phần làm lại hôm nay; các câu này sẽ hỏi lại ở buổi sau.", "Redo skipped for today; these questions come back next session."));
                     complete("retest");
                     setSkipping(false);
                     return true;

@@ -555,7 +555,7 @@ const versionStyle: Record<PlanVersion["status"], string> = {
 /* ---------- Screen ---------- */
 
 type EditForm = { id: string; title: string; minutes: string; day: string; time: string };
-type PlanMeta = { id: number | null; version: number; title: string; goal: string; budget: number; deadline?: string | null };
+type PlanMeta = { id: number | null; version: number; title: string; goal: string; budget: number; deadline?: string | null; /** Minutes the roadmap asks for this week. */ target?: number | null };
 type PlanResponse = { plan: PlanMeta & { status: string }; days: PlanDay[]; versions: PlanVersion[] };
 
 const TITLE: Pair = ["Kế hoạch tuần", "Weekly plan"];
@@ -769,7 +769,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
     if (!result) return false;
     const { data: d, error } = result;
     if (!d) {
-      toast.show(error ?? tr("Chưa soạn được kế hoạch cho tuần này.", "Could not draft a plan for this week."));
+      toast.fail(error ?? tr("Chưa soạn được kế hoạch cho tuần này.", "Could not draft a plan for this week."));
       return false;
     }
     setFuturePlans(Object.fromEntries(d.weeks.map((w) => [w.weekStart, w])));
@@ -784,7 +784,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
     setBusyWeek(p.weekStart);
     const { data, error } = await apiOrError<unknown>(`/plan/${p.planId}/confirm`, { method: "POST" });
     setBusyWeek(null);
-    if (!data) return toast.show(error ?? tr("Chưa xác nhận được tuần này.", "Could not confirm this week."));
+    if (!data) return toast.fail(error ?? tr("Chưa xác nhận được tuần này.", "Could not confirm this week."));
     await loadFuture();
     toast.show(tr("Đã xác nhận kế hoạch tuần.", "Weekly plan confirmed."));
   }
@@ -795,7 +795,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
   function apply(d: PlanResponse) {
     setDays(d.days);
     setVersions(d.versions);
-    setMeta({ id: d.plan.id, version: d.plan.version, title: d.plan.title, goal: d.plan.goal, budget: d.plan.budget, deadline: d.plan.deadline ?? null });
+    setMeta({ id: d.plan.id, version: d.plan.version, title: d.plan.title, goal: d.plan.goal, budget: d.plan.budget, deadline: d.plan.deadline ?? null, target: d.plan.target ?? null });
     return d.days;
   }
 
@@ -822,7 +822,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
     if (!d) {
       const msg = error ?? tr("Chưa soạn được kế hoạch tuần.", "Could not draft the weekly plan.");
       setGenError(msg); // stays on the page (a toast alone disappears before the student can read it)
-      return toast.show(msg);
+      return toast.fail(msg);
     }
     setMode("live");
     apply(d);
@@ -883,7 +883,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
   async function confirm() {
     if (blocked) return;
     const { error } = await apiOrError(`/plan/${meta.id}/confirm`, { method: "POST" });
-    if (error) return toast.show(error);
+    if (error) return toast.fail(error);
     await reload();
     if (showNext) setJustConfirmed(true);
     onConfirmed();
@@ -892,7 +892,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
 
   function openEdit() {
     if (!selected) {
-      toast.show(tr("Chọn một thẻ nhiệm vụ để sửa", "Select a task card to edit"));
+      toast.note(tr("Chọn một thẻ nhiệm vụ để sửa", "Select a task card to edit"));
       return;
     }
     const { task, day } = selected;
@@ -901,7 +901,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
 
   function report(next: PlanDay[]) {
     const fails = validate(next, meta.budget, meta.deadline, tr).filter((c) => c.blocking && !c.ok);
-    toast.show(fails.length ? `${tr("Đã kiểm tra lại", "Rechecked")}: ${fails.map((f) => f.label.toLowerCase()).join(", ")}` : tr("Đã kiểm tra lại: mọi quy tắc chặn đều đạt", "Rechecked: all blocking rules pass"));
+    (fails.length ? toast.fail : toast.show)(fails.length ? `${tr("Đã kiểm tra lại", "Rechecked")}: ${fails.map((f) => f.label.toLowerCase()).join(", ")}` : tr("Đã kiểm tra lại: mọi quy tắc chặn đều đạt", "Rechecked: all blocking rules pass"));
   }
 
   async function saveEdit(e: React.FormEvent) {
@@ -912,7 +912,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
       method: "PUT",
       body: { title: edit.title, minutes: Number(edit.minutes), date: day?.iso, time: edit.time },
     });
-    if (error || !data) return toast.show(error ?? tr("Không lưu được nhiệm vụ.", "Could not save the task."));
+    if (error || !data) return toast.fail(error ?? tr("Không lưu được nhiệm vụ.", "Could not save the task."));
     setEdit(null);
     const next = await reload();
     setSelectedId(data.taskId);
@@ -940,7 +940,7 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
     setMoving(true);
     const { data: d, error } = await apiOrError<PlanResponse & { moved: number }>(`/plan/reschedule?course=${course}`, { method: "POST" });
     setMoving(false);
-    if (!d) return toast.show(error ?? tr("Chưa xếp lại được kế hoạch.", "Could not reschedule the plan."));
+    if (!d) return toast.fail(error ?? tr("Chưa xếp lại được kế hoạch.", "Could not reschedule the plan."));
     setSelectedId(null);
     apply(d);
     toast.show(tr(`Đã chuyển ${d.moved} nhiệm vụ. Hãy xem và xác nhận bản nháp.`, `Moved ${d.moved} tasks. Review and confirm the draft.`));
@@ -993,7 +993,12 @@ function PlanBody({ courseId, onConfirmed, showNext }: { courseId: string; onCon
     );
 
   const range = meta.title.replace(`${TITLE[0]} `, "");
-  const failed = checks.filter((c) => !c.ok).sort((a, b) => Number(b.blocking) - Number(a.blocking));
+  // A draft longer than the week of the roadmap (over 120%) is allowed, but the student should know before confirming.
+  const planned = days.flatMap((d) => d.tasks).reduce((s, t) => s + (t.missed ? 0 : t.minutes), 0);
+  const long: Check[] = !confirmed && meta.target && planned > meta.target * 1.2
+    ? [{ id: "milestone", ok: false, blocking: false, label: tr("Nhiều hơn lộ trình", "More than the roadmap asks"), detail: tr(`kế hoạch ${planned} phút, lộ trình ghi ${meta.target} phút cho tuần này`, `the plan has ${planned} min, the roadmap ${meta.target} min for this week`) }]
+    : [];
+  const failed = [...checks, ...long].filter((c) => !c.ok).sort((a, b) => Number(b.blocking) - Number(a.blocking));
   const detail = selected && (
     <section aria-label={tr("Chi tiết nhiệm vụ", "Task details")} className="card p-4 sm:p-5">
       <div className="flex items-start justify-between gap-2">

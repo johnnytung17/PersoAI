@@ -78,7 +78,7 @@ function stamp(iso: string) {
  * Messages are plain text: React escapes them, nothing is rendered as HTML.
  * It polls every 8 s while the tab is visible; there is no real-time socket.
  */
-export function MentorChat({ linkId, otherName }: { linkId: string; otherName: string }) {
+export function MentorChat({ linkId, otherName, onGone }: { linkId: string; otherName: string; /** The conversation can no longer be read (the student stopped sharing). */ onGone?: () => void }) {
   const { tr } = useLang();
   const toast = useToast();
   const [messages, setMessages] = useState<Msg[] | null>(null);
@@ -96,12 +96,20 @@ export function MentorChat({ linkId, otherName }: { linkId: string; otherName: s
   const stickRef = useRef(true); // keep the view at the bottom while the user has not scrolled up
   const lastIdRef = useRef("");
   const loadedRef = useRef(false);
+  const onGoneRef = useRef(onGone);
+  onGoneRef.current = onGone;
 
   /** Merges the newest page into what is on screen (by id), keeps older pages already loaded and any message still being sent. */
   const refresh = useCallback(async () => {
     const r = await apiOrError<Page>(`/chat/${encodeURIComponent(linkId)}/messages?limit=30`);
     if (r.error || !r.data) {
       setError(r.status === 404 ? tr("Cuộc trò chuyện này không còn nữa.", "This conversation no longer exists.") : r.error);
+      if (r.status === 404) {
+        setMessages([]); // what was read before must not stay on screen
+        setCanSend(false);
+        setHasMore(false);
+        onGoneRef.current?.();
+      }
       return;
     }
     const page = r.data;
@@ -154,7 +162,7 @@ export function MentorChat({ linkId, otherName }: { linkId: string; otherName: s
     stickRef.current = false;
     const r = await apiOrError<Page>(`/chat/${encodeURIComponent(linkId)}/messages?limit=30&before=${oldest.id}`);
     setLoadingOlder(false);
-    if (r.error || !r.data) return toast.show(r.error ?? tr("Không tải được tin cũ.", "Could not load older messages."));
+    if (r.error || !r.data) return toast.fail(r.error ?? tr("Không tải được tin cũ.", "Could not load older messages."));
     setHasMore(r.data.hasMore);
     setMessages((prev) => [...r.data!.messages, ...(prev ?? [])]);
   }
@@ -165,7 +173,7 @@ export function MentorChat({ linkId, otherName }: { linkId: string; otherName: s
     try {
       setPicked(await prepareImage(file));
     } catch (e) {
-      toast.show((e as Error).message);
+      toast.fail((e as Error).message);
     } finally {
       setPreparing(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -189,7 +197,7 @@ export function MentorChat({ linkId, otherName }: { linkId: string; otherName: s
       setMessages((prev) => (prev ?? []).filter((m) => m.id !== temp.id));
       setText(body);
       setPicked(image);
-      toast.show(r.error ?? tr("Không gửi được tin nhắn.", "Could not send the message."));
+      toast.fail(r.error ?? tr("Không gửi được tin nhắn.", "Could not send the message."));
       if (r.status === 400) void refresh();
       return;
     }
@@ -208,7 +216,7 @@ export function MentorChat({ linkId, otherName }: { linkId: string; otherName: s
         )}
         {error && <p className="text-center text-sm text-rose-700">{error}</p>}
         {messages === null && !error && <p className="text-center text-sm text-ink-500">{tr("Đang tải…", "Loading…")}</p>}
-        {messages?.length === 0 && <p className="py-6 text-center text-sm text-ink-500">{tr("Chưa có tin nhắn nào. Hãy gửi lời chào đầu tiên.", "No messages yet. Say hello.")}</p>}
+        {messages?.length === 0 && !error && <p className="py-6 text-center text-sm text-ink-500">{tr("Chưa có tin nhắn nào. Hãy gửi lời chào đầu tiên.", "No messages yet. Say hello.")}</p>}
         {messages?.map((m) => (
           <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
             <div className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${m.mine ? "bg-indigo-600 text-white" : "bg-slate-100 text-ink-900"} ${m.pending ? "opacity-60" : ""}`}>
