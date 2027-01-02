@@ -437,7 +437,7 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
               {generating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
             </button>
           ) : (
-            <button type="button" className="btn-primary flex-1 justify-center sm:flex-none" onClick={() => void once(generate)} disabled={generating || loadingWeek}>
+            <button type="button" className="btn-primary w-full justify-center whitespace-nowrap sm:w-auto" onClick={() => void once(generate)} disabled={generating || loadingWeek}>
               {generating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
               {generating ? tr("Đang tạo…", "Creating…") : tr("Tạo báo cáo", "Create report")}
             </button>

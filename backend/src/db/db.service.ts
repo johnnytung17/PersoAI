@@ -51,8 +51,10 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
     try {
       const dir = join(__dirname, '..', '..', 'db');
       await this.pool.query(readFileSync(join(dir, 'schema.sql'), 'utf8'));
-      const { rows } = await this.pool.query<{ n: string }>('SELECT COUNT(*) AS n FROM app_user');
-      if (Number(rows[0].n) === 0) {
+      // Only a new database gets the sample data. Once every account is deleted the courses are still there: loading it again
+      // would fail on them and keep the API offline, and would bring the sample accounts back.
+      const { rows } = await this.pool.query<{ used: boolean }>('SELECT EXISTS (SELECT 1 FROM app_user) OR EXISTS (SELECT 1 FROM course) AS used');
+      if (!rows[0].used) {
         await this.pool.query(readFileSync(join(dir, 'seed.sql'), 'utf8'));
         this.logger.log('Đã tạo bảng và nạp dữ liệu mẫu.');
       }

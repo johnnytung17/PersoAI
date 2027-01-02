@@ -1,6 +1,7 @@
 "use client";
 
 import { LangPicker } from "@/components/shell/LangToggle";
+import { LogoMark } from "@/components/shell/LogoMark";
 import { AlertCircle, ArrowRight, CheckCircle2, KeyRound, Lock, Mail } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -50,8 +51,9 @@ export function ForgotPasswordForm() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-white px-4 py-10 sm:px-8">
       <div className="w-full max-w-md">
-        <span className="mb-8 block text-[24px] font-bold tracking-tight text-indigo-600">
-          perso<span className="text-ink-900">AI</span>
+        <span className="mb-8 flex items-center gap-2.5 text-[24px] font-bold tracking-tight text-indigo-600">
+          <LogoMark className="h-9 w-9" />
+          <span>perso<span className="text-ink-900">AI</span></span>
         </span>
         <LangPicker />
         <h1 className="text-[28px] font-semibold tracking-tight text-ink-900">{tr("Quên mật khẩu", "Forgot password")}</h1>
