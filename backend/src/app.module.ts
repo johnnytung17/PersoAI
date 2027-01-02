@@ -7,6 +7,8 @@ import { AccountService } from './account/account.service';
 import { AuthController } from './auth/auth.controller';
 import { AccessGuard } from './auth/auth.guard';
 import { AuthService } from './auth/auth.service';
+import { GoogleAuthController } from './auth/google.controller';
+import { GoogleAuthService } from './auth/google.service';
 import { PasswordResetService } from './auth/password-reset.service';
 import { HealthController } from './health.controller';
 import { QaController } from './qa/qa.controller';
@@ -64,6 +66,7 @@ import { TeachService } from './study/teach.service';
   controllers: [
     HealthController,
     AuthController,
+    GoogleAuthController,
     AccountController,
     QaController,
     PlanController,
@@ -90,6 +93,7 @@ import { TeachService } from './study/teach.service';
     TranslateService,
     { provide: APP_INTERCEPTOR, useClass: TranslateInterceptor },
     AuthService,
+    GoogleAuthService,
     AccountService,
     PasswordResetService,
     DbService,

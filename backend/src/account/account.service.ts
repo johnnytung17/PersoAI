@@ -1,4 +1,4 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service';
 import { DataService } from '../data/data.service';
 import { DbService } from '../db/db.service';
@@ -81,7 +81,7 @@ export class AccountService {
   ) {}
 
   async export(userId: string): Promise<Record<string, unknown>> {
-    const [account] = await this.db.query('SELECT email, display_name, class_name, role, created_at, consent_at, email_verified_at, email_reminders, avatar FROM app_user WHERE id = $1', [userId]);
+    const [account] = await this.db.query('SELECT email, display_name, class_name, role, created_at, consent_at, email_verified_at, email_reminders, avatar, google_sub AS google_id FROM app_user WHERE id = $1', [userId]);
     if (!account) throw new UnauthorizedException('Tài khoản không còn tồn tại.');
     const out: Record<string, unknown> = { exportedAt: new Date().toISOString(), account };
     for (const [section, sql] of Object.entries(EXPORT)) out[section] = await this.db.query(sql, [userId]);
@@ -89,8 +89,11 @@ export class AccountService {
   }
 
   /** Everything or nothing: documents leave the search index first, then one transaction removes the rows. */
-  async remove(userId: string, password: unknown, ip: string): Promise<void> {
-    await this.auth.requirePassword(userId, password, ip);
+  async remove(userId: string, password: unknown, ip: string, googleConfirmed = false): Promise<void> {
+    const me = await this.auth.me(userId);
+    // A Google confirmation only stands in for a password the account does not have.
+    if (!me || me.hasPassword) await this.auth.requirePassword(userId, password, ip);
+    else if (!googleConfirmed) throw new BadRequestException('Hãy xác nhận bằng Google trước khi xoá tài khoản.');
     const docs = await this.db.query<{ name: string; course_id: string }>('SELECT DISTINCT name, course_id FROM document WHERE owner_id = $1', [userId]);
     await this.data.unindex(userId, docs, 'Chưa xoá được tài khoản vì dịch vụ AI không phản hồi để gỡ tài liệu của bạn. Dữ liệu trong tài khoản vẫn còn, hãy thử lại sau.');
     await this.db.tx(async (q) => {

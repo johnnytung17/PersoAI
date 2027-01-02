@@ -1,17 +1,18 @@
 "use client";
 
 import { AlertOctagon, CheckCircle2, Download, Loader2, Send, ShieldCheck, Trash2, XCircle } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { GoogleMark } from "@/components/auth/GoogleButton";
 import { FadeUp } from "@/components/ui/FadeUp";
 import { Modal } from "@/components/ui/Modal";
-import { apiOrError } from "@/lib/api";
+import { apiOrError, googleStartUrl } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
 import { privacyNotSent, privacySent } from "@/lib/mock";
 import { useLang } from "@/lib/i18n";
 
 export function PrivacyView() {
-  const { tr } = useLang();
-  const { logout } = useDemo();
+  const { tr, lang } = useLang();
+  const { logout, user } = useDemo();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -19,6 +20,23 @@ export function PrivacyView() {
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+
+  // Back from Google (?google=confirmed|wrong|…): an account without a password is confirmed there before deleting.
+  const [google, setGoogle] = useState<string | null>(null);
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("google");
+    if (!code) return;
+    setGoogle(code);
+    setConfirmOpen(true);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+  const needsGoogle = !user.hasPassword && google !== "confirmed";
+  const googleProblem =
+    google === "wrong"
+      ? tr("Đó không phải tài khoản Google của tài khoản PersoAI này.", "That is not the Google account of this PersoAI account.")
+      : google && google !== "confirmed"
+        ? tr("Chưa xác nhận được bằng Google. Bạn thử lại nhé.", "Could not confirm with Google. Please try again.")
+        : null;
 
   async function download() {
     setDownloading(true);
@@ -43,12 +61,13 @@ export function PrivacyView() {
 
   async function removeAccount(e: React.FormEvent) {
     e.preventDefault();
-    if (!password || deleting) return;
+    if ((user.hasPassword && !password) || needsGoogle || deleting) return;
     setDeleting(true);
     setDeleteError(null);
     const { data, error } = await apiOrError<{ ok: boolean }>("/account/delete", { method: "POST", body: { password } });
     setDeleting(false);
     if (!data) {
+      setGoogle(null); // the Google confirmation may have expired
       setPassword("");
       passwordRef.current?.focus();
       return setDeleteError(error ?? tr("Chưa xoá được tài khoản. Bạn thử lại nhé.", "Could not delete the account. Please try again."));
@@ -122,6 +141,9 @@ export function PrivacyView() {
           <h3 id="data-heading" className="text-base font-bold text-ink-900">
             {tr("Dữ liệu của bạn", "Your data")}
           </h3>
+          <p className="mt-1 text-sm text-ink-500">
+            {tr("Nếu dùng nút Google: PersoAI nhận email và tên từ Google, và lưu mã định danh tài khoản Google của bạn.", "If you use the Google button: PersoAI receives your email and name from Google and stores your Google account identifier.")}
+          </p>
           <div className="mt-4 flex flex-col gap-4 rounded-2xl bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-semibold text-ink-900">{tr("Tải bản sao dữ liệu", "Download a copy of your data")}</p>
@@ -168,7 +190,7 @@ export function PrivacyView() {
             <button type="button" className="btn-secondary" onClick={closeConfirm} disabled={deleting}>
               {tr("Huỷ", "Cancel")}
             </button>
-            <button type="submit" form="delete-account" className="btn-danger" disabled={!password || deleting}>
+            <button type="submit" form="delete-account" className="btn-danger" disabled={(user.hasPassword ? !password : needsGoogle) || deleting}>
               {deleting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Trash2 className="h-4 w-4" aria-hidden />}
               {deleting ? tr("Đang xoá…", "Deleting…") : tr("Xoá vĩnh viễn", "Delete forever")}
             </button>
@@ -179,19 +201,39 @@ export function PrivacyView() {
           {tr("Toàn bộ tài liệu đã tải lên, hồ sơ, các phiên bản kế hoạch, nhật ký học, lịch sử hỏi đáp và tin nhắn với mentor hoặc học viên (cả hai phía) sẽ bị xoá khỏi PersoAI. Chỉ còn lại số liệu chi phí AI, không gắn với bạn.", "All uploaded documents, your profile, plan versions, study logs, Q&A history and messages with your mentor or students (both sides) are deleted from PersoAI. Only AI cost figures remain, not linked to you.")}
         </p>
         <form id="delete-account" onSubmit={(e) => void removeAccount(e)} className="mt-4">
-          <label htmlFor="delete-password" className="text-sm font-semibold text-ink-700">
-            {tr("Nhập mật khẩu để xác nhận", "Enter your password to confirm")}
-          </label>
-          <input
-            id="delete-password"
-            ref={passwordRef}
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="field mt-1.5 w-full"
-            data-autofocus
-          />
+          {!user.hasPassword && (
+            <div className="space-y-2">
+              {needsGoogle ? (
+                <>
+                  <p className="text-sm text-ink-700">{tr("Tài khoản này đăng nhập bằng Google. Xác nhận lại bằng Google để xoá.", "This account signs in with Google. Confirm with Google again to delete it.")}</p>
+                  <a href={googleStartUrl("delete", lang)} className="btn-secondary w-full">
+                    <GoogleMark className="h-4 w-4" />
+                    {tr("Xác nhận bằng Google", "Confirm with Google")}
+                  </a>
+                </>
+              ) : (
+                <p className="text-sm font-medium text-emerald-700" role="status">{tr("Đã xác nhận bằng Google. Nút xoá dùng được trong 5 phút.", "Confirmed with Google. The delete button works for 5 minutes.")}</p>
+              )}
+              {googleProblem && <p className="text-sm font-medium text-rose-700" role="alert">{googleProblem}</p>}
+            </div>
+          )}
+          {user.hasPassword && (
+            <>
+            <label htmlFor="delete-password" className="text-sm font-semibold text-ink-700">
+              {tr("Nhập mật khẩu để xác nhận", "Enter your password to confirm")}
+            </label>
+            <input
+              id="delete-password"
+              ref={passwordRef}
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="field mt-1.5 w-full"
+              data-autofocus
+            />
+            </>
+          )}
           {deleteError && (
             <p className="mt-2 text-sm font-medium text-rose-700" role="alert">
               {deleteError}

@@ -822,3 +822,8 @@ UPDATE quiz_item q SET skill = COALESCE(q.skill, x.skill), place = COALESCE(q.pl
 UPDATE quiz_item SET status = 'retired'
  WHERE user_id IS NULL AND content_ref IS NULL AND status = 'active' AND stem = 'Trong thứ tự xử lý của một câu truy vấn, mệnh đề nào chạy ngay sau WHERE?'
    AND EXISTS (SELECT 1 FROM quiz_item WHERE content_ref = 'ch4-s2-q26' AND status = 'active');
+
+-- "Continue with Google": the account is found by Google's id (`sub`); one made that way has no password.
+ALTER TABLE app_user ALTER COLUMN password_hash DROP NOT NULL;
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS google_sub TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS app_user_google_sub ON app_user (google_sub);

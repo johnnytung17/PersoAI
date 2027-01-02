@@ -4,6 +4,7 @@ import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles
 import { LangPicker } from "@/components/shell/LangToggle";
 import { LogoMark } from "@/components/shell/LogoMark";
 import Link from "next/link";
+import { GoogleButton } from "@/components/auth/GoogleButton";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { authApi, type Role } from "@/lib/api";
@@ -85,6 +86,23 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     if (demo.session === "in" && !busy) router.replace("/");
   }, [demo.session, busy, router]);
 
+  // The server comes back here with ?google=<code> when signing in with Google did not work.
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  useEffect(() => {
+    setGoogleError(new URLSearchParams(window.location.search).get("google"));
+  }, []);
+  const googleMessage =
+    googleError === null
+      ? null
+      : googleError === "cancelled"
+        ? tr("Bạn đã huỷ đăng nhập bằng Google.", "You cancelled the Google sign-in.")
+        : googleError === "unverified"
+          ? tr("Google chưa xác minh email của tài khoản này.", "Google has not verified this account's email.")
+          : googleError === "other_google"
+            ? tr("Email này đã liên kết với một tài khoản Google khác.", "This email is already linked to another Google account.")
+            : tr("Không đăng nhập được bằng Google. Bạn thử lại nhé.", "Could not sign in with Google. Please try again.");
+  const shownError = error ?? googleMessage;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
@@ -161,10 +179,10 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           </p>
 
           <form onSubmit={submit} className="card mt-6 space-y-4 p-6" noValidate>
-            {error && (
+            {shownError && (
               <p role="alert" className="flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2.5 text-sm font-medium text-rose-700 ring-1 ring-rose-200">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                {error}
+                {shownError}
               </p>
             )}
             {!isLogin && (
@@ -236,6 +254,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               {busy ? tr("Đang xử lý…", "Working…") : isLogin ? tr("Đăng nhập", "Log in") : tr("Tạo tài khoản", "Create account")}
               <ArrowRight className="h-4 w-4" aria-hidden />
             </button>
+            <GoogleButton />
             {isLogin && (
               <p className="flex items-center justify-center gap-1.5 text-xs text-ink-400">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
