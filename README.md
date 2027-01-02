@@ -50,7 +50,7 @@ Open http://localhost:3000.
 
 ```powershell
 npm run beta                      # build and publish (npm run beta:fast skips the build)
-npm run invite -- a@example.com   # personal sign-up link
+npm run invite -- a@example.com   # emails a personal sign-up link (--no-mail: print only)
 npm run invite:list
 npm run stop                      # stop the app and take it off the Internet
 ```
