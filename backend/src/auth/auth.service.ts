@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { compare, hash } from 'bcryptjs';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { DbService } from '../db/db.service';
 import { StreakService } from '../streak/streak.service';
 import { badgeNeeded, parseAvatar } from './avatar';
+import { invitedEmail, inviteOnly, useInvite } from './beta';
 import { LoginThrottle, RateLimit } from './login-throttle';
 
 export const SESSION_COOKIE = 'persoai_session';
@@ -141,7 +142,7 @@ export class AuthService {
     await this.db.query('UPDATE app_user SET password_hash = $2, sessions_valid_from = $3 WHERE id = $1', [userId, await hash(password, BCRYPT_COST), new Date()]);
   }
 
-  async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown; lang?: unknown }, ip = '?'): Promise<AuthUser> {
+  async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown; lang?: unknown; invite?: unknown }, ip = '?'): Promise<AuthUser> {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const displayName = (typeof body.displayName === 'string' ? body.displayName.replace(/\s+/g, ' ').trim() : email.split('@')[0]).slice(0, 60);
@@ -150,6 +151,10 @@ export class AuthService {
     AuthService.checkPassword(password);
     if (this.taken.full(ip)) throw new HttpException('Bạn đã thử quá nhiều email đã có tài khoản. Hãy thử lại sau một giờ.', 429);
     if (body.consent !== true) throw new BadRequestException('Bạn cần đồng ý với điều khoản dữ liệu để tạo tài khoản.');
+    // Before the insert, so that someone without an invite learns nothing about which emails have an account.
+    if (inviteOnly() && (await invitedEmail(this.db, body.invite)) !== email) {
+      throw new ForbiddenException('PersoAI đang dùng thử theo lời mời. Hãy mở đúng link mời dành cho email này.');
+    }
     // A mentor account can only read students who accept its request (MentorService), so self-registration as mentor is safe.
     const role: Role = body.role === 'mentor' ? 'mentor' : 'student';
     const passwordHash = await hash(password, BCRYPT_COST);
@@ -163,6 +168,7 @@ export class AuthService {
       this.taken.add(ip);
       throw new ConflictException('Email này đã được đăng ký.');
     }
+    if (inviteOnly()) await useInvite(this.db, email);
     return this.toUser(rows[0], false);
   }
 

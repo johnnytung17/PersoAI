@@ -1,3 +1,4 @@
+import { clientIp, publicUrl } from '../auth/beta';
 import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Public } from '../auth/auth.guard';
@@ -33,7 +34,7 @@ private readonly actions: QuickActionsService,
 
   private allow(req: Request): boolean {
     const fwd = String(req.headers['cf-connecting-ip'] ?? req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
-    const ip = fwd || req.socket.remoteAddress || '?';
+    const ip = publicUrl() ? clientIp(req) : fwd || req.socket.remoteAddress || '?';
     const now = Date.now();
     const recent = (this.hits.get(ip) ?? []).filter((t) => now - t < 60_000);
     if (recent.length >= LIMIT_PER_MIN) return false;

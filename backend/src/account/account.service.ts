@@ -98,6 +98,7 @@ export class AccountService {
     await this.data.unindex(userId, docs, 'Chưa xoá được tài khoản vì dịch vụ AI không phản hồi để gỡ tài liệu của bạn. Dữ liệu trong tài khoản vẫn còn, hãy thử lại sau.');
     await this.db.tx(async (q) => {
       for (const sql of DELETE) await q(sql, [userId]);
+      await q('DELETE FROM beta_invite WHERE email = (SELECT email FROM app_user WHERE id = $1)', [userId]);
       await q('DELETE FROM app_user WHERE id = $1', [userId]);
     });
     this.logger.log(`Đã xoá tài khoản ${userId}`);

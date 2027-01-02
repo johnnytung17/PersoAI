@@ -2,10 +2,12 @@
 # Run:               powershell -ExecutionPolicy Bypass -File .\start-prod.ps1
 # Pin the demo date: powershell -ExecutionPolicy Bypass -File .\start-prod.ps1 -DemoToday 2026-11-05
 # Run again without building (code unchanged): add -SkipBuild
-# Stop: close the three windows it opens.
+# Invite-only beta on the Internet (Tailscale Funnel, signed in): add -Beta. Invites: backend\scripts\beta-invite.mjs
+# Stop: close the windows it opens. Closing the funnel window takes the app off the Internet.
 param(
   [ValidatePattern('^(\d{4}-\d{2}-\d{2})?$')][string]$DemoToday = '',
   [switch]$SkipBuild,
+  [switch]$Beta,
   [switch]$NoBrowser
 )
 
@@ -36,6 +38,18 @@ foreach ($p in @((Join-Path $be 'node_modules'), (Join-Path $fe 'node_modules'))
 $venvPython = Join-Path $ai '.venv\Scripts\python.exe'
 $python = if (Test-Path $venvPython) { $venvPython } else { 'python' }
 
+# The public address comes from Tailscale: https://<this computer>.<tailnet>.ts.net
+$publicUrl = ''
+$tailscale = $null
+if ($Beta) {
+  $tailscale = (Get-Command tailscale -ErrorAction SilentlyContinue).Source
+  if (-not $tailscale) { $tailscale = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe' }
+  if (-not (Test-Path $tailscale)) { Stop-WithMessage 'Chưa cài Tailscale (winget install Tailscale.Tailscale).' }
+  $name = (& $tailscale status --json | ConvertFrom-Json).Self.DNSName
+  if (-not $name) { Stop-WithMessage 'Tailscale chưa đăng nhập. Mở Tailscale, đăng nhập rồi thử lại.' }
+  $publicUrl = 'https://' + $name.TrimEnd('.')
+}
+
 # 2) PostgreSQL
 docker compose -f (Join-Path $root 'docker-compose.yml') up -d
 if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Không khởi động được PostgreSQL. Mở Docker Desktop rồi thử lại.' }
@@ -48,21 +62,33 @@ foreach ($i in 1..30) {
 if (-not $dbReady) { Stop-WithMessage 'PostgreSQL chưa sẵn sàng sau 60 giây.' }
 
 # 3) Build. The API address is written into the frontend at build time.
-$env:NEXT_PUBLIC_API_URL = 'http://localhost:4000'
+$apiUrl = if ($Beta) { 'same-origin' } else { 'http://localhost:4000' }
+$env:NEXT_PUBLIC_API_URL = $apiUrl
+$marker = Join-Path $fe '.next\persoai-api.txt'
 if (-not $SkipBuild) {
   npm --prefix $be run build
   if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Build backend lỗi.' }
   npm --prefix $fe run build
   if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Build frontend lỗi.' }
+  Set-Content -LiteralPath $marker -Value $apiUrl -Encoding ascii
 }
 if (-not (Test-Path (Join-Path $be 'dist\main.js')) -or -not (Test-Path (Join-Path $fe '.next\BUILD_ID'))) {
   Stop-WithMessage 'Chưa có bản build. Chạy lại không có -SkipBuild.'
 }
 
+$built = if (Test-Path $marker) { (Get-Content -LiteralPath $marker -TotalCount 1).Trim() } else { 'http://localhost:4000' }
+if ($built -ne $apiUrl) { Stop-WithMessage 'Bản build này dành cho chế độ khác. Chạy lại không có -SkipBuild.' }
+
 # 4) Environment of the three services. The date is the real one unless -DemoToday is given.
 $env:PORT = '4000'
 $env:PY_URL = 'http://localhost:5000'
 if ($DemoToday) { $env:DEMO_TODAY = $DemoToday } else { Remove-Item Env:DEMO_TODAY -ErrorAction SilentlyContinue }
+# Published only with -Beta; otherwise these are cleared so that an earlier beta run in this window leaves nothing behind.
+$betaEnv = @{ PUBLIC_URL = $publicUrl; BETA_INVITE = 'on'; APP_URL = $publicUrl; MAIL_ACTION_URL = $publicUrl; NODE_ENV = 'production'
+  GOOGLE_REDIRECT_URI = "$publicUrl/api/auth/google/callback" }
+foreach ($k in $betaEnv.Keys) {
+  if ($Beta) { Set-Item "Env:$k" $betaEnv[$k] } elseif ($env:PUBLIC_URL) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
+}
 $models = Join-Path $root 'data\models'
 if (-not $env:HF_HUB_OFFLINE -and (Test-Path "$models\models--BAAI--bge-m3") -and (Test-Path "$models\models--BAAI--bge-reranker-v2-m3")) { $env:HF_HUB_OFFLINE = '1' }
 
@@ -78,7 +104,11 @@ Wait-Url 'backend' 'http://localhost:4000/api/health' 120 { param($r) ($r.Conten
 Open-Service 'frontend :3000' $fe 'npm run start'
 Wait-Url 'frontend' 'http://localhost:3000' 60 { param($r) $r.StatusCode -eq 200 }
 
+# In its own window, not in the background: closing it takes the app off the Internet.
+if ($Beta) { Open-Service 'tailscale funnel' $root "& '$tailscale' funnel 3000" }
+
 Write-Host ''
+if ($Beta) { Write-Host "Địa chỉ beta (chỉ người được mời tạo được tài khoản): $publicUrl" -ForegroundColor Green }
 Write-Host 'PersoAI (production) đã sẵn sàng: http://localhost:3000' -ForegroundColor Green
 if ($DemoToday) { Write-Host "Ngày đang ghim: $DemoToday" -ForegroundColor Yellow }
 if (-not $NoBrowser) { Start-Process 'http://localhost:3000' }
