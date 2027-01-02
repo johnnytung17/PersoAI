@@ -6,6 +6,7 @@ import { DbService } from '../db/db.service';
 import { LlmClient } from '../llm/llm-client.service';
 import { draftWeek, type DraftTask } from './plan-draft';
 import { FIT_RULE, fitMinutes, tooLong, tooShort, weekSize } from './plan-fit';
+import { addMissing, chapterMistakes, COVER_RULE, milestoneFiles, outlineOf, outsideMilestone, rightChapters, rightMilestone, weakInside, weekSlots, type CoverChapter } from './plan-chapters';
 import { PlanValidatorService } from './plan-validator.service';
 import { chapterDocs, chapterNumbers, chaptersIn, courseChapters, withoutChapters } from '../quiz/chapters';
 import { courseSections, documentTopics, materialFor, subjectsOf, type CourseSection } from '../lessons/section-match';
@@ -17,9 +18,6 @@ import { findStart, freeRanges, placeTasks, subtract, toMin, toTime, totalMinute
 
 /** Added to PLAN_SYSTEM by the app only, so the prompt measured in RQ3 stays as it was. */
 const MATERIAL_RULE = '\n- "documentTopics" cho biết mỗi file trong "documents" nói về gì. Chọn material theo nội dung đó, không đoán theo tên file; không đặt nhiệm vụ về nội dung mà không file nào có.';
-
-/** Only for a milestone that names chapters. */
-const COVER_RULE = '\n- "mustCover" là các chương của cột mốc: mỗi chương phải có ít nhất một nhiệm vụ dùng một file của chương đó, không bỏ chương nào.';
 
 /** Only when the week already has work the student did. */
 const KEPT_RULE = '\n- "kept" là các nhiệm vụ được giữ nguyên trong kế hoạch tuần này ("done": đã làm xong). KHÔNG đưa chúng vào "tasks" và không xếp lại nội dung đã xong; chỉ xếp phần còn lại của cột mốc.';
@@ -139,18 +137,34 @@ export class PlanGeneratorService {
     const added = (await this.schedule.weekBudget(userId, weekStart)) !== null;
     const share = shares.size > 1 && !added ? Math.max(30, (shares.get(course) ?? left + keptMinutes) - keptMinutes) : left;
     const target = Math.min(Math.max(30, ms.target_minutes - keptMinutes), left, share);
-    const measured = await this.measuredWeaknesses(userId, course);
     await this.study.learnTopics(userId, course);
     const sections = await courseSections(this.db, userId, course);
-    const topics = documentTopics(sections);
     const keptDrafts = kept.map((t) => ({ date: t.date, time: null, minutes: t.minutes, title: t.title, output: '', criteria: '', material: t.material ?? '' }));
-    const cover = milestoneChapters(`${ms.topic ?? ''}. ${ms.output}`, docs).filter((c) => !kept.length || missingChapters([c.chapter], keptDrafts, sections, docs).length);
+    // A roadmap can name the wrong chapter too ("Chương 3: JOIN"): the plan follows the subject.
+    const { topic, output } = rightMilestone(ms, sections, docs);
+    const wanted = `${topic ?? ''}. ${output}`;
+    const chapters = milestoneChapters(wanted, docs);
+    // Chapters the student already worked on this week are still part of the week, but need no new task.
+    const cover = chapters.filter((c) => !kept.length || missingChapters([c.chapter], keptDrafts, sections, docs).length);
+    const named = chapters.map((c) => c.chapter);
+    const about = chapters.length ? milestoneFiles(wanted, chapters, sections) : null;
+    // A week about chapters only needs what those chapters teach.
+    const topics = documentTopics(about ? sections.filter((s) => about.includes(s.doc)) : sections);
+    const told = weakInside(String(profile.values.weaknesses ?? '').split(/[,;\n]/).map((w) => w.trim()).filter(Boolean), about, sections);
+    const weak = [
+      told.join(', '),
+      await this.measuredWeaknesses(userId, course, (names) => weakInside(names, about, sections)),
+    ];
 
     const missing = (list: DraftTask[]) => missingChapters(cover.map((c) => c.chapter), list, sections, docs);
 
     // PLN-04: the first draft plus at most 2 repairs, then code reduces the scope (plan-draft.ts, shared with the RQ3 harness).
     // With the validator switched off (RQ3 baseline) the first draft is kept as it is; its checks are still logged.
     const validate = useValidator ?? process.env.PLAN_VALIDATOR !== 'off';
+    const size = weekSize(target, profile.values.session_length_min, cover.length);
+    const slots = weekSlots(cover, size, told, sections);
+    const uncovered = (list: DraftTask[]) => cover.map((c) => c.chapter).filter((n) => missingChapters([n], list, sections, docs).length);
+    let filledIn: number[] = [];
     const draft = await draftWeek(this.validator, {
       baseDays,
       usable,
@@ -162,22 +176,31 @@ export class PlanGeneratorService {
       // Code has the last word on the hours: every task is moved into free time (the RQ3 harness does not pass this step).
       place: validate ? (tasks) => placeTasks(baseDays, usable, withMaterials(tasks, sections, docs), { date: now, minute: toMin(appNow().slice(11, 16)) }) : undefined,
       // The week also has to match the minutes of its milestone: asked for once, then cut by code.
-      gaps: (tasks) => [...missing(tasks), ...(validate ? [tooLong(tasks, target), tooShort(tasks)].filter((x): x is string => x !== null) : [])],
-      fit: validate ? (tasks) => (tooLong(tasks, target) || tooShort(tasks) ? fitMinutes(tasks, target, `${ms.topic ?? ''} ${ms.output}`, (list) => missing(list).length <= missing(tasks).length) : tasks) : undefined,
+      gaps: (tasks) => [...missing(tasks), ...(validate ? [...chapterMistakes(tasks, named, sections, docs), ...outsideMilestone(tasks, about, chapters, sections), tooLong(tasks, target), tooShort(tasks)].filter((x): x is string => x !== null) : [])],
+      hints: (tasks) => (validate && missing(tasks).length ? [outlineOf(slots)] : []),
+      fit: validate
+        ? (drafted) => {
+            const fixed = rightChapters(drafted, named, sections, docs);
+            const filled = addMissing(fixed, cover, uncovered, told, sections);
+            filledIn = filled.added;
+            const tasks = filled.tasks.some((t, i) => t !== drafted[i]) ? filled.tasks : drafted;
+            return tooLong(tasks, target) || tooShort(tasks) ? fitMinutes(tasks, target, wanted, (list) => missing(list).length <= missing(tasks).length) : tasks;
+          }
+        : undefined,
       payload: {
         course: course,
         goal: { output: goal.output, deadline: goal.deadline },
-        milestone: { week: ms.week_index, topic: ms.topic, output: ms.output, check: ms.verify_method },
+        milestone: { week: ms.week_index, topic, output, check: ms.verify_method },
         targetMinutes: target,
-        ...(validate ? weekSize(target, profile.values.session_length_min, cover.length) : {}),
+        ...(validate ? size : {}),
         budgetMinutes: left,
         sessionLengthMin: profile.values.session_length_min,
         preferredTimes: profile.values.preferred_times,
-        weaknesses: [profile.values.weaknesses, measured].filter(Boolean).join('; ') || null,
+        weaknesses: weak.filter(Boolean).join('; ') || null,
         learningStyle: profile.values.learning_style,
         documents: docs.map((d) => d.name),
         ...(topics ? { documentTopics: topics } : {}),
-        ...(cover.length ? { mustCover: cover } : {}),
+        ...(cover.length ? { mustCover: cover, slots } : {}),
         ...(kept.length ? { kept: kept.map((t) => ({ date: t.date, title: t.title, minutes: t.minutes, done: t.status === 'done' })) } : {}),
         days: dayInfos.filter((d) => d.usable).map((d) => ({ date: d.date, weekday: d.weekday, busy: d.busy })),
       },
@@ -185,6 +208,7 @@ export class PlanGeneratorService {
     });
     const { tasks, attempts, problems, fallbackNote } = draft;
     if (!tasks.length) throw new BadGatewayException('AI chưa xếp được nhiệm vụ hợp lệ. Bạn thử lại nhé.');
+    const filled = filledIn.filter((n) => !uncovered(tasks).includes(n)); // only what is really in the plan
     if (validate) await this.findMaterials(userId, course, tasks, sections, docs);
 
     await this.db.tx(async (q) => {
@@ -193,7 +217,7 @@ export class PlanGeneratorService {
       const [{ max }] = await q<{ max: number | null }>(`SELECT MAX(version) AS max FROM plan WHERE goal_id = $1 AND week_start = $2`, [goal.id, weekStart]);
       const [plan] = await q<{ id: number }>(
         `INSERT INTO plan (goal_id, version, profile_version_id, status, week_start, budget_minutes, note) VALUES ($1, $2, $3, 'draft', $4, $5, $6) RETURNING id`,
-        [goal.id, (max ?? 0) + 1, profile.id, weekStart, budget, `AI soạn từ cột mốc tuần ${ms.week_index} của lộ trình (${ddmm(weekStart)})${keep ? ` · Giữ lại ${keep.tasks.length} nhiệm vụ đã làm, đã bỏ lỡ hoặc đã hẹn làm bù` : ''}${validate ? '' : ' · validator tắt (thí nghiệm RQ3)'}${fallbackNote}`],
+        [goal.id, (max ?? 0) + 1, profile.id, weekStart, budget, `AI soạn từ cột mốc tuần ${ms.week_index} của lộ trình (${ddmm(weekStart)})${keep ? ` · Giữ lại ${keep.tasks.length} nhiệm vụ đã làm, đã bỏ lỡ hoặc đã hẹn làm bù` : ''}${validate ? '' : ' · validator tắt (thí nghiệm RQ3)'}${fallbackNote}${filled.length ? ` · AI bỏ sót chương ${filled.join(', ')}, code đã thêm nhiệm vụ ôn chương đó` : ''}`],
       );
       for (const t of tasks) {
         const [row] = await q<{ id: number }>(
@@ -235,8 +259,10 @@ export class PlanGeneratorService {
   }
 
   /** Topics the student answers badly (last 28 days), so the plan gives them time. Text for the prompt; null when there is none. */
-  private async measuredWeaknesses(userId: string, course: string): Promise<string | null> {
-    const weak = (await this.insights.topics(userId, course)).filter((t) => t.level === 'weak').slice(0, 5);
+  private async measuredWeaknesses(userId: string, course: string, only: (names: string[]) => string[]): Promise<string | null> {
+    const all = (await this.insights.topics(userId, course)).filter((t) => t.level === 'weak');
+    const inside = new Set(only(all.map((t) => t.topic)));
+    const weak = all.filter((t) => inside.has(t.topic)).slice(0, 5);
     return weak.length ? `Kết quả làm bài cho thấy cần ôn: ${weak.map((t) => `${t.topic} (đúng ${t.quiz.correct}/${t.quiz.total} câu)`).join(', ')}` : null;
   }
 }
@@ -255,7 +281,7 @@ export function withMaterials(tasks: DraftTask[], sections: CourseSection[], doc
 }
 
 /** The chapters a milestone names, with their files; only those the course has documents for. */
-export function milestoneChapters(milestone: string, docs: { id: number; name: string }[]): { chapter: number; files: string[] }[] {
+export function milestoneChapters(milestone: string, docs: { id: number; name: string }[]): CoverChapter[] {
   const available = courseChapters(docs);
   return chaptersIn(milestone, available)
     .filter((n) => available.includes(n))

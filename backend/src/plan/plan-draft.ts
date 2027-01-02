@@ -20,6 +20,8 @@ export type DraftInput = {
   place?: (tasks: DraftTask[]) => DraftTask[];
   /** What the draft leaves out of the milestone (app only; not part of the RQ3 measurements). Sent back once, never blocks a plan. */
   gaps?: (tasks: DraftTask[]) => string[];
+  /** How to close those gaps: goes to the model with them, never into the note of the plan (app only). */
+  hints?: (tasks: DraftTask[]) => string[];
   /** Cuts a week that is still longer than its milestone after the model was asked (app only; not part of the RQ3 measurements). */
   fit?: (tasks: DraftTask[]) => DraftTask[];
   /** Calls the LLM with the system prompt and the <data> block; returns the parsed JSON. */
@@ -113,7 +115,7 @@ export async function draftWeek(validator: PlanValidatorService, input: DraftInp
     const r = checkDraft(validator, input, tasks);
     attempts.push({ attempt: attempt + 1, checks: r.checks });
     problems = r.problems;
-    gaps = input.gaps?.(tasks) ?? [];
+    gaps = [...(input.gaps?.(tasks) ?? []), ...(input.hints?.(tasks) ?? [])];
     if (problems.length) continue;
     if (!gaps.length || passed) break; // one repair for what was left out, no more
     passed = tasks;
