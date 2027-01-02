@@ -25,7 +25,7 @@ export const demoAccounts: Record<AccountId, { label: string; email: string }> =
 };
 export const DEMO_PASSWORD = "demo1234";
 
-export type Profile = { name: string; className: string; initials: string; email: string; avatar: string | null };
+export type Profile = { name: string; className: string; initials: string; email: string; avatar: string | null; hasPassword: boolean };
 
 const EMPTY: Setup = { survey: false, course: false, roadmap: false, plan: false };
 const setupKey = (id: string) => `persoai.setup.${id}`;
@@ -33,7 +33,7 @@ const setupKey = (id: string) => `persoai.setup.${id}`;
 /** loading: asking /auth/me · in: valid session · out: not logged in or expired (AUTH-02) · offline: the server did not answer, so unknown. */
 export type SessionState = "loading" | "in" | "out" | "offline";
 
-const GUEST: Profile = { name: "", className: "", initials: "?", email: "", avatar: null };
+const GUEST: Profile = { name: "", className: "", initials: "?", email: "", avatar: null, hasPassword: true };
 
 type Ctx = {
   session: SessionState;
@@ -86,7 +86,7 @@ function writeSetup(id: string, s: Setup) {
 
 function toProfile(u: AuthUser, lang: Lang): Profile {
   const name = personName(u.displayName, lang);
-  return { name, className: u.className ?? "", initials: (name.trim()[0] ?? "?").toUpperCase(), email: u.email, avatar: u.avatar ?? null };
+  return { name, className: u.className ?? "", initials: (name.trim()[0] ?? "?").toUpperCase(), email: u.email, avatar: u.avatar ?? null, hasPassword: u.hasPassword !== false };
 }
 
 export function DemoProvider({ children }: { children: React.ReactNode }) {

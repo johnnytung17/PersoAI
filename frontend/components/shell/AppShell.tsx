@@ -422,7 +422,7 @@ function BottomNav({ pathname }: { pathname: string }) {
 }
 
 const AUTH_ROUTES = ["/dang-nhap", "/dang-ky", "/quen-mat-khau"];
-const AUTH_TITLES: Record<string, Pair> = { "/dang-nhap": ["Đăng nhập", "Log in"], "/dang-ky": ["Đăng ký", "Sign up"], "/quen-mat-khau": ["Quên mật khẩu", "Forgot password"] };
+const AUTH_TITLES: Record<string, Pair> = { "/dang-nhap": ["Đăng nhập", "Log in"], "/dang-ky": ["Đăng ký", "Sign up"], "/quen-mat-khau": ["Quên mật khẩu", "Forgot password"], "/dang-ky/google": ["Hoàn tất tài khoản", "Finish your account"], "/dang-nhap/lien-ket": ["Liên kết Google", "Link Google"] };
 
 const NOT_FOUND: Pair = ["Không tìm thấy trang", "Page not found"];
 

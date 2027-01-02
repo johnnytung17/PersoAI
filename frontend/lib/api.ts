@@ -174,7 +174,10 @@ export async function apiOrError<T>(path: string, init?: { method?: string; body
 /* ---------- Login (AUTH-01..03) ---------- */
 
 export type Role = "student" | "mentor";
-export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null; lang: Lang };
+export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null; lang: Lang; hasPassword: boolean };
+
+/** Where the browser goes to sign in with Google ("delete": confirm an account deletion). */
+export const googleStartUrl = (intent: "login" | "delete", lang: Lang) => `${API_URL}/api/auth/google/start?intent=${intent}&lang=${lang}`;
 /** offline: the server did not answer or failed (5xx), so nothing is known about the session. */
 type AuthResult = { user: AuthUser | null; error: string | null; offline?: boolean };
 
