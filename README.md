@@ -32,8 +32,16 @@ The backend and ai-service share a key in `data/ai-service.key`, created at the 
 
 ## Run
 
+Development (all services in one terminal, stop with Ctrl+C):
+
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\start.ps1
+npm run dev
+```
+
+Production build on this computer (opens one window per service; add `-SkipBuild` to reuse the last build):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-prod.ps1
 ```
 
 Open http://localhost:3000.
