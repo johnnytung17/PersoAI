@@ -16,6 +16,10 @@ data/corpus/uploads.jsonl
 .env
 !.env.example
 data/ai-service.key
+data/auth.key
+
+# daily database copies (personal data)
+data/backup/
 
 # python
 *.pyc

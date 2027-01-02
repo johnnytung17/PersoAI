@@ -17,6 +17,8 @@ import { PlanController } from './plan/plan.controller';
 import { PlanGeneratorService } from './plan/plan-generator.service';
 import { PlanValidatorService } from './plan/plan-validator.service';
 import { BadInputFilter } from './common/bad-input.filter';
+import { JobsController, LongRequestInterceptor } from './common/long-request';
+import { BackupService } from './db/backup.service';
 import { DbService } from './db/db.service';
 import { DataController } from './data/data.controller';
 import { DataService } from './data/data.service';
@@ -86,11 +88,13 @@ import { TeachService } from './study/teach.service';
     AchievementsController,
     TeachController,
     LessonController,
+    JobsController,
   ],
   providers: [
     { provide: APP_FILTER, useClass: BadInputFilter },
     { provide: APP_GUARD, useClass: AccessGuard },
     TranslateService,
+    { provide: APP_INTERCEPTOR, useClass: LongRequestInterceptor }, // first = outermost: the stored result is the finished one
     { provide: APP_INTERCEPTOR, useClass: TranslateInterceptor },
     AuthService,
     GoogleAuthService,
@@ -127,6 +131,7 @@ import { TeachService } from './study/teach.service';
     AchievementsService,
     TeachService,
     LessonService,
+    BackupService,
   ],
 })
 export class AppModule {}

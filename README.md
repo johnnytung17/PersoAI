@@ -55,4 +55,5 @@ npm run invite:list
 npm run stop                      # stop the app and take it off the Internet
 ```
 
+The computer stays awake while the tunnel window is open, and the database is copied once a day to `data/backup/` (14 days kept).
 `npm run tunnel` reopens only the Cloudflare tunnel of a beta that is already running. The public address is `BETA_DOMAIN` in `backend/.env` (see `start-prod.ps1`).

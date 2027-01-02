@@ -18,7 +18,7 @@
     "beta": "npm run prod -- -Beta",
     "beta:fast": "npm run prod -- -Beta -SkipBuild",
     "stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stop-prod.ps1",
-    "tunnel": "cloudflared tunnel --no-autoupdate run --url http://127.0.0.1:3000 persoai",
+    "tunnel": "powershell -NoProfile -ExecutionPolicy Bypass -Command \". ./scripts/keep-awake.ps1; cloudflared tunnel --no-autoupdate run --url http://127.0.0.1:3000 persoai\"",
     "invite": "node backend/scripts/beta-invite.mjs add",
     "invite:list": "node backend/scripts/beta-invite.mjs list",
     "invite:remove": "node backend/scripts/beta-invite.mjs remove"

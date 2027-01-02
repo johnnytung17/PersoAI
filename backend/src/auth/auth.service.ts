@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
-import { compare, hash } from 'bcryptjs';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
+import { keyFile } from '../common/key-file';
 import { DbService } from '../db/db.service';
 import { StreakService } from '../streak/streak.service';
 import { badgeNeeded, parseAvatar } from './avatar';
 import { invitedEmail, inviteOnly, useInvite } from './beta';
 import { isCommonPassword } from './common-passwords';
 import { LoginThrottle, RateLimit } from './login-throttle';
+import { checkHash, hashPassword } from './password-hash';
 
 export const SESSION_COOKIE = 'persoai_session';
 /** Session expires after 8 hours of inactivity (NFR-08); each valid request extends it by 8 more hours. */
@@ -38,14 +39,20 @@ export class AuthService {
     private readonly db: DbService,
     private readonly streak: StreakService,
   ) {
-    // The session signing key lives only in an environment variable (NFR-07). If missing, a random one is generated: all sessions become invalid on restart.
-    const fromEnv = process.env.AUTH_SECRET;
-    if (fromEnv && fromEnv.length >= 16) {
-      this.secret = Buffer.from(fromEnv, 'utf8');
-    } else {
-      this.secret = randomBytes(32);
-      this.logger.warn('Chưa đặt AUTH_SECRET (≥ 16 ký tự): dùng khoá ngẫu nhiên, phiên sẽ mất khi khởi động lại backend.');
+    // The session signing key never goes into git (NFR-07): AUTH_SECRET, otherwise data/auth.key, so sessions survive a restart.
+    let key = process.env.AUTH_SECRET ?? '';
+    if (key.length < 16) {
+      try {
+        key = keyFile('auth.key');
+      } catch {
+        key = '';
+      }
     }
+    if (key.length < 16) {
+      key = randomBytes(32).toString('hex');
+      this.logger.warn('Không đọc hoặc ghi được data/auth.key: dùng khoá ngẫu nhiên, phiên sẽ mất khi khởi động lại backend.');
+    }
+    this.secret = Buffer.from(key, 'utf8');
   }
 
   /* ---------- Session: HMAC-SHA256 signed cookie, in the form base64url(payload).signature ---------- */
@@ -141,7 +148,7 @@ export class AuthService {
 
   async setPassword(userId: string, password: string): Promise<void> {
     // The app's clock, the same one that stamps sessions (the database container may drift).
-    await this.db.query('UPDATE app_user SET password_hash = $2, sessions_valid_from = $3 WHERE id = $1', [userId, await hash(password, BCRYPT_COST), new Date()]);
+    await this.db.query('UPDATE app_user SET password_hash = $2, sessions_valid_from = $3 WHERE id = $1', [userId, await hashPassword(password, BCRYPT_COST, userId), new Date()]);
   }
 
   async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown; lang?: unknown; invite?: unknown }, ip = '?'): Promise<AuthUser> {
@@ -159,7 +166,7 @@ export class AuthService {
     }
     // A mentor account can only read students who accept its request (MentorService), so self-registration as mentor is safe.
     const role: Role = body.role === 'mentor' ? 'mentor' : 'student';
-    const passwordHash = await hash(password, BCRYPT_COST);
+    const passwordHash = await hashPassword(password, BCRYPT_COST, ip);
     const id = `u-${randomUUID().slice(0, 8)}`;
     const rows = await this.db.query<UserRow>(
       `INSERT INTO app_user (id, email, password_hash, display_name, consent_at, role, lang) VALUES ($1, $2, $3, $4, now(), $5, $6)
@@ -189,7 +196,7 @@ export class AuthService {
     const [row] = await this.db.query<{ email: string; password_hash: string | null }>('SELECT email, password_hash FROM app_user WHERE id = $1', [userId]);
     if (!row) throw new UnauthorizedException('Tài khoản không còn tồn tại.');
     this.guard(row.email, ip);
-    const ok = !!row.password_hash && (await compare(typeof password === 'string' ? password : '', row.password_hash).catch(() => false));
+    const ok = !!row.password_hash && (await checkHash(typeof password === 'string' ? password : '', row.password_hash, ip));
     // 400, not 401: the session is still valid, and the browser treats a 401 as "logged out".
     if (!ok) throw new BadRequestException('Mật khẩu không đúng.');
     this.throttle.success(row.email, ip);
@@ -201,7 +208,7 @@ export class AuthService {
     if (!email || !password) throw new BadRequestException('Hãy nhập email và mật khẩu.'); // not a guess: does not count as one
     this.guard(email, ip);
     const [row] = await this.db.query<UserRow>('SELECT * FROM app_user WHERE email = $1', [email]);
-    const ok = await compare(password, row?.password_hash ?? DUMMY_HASH).catch(() => false);
+    const ok = await checkHash(password, row?.password_hash ?? DUMMY_HASH, ip);
     if (!row?.password_hash || !ok) throw new UnauthorizedException('Email hoặc mật khẩu không đúng.');
     this.throttle.success(email, ip);
     return this.toUser(row, await this.hasProfile(row.id));
