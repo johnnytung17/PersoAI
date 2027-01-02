@@ -72,6 +72,8 @@ export type KeptTask = { id: number; date: string; start_time: string | null; mi
 type PlanRow = { id: number; goal_id: number; version: number; status: string; week_start: string; budget_minutes: number; note: string | null; created_at: Date };
 
 const MAX_TASK_TITLE = 200;
+/** Documents of one account, all courses together (each is at most 20 MB). */
+const MAX_DOCUMENTS = 50;
 const CUT_OFF = 'Việc xử lý bị ngắt giữa chừng nên chưa lập chỉ mục xong. Hãy xoá rồi tải lại tài liệu.';
 
 @Injectable()
@@ -918,6 +920,8 @@ export class DataService {
       );
       if (dup.some((d) => d.shared)) throw new BadRequestException('Tài liệu này đã có sẵn trong môn học, không cần tải lên.');
       if (dup.length) throw new BadRequestException('Đã có tài liệu cùng tên. Hãy xoá bản cũ trước khi tải lại.');
+      const [{ n }] = await this.db.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM document WHERE owner_id = $1 AND status <> 'failed'`, [userId]);
+      if (n >= MAX_DOCUMENTS) throw new BadRequestException(`Mỗi tài khoản lưu tối đa ${MAX_DOCUMENTS} tài liệu. Hãy xoá bớt tài liệu cũ trước khi tải thêm.`);
       const [created] = await this.db.query<{ id: number }>(
         `INSERT INTO document (owner_id, course_id, name, kind, status) VALUES ($1, $2, $3, $4, 'processing') RETURNING id`,
         [userId, course, name, kind],
