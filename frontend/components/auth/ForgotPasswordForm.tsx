@@ -109,7 +109,7 @@ export function ForgotPasswordForm() {
                     <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden />
                     <input id="fp-pass" type="password" required autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className={`${input} pl-10`} />
                   </div>
-                  <p className="mt-1 text-xs text-ink-400">{tr("Ít nhất 8 ký tự.", "At least 8 characters.")}</p>
+                  <p className="mt-1 text-xs text-ink-400">{tr("Ít nhất 8 ký tự, tránh mật khẩu phổ biến như 12345678.", "At least 8 characters, not a common one like 12345678.")}</p>
                 </div>
                 <div>
                   <label htmlFor="fp-confirm" className="text-sm font-semibold text-ink-700">{tr("Nhập lại mật khẩu mới", "Confirm new password")}</label>

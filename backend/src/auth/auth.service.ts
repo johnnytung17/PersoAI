@@ -5,6 +5,7 @@ import { DbService } from '../db/db.service';
 import { StreakService } from '../streak/streak.service';
 import { badgeNeeded, parseAvatar } from './avatar';
 import { invitedEmail, inviteOnly, useInvite } from './beta';
+import { isCommonPassword } from './common-passwords';
 import { LoginThrottle, RateLimit } from './login-throttle';
 
 export const SESSION_COOKIE = 'persoai_session';
@@ -130,6 +131,7 @@ export class AuthService {
   /** Same rule for registration and for a reset. bcrypt only uses the first 72 bytes, so longer passwords are rejected instead of silently truncated. */
   static checkPassword(password: string): void {
     if (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) throw new BadRequestException('Mật khẩu cần từ 8 đến 72 ký tự.');
+    if (isCommonPassword(password)) throw new BadRequestException('Mật khẩu này quá phổ biến, dễ bị đoán. Hãy chọn mật khẩu khác.');
   }
 
   static checkName(name: string): void {

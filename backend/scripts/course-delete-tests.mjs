@@ -34,8 +34,8 @@ const deadline = new Date(Date.now() + 28 * 864e5).toISOString().slice(0, 10);
 try {
   const a = client();
   const b = client();
-  await a.call('POST', '/auth/register', { email: EMAILS[0], password: 'matkhau123', displayName: 'A', consent: true });
-  await b.call('POST', '/auth/register', { email: EMAILS[1], password: 'matkhau123', displayName: 'B', consent: true });
+  await a.call('POST', '/auth/register', { email: EMAILS[0], password: 'matkhau-thu-123', displayName: 'A', consent: true });
+  await b.call('POST', '/auth/register', { email: EMAILS[1], password: 'matkhau-thu-123', displayName: 'B', consent: true });
   const uid = (e) => psql(`SELECT id FROM app_user WHERE email = '${e}'`);
   const [ua, ub] = [uid(EMAILS[0]), uid(EMAILS[1])];
 

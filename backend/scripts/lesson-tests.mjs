@@ -100,8 +100,8 @@ try {
   const it = client();
   const biz = client();
   check('chưa đăng nhập → 401', (await client().call('GET', list)).status === 401 && (await send(client())).status === 401);
-  await it.call('POST', '/auth/register', { email: EMAILS[0], password: 'matkhau123', displayName: 'CNTT', consent: true });
-  await biz.call('POST', '/auth/register', { email: EMAILS[1], password: 'matkhau123', displayName: 'QTKD', consent: true });
+  await it.call('POST', '/auth/register', { email: EMAILS[0], password: 'matkhau-thu-123', displayName: 'CNTT', consent: true });
+  await biz.call('POST', '/auth/register', { email: EMAILS[1], password: 'matkhau-thu-123', displayName: 'QTKD', consent: true });
   check('chưa có môn CSDL → không thấy bài', (await biz.call('GET', list)).json?.lessons?.length === 0);
   check('chưa có môn CSDL → không gửi được bài viết', (await send(biz)).status === 404);
   await it.call('POST', '/courses', { name: 'Cơ sở dữ liệu' });

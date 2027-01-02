@@ -111,15 +111,15 @@ async function main() {
 
   // Register
   const reg = client();
-  check('Đăng ký: email sai định dạng → 400', (await reg.call('POST', '/auth/register', { email: 'abc', password: 'matkhau123', consent: true })).status === 400);
+  check('Đăng ký: email sai định dạng → 400', (await reg.call('POST', '/auth/register', { email: 'abc', password: 'matkhau-thu-123', consent: true })).status === 400);
   check('Đăng ký: mật khẩu < 8 ký tự → 400', (await reg.call('POST', '/auth/register', { email: NEW_EMAIL, password: '1234567', consent: true })).status === 400);
-  check('Đăng ký: chưa đồng ý điều khoản → 400', (await reg.call('POST', '/auth/register', { email: NEW_EMAIL, password: 'matkhau123' })).status === 400);
-  check('Đăng ký: email đã có (Tùng) → 409', (await reg.call('POST', '/auth/register', { email: 'tung@persoai.demo', password: 'matkhau123', consent: true })).status === 409);
-  const created = await reg.call('POST', '/auth/register', { email: NEW_EMAIL, password: 'matkhau123', displayName: 'Người thử', consent: true });
+  check('Đăng ký: chưa đồng ý điều khoản → 400', (await reg.call('POST', '/auth/register', { email: NEW_EMAIL, password: 'matkhau-thu-123' })).status === 400);
+  check('Đăng ký: email đã có (Tùng) → 409', (await reg.call('POST', '/auth/register', { email: 'tung@persoai.demo', password: 'matkhau-thu-123', consent: true })).status === 409);
+  const created = await reg.call('POST', '/auth/register', { email: NEW_EMAIL, password: 'matkhau-thu-123', displayName: 'Người thử', consent: true });
   check('Đăng ký hợp lệ → 201, có phiên luôn', created.status === 201 && Boolean(reg.cookie), `status ${created.status}`);
   const stored = psql(`SELECT password_hash FROM app_user WHERE email = '${NEW_EMAIL}'`);
-  check('CSDL chỉ có bcrypt hash, không có mật khẩu gốc (AUTH-01, NFR-07)', /^\$2[aby]\$12\$.{53}$/.test(stored) && !stored.includes('matkhau123'), stored.slice(0, 7) + '…');
-  const relogin = await client().call('POST', '/auth/login', { email: NEW_EMAIL, password: 'matkhau123' });
+  check('CSDL chỉ có bcrypt hash, không có mật khẩu gốc (AUTH-01, NFR-07)', /^\$2[aby]\$12\$.{53}$/.test(stored) && !stored.includes('matkhau-thu-123'), stored.slice(0, 7) + '…');
+  const relogin = await client().call('POST', '/auth/login', { email: NEW_EMAIL, password: 'matkhau-thu-123' });
   check('Đăng nhập lại bằng tài khoản vừa tạo → 200', relogin.status === 200);
   check('Người mới: hồ sơ trống (hasProfile = false), không có dữ liệu', (await reg.call('GET', '/auth/me')).json?.user?.hasProfile === false);
 

@@ -59,8 +59,8 @@ console.log('\n## Qua API (tài khoản tạm)');
 try {
   const biz = client();
   const it = client();
-  await biz.call('POST', '/auth/register', { email: EMAILS[0], password: 'matkhau123', displayName: 'QTKD', consent: true });
-  await it.call('POST', '/auth/register', { email: EMAILS[1], password: 'matkhau123', displayName: 'CNTT', consent: true });
+  await biz.call('POST', '/auth/register', { email: EMAILS[0], password: 'matkhau-thu-123', displayName: 'QTKD', consent: true });
+  await it.call('POST', '/auth/register', { email: EMAILS[1], password: 'matkhau-thu-123', displayName: 'CNTT', consent: true });
 
   check('Tài khoản mới: không thấy môn CSDL', !hasCsdl((await biz.call('GET', '/courses')).json));
   // What SurveyView sends for the courses extracted from the narrative.
