@@ -167,7 +167,7 @@ export function PrivacyView() {
           <div className="mt-3 flex flex-col gap-4 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-semibold text-rose-800">{tr("Vùng nguy hiểm", "Danger zone")}</p>
-              <p className="text-sm text-rose-700/80">{tr("Xoá vĩnh viễn tài khoản, tài liệu, kế hoạch và nhật ký.", "Permanently delete your account, documents, plans and logs.")}</p>
+              <p className="text-sm text-rose-700/80">{tr("Xoá vĩnh viễn tài khoản, tài liệu, kế hoạch và nhật ký. Bản sao lưu hằng ngày của máy chủ còn giữ dữ liệu tối đa 14 ngày.", "Permanently delete your account, documents, plans and logs. The server's daily backups keep the data for up to 14 more days.")}</p>
             </div>
             <button type="button" className="btn-danger shrink-0" onClick={() => setConfirmOpen(true)}>
               <Trash2 className="h-4 w-4" aria-hidden />

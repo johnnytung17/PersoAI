@@ -8,7 +8,8 @@ import { TranslateService } from './translate.service';
 
 // Left as they are: sign-in (no user yet, the pages translate those messages), the assistant chat (answers in the language
 // already), the mentor chat and the study log (private, never sent to the model), data export and the public email pages.
-const UNTOUCHED = /^\/api\/(auth|qa|chat|account|logs|q|health)(\/|$)|\/page\/\d+$/;
+// /jobs hands over an answer that was already translated.
+const UNTOUCHED = /^\/api\/(auth|qa|chat|account|logs|q|health|jobs)(\/|$)|\/page\/\d+$/;
 // The lesson content is shown as written (it has code and SQL in it); only its error messages are translated.
 const VERBATIM = /^\/api\/lessons(\/|$)/;
 // Under /mentor, "name" is a person.

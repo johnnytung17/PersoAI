@@ -6,6 +6,7 @@
 # Address: BETA_DOMAIN in backend\.env served by the Cloudflare tunnel "persoai" (create it once: cloudflared tunnel login,
 # tunnel create persoai, tunnel route dns persoai <domain>); without BETA_DOMAIN, Tailscale Funnel (signed in).
 # Stop: close the windows it opens. Closing the tunnel or funnel window takes the app off the Internet.
+# With -Beta the computer does not go to sleep while that window is open, and the database is copied once a day to data\backup.
 param(
   [ValidatePattern('^(\d{4}-\d{2}-\d{2})?$')][string]$DemoToday = '',
   [switch]$SkipBuild,
@@ -105,6 +106,7 @@ $env:PY_URL = 'http://localhost:5000'
 if ($DemoToday) { $env:DEMO_TODAY = $DemoToday } else { Remove-Item Env:DEMO_TODAY -ErrorAction SilentlyContinue }
 # Published only with -Beta; otherwise these are cleared so that an earlier beta run in this window leaves nothing behind.
 $betaEnv = @{ PUBLIC_URL = $publicUrl; BETA_INVITE = 'on'; APP_URL = $publicUrl; MAIL_ACTION_URL = $publicUrl; NODE_ENV = 'production'
+  BACKUP_DIR = (Join-Path $root 'data\backup')
   GOOGLE_REDIRECT_URI = "$publicUrl/api/auth/google/callback" }
 foreach ($k in $betaEnv.Keys) {
   if ($Beta) { Set-Item "Env:$k" $betaEnv[$k] } elseif ($env:PUBLIC_URL) { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
@@ -125,8 +127,9 @@ Open-Service 'frontend :3000' $fe 'npm run start'
 Wait-Url 'frontend' 'http://localhost:3000' 60 { param($r) $r.StatusCode -eq 200 }
 
 # In its own window, not in the background: closing it takes the app off the Internet.
-if ($domain) { Open-Service 'cloudflare tunnel' $root "& '$cloudflared' tunnel --no-autoupdate run --url http://127.0.0.1:3000 persoai" }
-elseif ($Beta) { Open-Service 'tailscale funnel' $root "& '$tailscale' funnel 3000" }
+$awake = ". '$(Join-Path $root 'scripts\keep-awake.ps1')'"
+if ($domain) { Open-Service 'cloudflare tunnel' $root "$awake; & '$cloudflared' tunnel --no-autoupdate run --url http://127.0.0.1:3000 persoai" }
+elseif ($Beta) { Open-Service 'tailscale funnel' $root "$awake; & '$tailscale' funnel 3000" }
 
 Write-Host ''
 if ($Beta) { Write-Host "Địa chỉ beta (chỉ người được mời tạo được tài khoản): $publicUrl" -ForegroundColor Green }

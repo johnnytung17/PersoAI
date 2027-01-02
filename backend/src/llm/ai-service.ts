@@ -1,9 +1,5 @@
 // The only way this backend talks to ai-service: one address, one shared key, and a watch on whether it is still alive.
-import { randomBytes } from 'crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { dirname, join } from 'path';
-
-const KEY_FILE = join(__dirname, '..', '..', '..', 'data', 'ai-service.key');
+import { keyFile } from '../common/key-file';
 
 export function aiUrl(): string {
   return (process.env.PY_URL || 'http://localhost:5000').replace(/\/$/, '');
@@ -16,18 +12,7 @@ export function aiUrl(): string {
  */
 export function aiKey(): string {
   if (process.env.AI_SERVICE_KEY) return process.env.AI_SERVICE_KEY;
-  const read = () => readFileSync(KEY_FILE, 'utf8').trim();
-  try {
-    return read();
-  } catch {
-    mkdirSync(dirname(KEY_FILE), { recursive: true });
-    try {
-      writeFileSync(KEY_FILE, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 });
-    } catch {
-      /* ai-service wrote it in the meantime */
-    }
-    return read();
-  }
+  return keyFile('ai-service.key');
 }
 
 const PULSE_MS = Number(process.env.AI_SILENT_MS) ? 1000 : 5000;

@@ -15,6 +15,33 @@ function notifyChanged(res: Response, method?: string) {
   if (res.ok && method && method !== "GET" && typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED_EVENT));
 }
 
+/**
+ * fetch for work that may take minutes (reading a scanned PDF, writing questions). Cloudflare cuts a request off after about
+ * 120 s, so a slow one is answered with 202 and a job number, and the result is collected from /api/jobs.
+ */
+async function longFetch(url: string, init: RequestInit): Promise<Response> {
+  if (!init.method || init.method === "GET") return fetch(url, init);
+  let res = await fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), "X-Long-Request": "1" } });
+  if (res.status !== 202) return res;
+  const { job } = (await res.json()) as { job: string };
+  for (let failures = 0; ; ) {
+    try {
+      res = await fetch(`${API_URL}/api/jobs/${job}`, { credentials: CREDENTIALS, cache: "no-store" });
+      const pending = res.ok && ((await res.clone().json().catch(() => null)) as { job?: string } | null)?.job === job;
+      if (!pending && res.status !== 502 && res.status !== 504 && res.status < 520) return res;
+      if (pending) {
+        failures = 0;
+        continue;
+      }
+    } catch (e) {
+      if (failures >= 5) throw e;
+    }
+    // A short loss of connection does not lose the work, which goes on at the server.
+    if (++failures > 5) return res;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
 /** Session expired or not logged in (401): tells DemoProvider to redirect to /dang-nhap. */
 function notifyUnauthorized(res: Response) {
   if (res.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
@@ -59,7 +86,7 @@ export type AskResult = {
 // The app runs a single variant (re-ranking on by default in NestJS); A/B comparison runs separately via experiments/run_ab.py.
 export async function askQuestion(question: string, taskId: string, course?: string, mode: "answer" | "expand" | "example" | "beyond" = "answer", history: ChatTurn[] = [], searchedAs?: string): Promise<AskResult | null> {
   try {
-    const res = await fetch(`${API_URL}/api/qa/ask`, {
+    const res = await longFetch(`${API_URL}/api/qa/ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, taskId, course, mode, history, searchedAs }),
@@ -137,7 +164,7 @@ export function toSegments(answer: string): ({ text: string } | { cite: string }
 /** Calls the data API; returns null when the backend or database is not ready so the screen uses sample data. */
 export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T | null> {
   try {
-    const res = await fetch(`${API_URL}/api${path}`, {
+    const res = await longFetch(`${API_URL}/api${path}`, {
       method: init?.method ?? "GET",
       headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
@@ -156,7 +183,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
 /** Like api() but returns the server's error message (400/404) and the HTTP status (0 = no connection) to show to the user. */
 export async function apiOrError<T>(path: string, init?: { method?: string; body?: unknown }): Promise<{ data: T | null; error: string | null; status: number }> {
   try {
-    const res = await fetch(`${API_URL}/api${path}`, {
+    const res = await longFetch(`${API_URL}/api${path}`, {
       method: init?.method ?? "GET",
       headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,

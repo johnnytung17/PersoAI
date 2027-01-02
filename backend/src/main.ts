@@ -4,6 +4,9 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
+import { readCookie } from './auth/auth.guard';
+import { AuthService, SESSION_COOKIE } from './auth/auth.service';
+import { jsonBody } from './common/body-limit';
 import { today } from './common/dates';
 import { aiUrl } from './llm/ai-service';
 import { publicGate } from './reminders/public-gate';
@@ -19,8 +22,8 @@ async function bootstrap(): Promise<void> {
     if (req.path.startsWith('/api/q/') || !req.is(['urlencoded', 'multipart', 'text/plain'])) return next();
     res.status(415).json({ statusCode: 415, message: 'API chỉ nhận dữ liệu JSON.' });
   });
-  // Documents are sent as base64 in JSON: a 20 MB file ≈ 27 MB string (the 20 MB limit is re-checked in DataService).
-  app.useBodyParser('json', { limit: '28mb' });
+  const auth = app.get(AuthService);
+  app.use(jsonBody((req) => auth.readToken(readCookie(req.headers.cookie, SESSION_COOKIE)) !== null));
   // Express 5 leaves req.body undefined when nothing was parsed; the controllers expect an object (as with Express 4).
   app.use((req: Request, _res: Response, next: NextFunction) => {
     req.body ??= {};
@@ -29,7 +32,7 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: ['http://localhost:3000', 'http://127.0.0.1:3000'],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type'],
+    allowedHeaders: ['Content-Type', 'X-Long-Request'],
     credentials: true, // session login cookie
   });
   app.setGlobalPrefix('api');
