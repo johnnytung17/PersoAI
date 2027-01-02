@@ -2,8 +2,10 @@
 # Run:               powershell -ExecutionPolicy Bypass -File .\start-prod.ps1
 # Pin the demo date: powershell -ExecutionPolicy Bypass -File .\start-prod.ps1 -DemoToday 2026-11-05
 # Run again without building (code unchanged): add -SkipBuild
-# Invite-only beta on the Internet (Tailscale Funnel, signed in): add -Beta. Invites: backend\scripts\beta-invite.mjs
-# Stop: close the windows it opens. Closing the funnel window takes the app off the Internet.
+# Invite-only beta on the Internet: add -Beta. Invites: backend\scripts\beta-invite.mjs
+# Address: BETA_DOMAIN in backend\.env served by the Cloudflare tunnel "persoai" (create it once: cloudflared tunnel login,
+# tunnel create persoai, tunnel route dns persoai <domain>); without BETA_DOMAIN, Tailscale Funnel (signed in).
+# Stop: close the windows it opens. Closing the tunnel or funnel window takes the app off the Internet.
 param(
   [ValidatePattern('^(\d{4}-\d{2}-\d{2})?$')][string]$DemoToday = '',
   [switch]$SkipBuild,
@@ -38,10 +40,28 @@ foreach ($p in @((Join-Path $be 'node_modules'), (Join-Path $fe 'node_modules'))
 $venvPython = Join-Path $ai '.venv\Scripts\python.exe'
 $python = if (Test-Path $venvPython) { $venvPython } else { 'python' }
 
-# The public address comes from Tailscale: https://<this computer>.<tailnet>.ts.net
+# The public address: your own domain (BETA_DOMAIN) or, without one, https://<this computer>.<tailnet>.ts.net from Tailscale
 $publicUrl = ''
+$domain = ''
 $tailscale = $null
+$cloudflared = $null
 if ($Beta) {
+  $envFile = Join-Path $be '.env'
+  if (Test-Path $envFile) {
+    $line = Select-String -LiteralPath $envFile -Pattern '^\s*BETA_DOMAIN\s*=\s*(.+?)\s*$' | Select-Object -First 1
+    if ($line) { $domain = $line.Matches[0].Groups[1].Value }
+  }
+}
+if ($domain) {
+  if ($domain -notmatch '^[a-z0-9.-]+\.[a-z]{2,}$') { Stop-WithMessage "BETA_DOMAIN phải là tên miền trần, ví dụ persoai.app (đang là '$domain')." }
+  $cloudflared = (Get-Command cloudflared -ErrorAction SilentlyContinue).Source
+  if (-not $cloudflared) { $cloudflared = Join-Path ${env:ProgramFiles(x86)} 'cloudflared\cloudflared.exe' }
+  if (-not (Test-Path $cloudflared)) { Stop-WithMessage 'Chưa cài cloudflared (winget install Cloudflare.cloudflared).' }
+  & $cloudflared tunnel info persoai | Out-Null
+  if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Chưa có tunnel "persoai". Xem hướng dẫn ở đầu file.' }
+  $publicUrl = "https://$domain"
+}
+elseif ($Beta) {
   $tailscale = (Get-Command tailscale -ErrorAction SilentlyContinue).Source
   if (-not $tailscale) { $tailscale = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe' }
   if (-not (Test-Path $tailscale)) { Stop-WithMessage 'Chưa cài Tailscale (winget install Tailscale.Tailscale).' }
@@ -105,7 +125,8 @@ Open-Service 'frontend :3000' $fe 'npm run start'
 Wait-Url 'frontend' 'http://localhost:3000' 60 { param($r) $r.StatusCode -eq 200 }
 
 # In its own window, not in the background: closing it takes the app off the Internet.
-if ($Beta) { Open-Service 'tailscale funnel' $root "& '$tailscale' funnel 3000" }
+if ($domain) { Open-Service 'cloudflare tunnel' $root "& '$cloudflared' tunnel --no-autoupdate run --url http://127.0.0.1:3000 persoai" }
+elseif ($Beta) { Open-Service 'tailscale funnel' $root "& '$tailscale' funnel 3000" }
 
 Write-Host ''
 if ($Beta) { Write-Host "Địa chỉ beta (chỉ người được mời tạo được tài khoản): $publicUrl" -ForegroundColor Green }
