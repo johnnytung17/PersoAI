@@ -212,11 +212,11 @@ export class PlanGeneratorService {
 
   /**
    * Tasks about documents nobody has split into topics yet (new uploads): the passage closest to the task says which file
-   * it is. Only a clear hit replaces the model's choice. Without ai-service the plan keeps what the model chose.
+   * it is; the same for a task left without any document. Only a clear hit replaces the model's choice. Without ai-service the plan keeps what the model chose.
    */
   private async findMaterials(userId: string, course: string, tasks: DraftTask[], sections: CourseSection[], docs: { name: string }[]): Promise<void> {
     const known = new Set(sections.map((s) => s.doc));
-    if (docs.length < 2 || docs.every((d) => known.has(d.name))) return;
+    if (docs.length < 2 || (docs.every((d) => known.has(d.name)) && tasks.every((t) => t.material))) return;
     try {
       const hits = await this.study.closestDocuments(userId, course, tasks.map((t) => `${t.title}. ${t.output}`));
       for (const [i, t] of tasks.entries()) {
@@ -244,7 +244,7 @@ export function withMaterials(tasks: DraftTask[], sections: CourseSection[], doc
     const numbers = chaptersIn(t.title, courseChapters(docs));
     const files = numbers.length ? chapterDocs(numbers, docs).found.map((d) => d.name) : [];
     if (numbers.length > 1) return { ...t, material: files.includes(t.material) || !files.length ? t.material : files[0] };
-    return { ...t, material: materialFor(t, sections, files) };
+    return { ...t, material: materialFor(t, sections, files) || (docs.length === 1 ? docs[0].name : '') }; // a course with one document has nothing to choose
   });
 }
 

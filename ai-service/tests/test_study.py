@@ -180,6 +180,14 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual((len(items), dropped["invalid"]), (1, 1))
         self.assertIn("nguyên văn", p.requests[1]["user"])
 
+    def test_other_skills_are_used_when_none_has_the_wanted_one(self):
+        q = question()
+        other = next(s for s in ("apply", "analyze", "understand", "remember") if s != q["skill"])
+        provider = ScriptedProvider([{"questions": [q]}, solver])
+        items, dropped, _ = generate(provider, "Kinh tế", [Target("Giá trần", [chunk(1)])], 1, [], random.Random(1), other)
+        self.assertEqual([i["skill"] for i in items], [q["skill"]])
+        self.assertEqual(dropped, {"invalid": 0, "unsolved": 0})
+
     def test_source_is_kept_without_the_internal_label(self):
         items, _, _ = self.run_gen([{"questions": [question()]}, solver])
         self.assertEqual(items[0]["source"]["doc"], "KTVM.pdf")

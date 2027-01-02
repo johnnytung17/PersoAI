@@ -10,6 +10,7 @@ import { api, apiOrError } from "@/lib/api";
 import { onCourseChange, readStoredCourse, storeCourse } from "@/lib/courses";
 import { dayText, type Pair } from "@/lib/i18n";
 import { logStatuses, todayTask as mockTask, todayTaskId, weekProgress, type LogStatus } from "@/lib/mock";
+import { useChosenInSight } from "@/lib/hooks";
 import { useLang } from "@/lib/i18n";
 import { serverText } from "@/lib/serverText";
 
@@ -54,6 +55,7 @@ export function useToday() {
   // next while its questions are still open. The backend ignores it when it is not one of today's tasks.
   const open = useRef<string | null>(null);
   const request = useRef(0);
+  const adopting = useRef(false);
 
   // The course comes from the header select / the chips below; the backend falls back to a course that has a task today.
   const load = useCallback(async (switching = false) => {
@@ -74,6 +76,12 @@ export function useToday() {
     setCourses(d.courses ?? []);
     setInfo({ hasPlan: d.hasPlan, hasTask: d.task !== null, dateLabel: d.dateLabel, courseId: d.courseId ?? null, courseName: d.courseName ?? null });
     setStatus("live");
+    // Nothing chosen yet: the course the server opened becomes the choice, so the header and the assistant name the same one.
+    if (!stored && d.courseId) {
+      adopting.current = true;
+      storeCourse(d.courseId);
+      adopting.current = false;
+    }
   }, []);
 
   useEffect(() => {
@@ -84,6 +92,7 @@ export function useToday() {
   useEffect(
     () =>
       onCourseChange(() => {
+        if (adopting.current) return;
         open.current = null; // another course was picked: show its session
         void load(true);
       }),
@@ -104,9 +113,10 @@ export function useToday() {
 /** Every course that has a plan this week, with how many tasks are still open today. Shown only when there are two or more. */
 export function TodayCourses({ courses, courseId }: { courses: TodayCourse[]; courseId: string | null }) {
   const { lang, tr } = useLang();
+  const row = useChosenInSight(courseId);
   if (courses.length < 2) return null;
   return (
-    <div className="scrollbar-thin flex gap-2 overflow-x-auto p-0.5" role="group" aria-label={tr("Môn học hôm nay", "Today's courses")}>
+    <div ref={row} className="scrollbar-thin flex gap-2 overflow-x-auto p-0.5" role="group" aria-label={tr("Môn học hôm nay", "Today's courses")}>
       {courses.map((c) => (
         <button
           key={c.courseId}
@@ -394,7 +404,7 @@ export function WeekPanel({ week, hasFree, reload, onOpen }: { week: WeekTask[];
   const [note, setNote] = useState("");
   const [missing, setMissing] = useState<WeekTask | null>(null);
   const [saving, setSaving] = useState(false);
-  const link = "focus-ring rounded text-sm font-semibold text-indigo-600 hover:underline";
+  const link = "focus-ring inline-flex min-h-[28px] items-center rounded text-sm font-semibold text-indigo-600 hover:underline";
 
   async function save(e: React.FormEvent) {
     e.preventDefault();

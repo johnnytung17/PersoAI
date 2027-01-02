@@ -20,6 +20,11 @@ export function fieldNumber(key: string, raw: string): number {
   if (!m || (unit && !RANGES[key].unit.startsWith(unit))) return NaN;
   return Number(m[1].replace(',', '.'));
 }
+/** "6 tiếng" in a field counted in minutes: the number to write instead. */
+function inMinutes(unit: string, raw: string): string {
+  const m = /^(\d+(?:[.,]\d+)?)\s*(?:tiếng|giờ|h|hours?)(?![\p{L}])/iu.exec(raw.trim().normalize('NFC'));
+  return m && unit.startsWith('phút') ? `: "${raw.trim()}" hãy ghi là ${Math.round(Number(m[1].replace(',', '.')) * 60)}` : '';
+}
 /**
  * "90 phút mỗi ngày trừ cuối tuần": the week's minutes are multiplied here, never by the model. null when it is not a usable
  * per-day amount. A day is T2…T7 or CN.
@@ -78,7 +83,7 @@ export function profileIssues(input: Record<string, string | null | undefined>):
     const raw = values[key];
     if (raw === null || raw === undefined || raw === '') continue;
     const n = fieldNumber(key, String(raw));
-    if (!Number.isFinite(n)) issues.push({ key, level: 'error', message: `Cần một số (${r.unit}).` });
+    if (!Number.isFinite(n)) issues.push({ key, level: 'error', message: `Cần một số (${r.unit})${inMinutes(r.unit, String(raw))}.` });
     else if (n < r.min || n > r.max) issues.push({ key, level: 'error', message: `Ngoài khoảng hợp lý ${r.min}–${r.max} ${r.unit}.` });
   }
   const budget = fieldNumber('weekly_budget_min', values.weekly_budget_min ?? '');

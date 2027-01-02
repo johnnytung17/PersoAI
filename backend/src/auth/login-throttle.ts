@@ -1,3 +1,25 @@
+/** At most `max` events per key within `windowMs`. In memory, like LoginThrottle. */
+export class RateLimit {
+  private readonly hits = new Map<string, number[]>();
+  constructor(
+    private readonly max: number,
+    private readonly windowMs: number,
+  ) {}
+
+  private recent(key: string): number[] {
+    return (this.hits.get(key) ?? []).filter((t) => Date.now() - t < this.windowMs);
+  }
+
+  full(key: string): boolean {
+    return this.recent(key).length >= this.max;
+  }
+
+  add(key: string): void {
+    if (this.hits.size > 5000) for (const k of this.hits.keys()) if (!this.recent(k).length) this.hits.delete(k);
+    this.hits.set(key, [...this.recent(key), Date.now()]);
+  }
+}
+
 const WINDOW_MS = 15 * 60_000;
 const PER_ACCOUNT = 8; // wrong passwords for one email from one address
 const PER_IP = 50; // wrong passwords from one address, any email

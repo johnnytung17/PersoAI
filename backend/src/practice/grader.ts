@@ -8,6 +8,7 @@ export type GradeDiff = {
   missingRows: number; // rows of the answer that the student's result lacks
   extraRows: number; // rows the student returned that the answer does not have
   wrongColumns: number; // difference in number of columns
+  columnsSwapped?: boolean; // the same rows with the columns in another order
   orderWrong: boolean; // same rows but in the wrong order (only when the order matters)
 };
 
@@ -35,6 +36,23 @@ export function display(v: unknown): string {
 
 function key(row: unknown[]): string {
   return JSON.stringify(row.map(canon));
+}
+
+const MAX_SWAPPED = 6; // columns: every order of them is tried
+
+/** Are the student's rows the answer's with the columns in another order? */
+function isSwapped(student: ResultSet, answer: ResultSet): boolean {
+  const n = answer.columns.length;
+  if (n < 2 || n > MAX_SWAPPED || !answer.rows.length || student.rows.length !== answer.rows.length) return false;
+  const column = (s: ResultSet, i: number) => JSON.stringify(s.rows.map((r) => canon(r[i])).sort());
+  const theirs = student.columns.map((_, i) => column(student, i));
+  const ours = answer.columns.map((_, i) => column(answer, i));
+  const wanted = answer.rows.map(key).sort().join('\n');
+  const tryFrom = (order: number[]): boolean => {
+    if (order.length === n) return student.rows.map((r) => key(order.map((i) => r[i]))).sort().join('\n') === wanted;
+    return theirs.some((c, i) => c === ours[order.length] && !order.includes(i) && tryFrom([...order, i]));
+  };
+  return tryFrom([]);
 }
 
 export function grade(student: ResultSet, answer: ResultSet, orderMatters: boolean): Grade {
@@ -67,6 +85,9 @@ export function grade(student: ResultSet, answer: ResultSet, orderMatters: boole
       if (missing.length < 3) missing.push(r.map(display));
     }
   }
+  if (missingRows > 0 && isSwapped(student, answer)) {
+    return { passed: false, diff: { missingRows: 0, extraRows: 0, wrongColumns: 0, columnsSwapped: true, orderWrong: false }, missingExamples: [] };
+  }
   let orderWrong = false;
   if (orderMatters && missingRows === 0 && extraRows === 0) {
     orderWrong = student.rows.some((r, i) => key(r) !== key(answer.rows[i]));
@@ -82,6 +103,7 @@ export function describeDiff(d: GradeDiff, studentColumns: number, answerColumns
   if (d.wrongColumns === 0) {
     if (d.missingRows > 0) parts.push(`thiếu ${d.missingRows} dòng so với đáp án`);
     if (d.extraRows > 0) parts.push(`thừa ${d.extraRows} dòng`);
+    if (d.columnsSwapped) parts.push('đủ dòng nhưng các cột chưa đúng thứ tự đề yêu cầu');
     if (d.orderWrong) parts.push('đủ dòng nhưng sai thứ tự (kiểm tra ORDER BY)');
   }
   return parts.join(' · ');

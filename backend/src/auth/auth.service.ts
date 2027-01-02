@@ -4,7 +4,7 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { DbService } from '../db/db.service';
 import { StreakService } from '../streak/streak.service';
 import { badgeNeeded, parseAvatar } from './avatar';
-import { LoginThrottle } from './login-throttle';
+import { LoginThrottle, RateLimit } from './login-throttle';
 
 export const SESSION_COOKIE = 'persoai_session';
 /** Session expires after 8 hours of inactivity (NFR-08); each valid request extends it by 8 more hours. */
@@ -19,6 +19,8 @@ export type Session = { userId: string; sid: string; iat: number };
 export type AuthUser = { id: string; email: string; displayName: string; className: string | null; hasProfile: boolean; role: Role; avatar: string | null; lang: Lang };
 type UserRow = { id: string; email: string; password_hash: string; display_name: string; class_name: string | null; role: Role; avatar: string | null; lang: Lang };
 
+/** A name is put into emails sent to other people, so it must not carry a link. */
+const LINK_RE = /:\/\/|\bwww\.|[\p{L}\d-]\.(?:com|net|org|vn|io|info|xyz|site|top|link|me|app|dev|ly|gl|co|ru|cn)(?![\p{L}\d])/iu;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 @Injectable()
@@ -26,6 +28,8 @@ export class AuthService {
   private readonly logger = new Logger('AuthService');
   private readonly secret: Buffer;
   private readonly throttle = new LoginThrottle();
+  /** "Already registered" answers per address: they say which emails have an account, so they cannot be asked for endlessly. */
+  private readonly taken = new RateLimit(10, 60 * 60_000);
 
   constructor(
     private readonly db: DbService,
@@ -58,7 +62,7 @@ export class AuthService {
     return this.readToken(token, now)?.userId ?? null;
   }
 
-  /** Signature and expiry only; whether the session was revoked is `isRevoked`. */
+  /** Signature and expiry only; whether the session was revoked is `sessionRole`. */
   readToken(token: string | undefined, now = Date.now()): Session | null {
     if (!token) return null;
     const [payload, sig, extra] = token.split('.');
@@ -76,14 +80,14 @@ export class AuthService {
     }
   }
 
-  /** True after logout, after a password reset (every earlier session) and for a deleted account. */
-  async isRevoked(session: Session): Promise<boolean> {
-    if (!this.db.available) return false; // without the database there is no account data to protect either
-    const [row] = await this.db.query<{ valid_from: Date | null; revoked: boolean }>(
-      `SELECT sessions_valid_from AS valid_from, EXISTS (SELECT 1 FROM revoked_session WHERE sid = $2) AS revoked FROM app_user WHERE id = $1`,
+  /** The role of the account; null after logout, after a password reset (every earlier session) and for a deleted account. */
+  async sessionRole(session: Session): Promise<Role | null> {
+    if (!this.db.available) return 'student'; // without the database there is no account data to protect either
+    const [row] = await this.db.query<{ valid_from: Date | null; revoked: boolean; role: Role }>(
+      `SELECT role, sessions_valid_from AS valid_from, EXISTS (SELECT 1 FROM revoked_session WHERE sid = $2) AS revoked FROM app_user WHERE id = $1`,
       [session.userId, session.sid],
     );
-    return !row || row.revoked || (row.valid_from !== null && session.iat < row.valid_from.getTime());
+    return !row || row.revoked || (row.valid_from !== null && session.iat < row.valid_from.getTime()) ? null : row.role;
   }
 
   async revoke(token: string | undefined): Promise<void> {
@@ -115,12 +119,15 @@ export class AuthService {
     await this.db.query('UPDATE app_user SET password_hash = $2, sessions_valid_from = $3 WHERE id = $1', [userId, await hash(password, BCRYPT_COST), new Date()]);
   }
 
-  async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown; lang?: unknown }): Promise<AuthUser> {
+  async register(body: { email?: unknown; password?: unknown; displayName?: unknown; consent?: unknown; role?: unknown; lang?: unknown }, ip = '?'): Promise<AuthUser> {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
-    const displayName = typeof body.displayName === 'string' && body.displayName.trim() ? body.displayName.trim().slice(0, 60) : email.split('@')[0];
+    const displayName = (typeof body.displayName === 'string' ? body.displayName.replace(/\s+/g, ' ').trim() : email.split('@')[0]).slice(0, 60);
     if (!EMAIL_RE.test(email) || email.length > 120) throw new BadRequestException('Email không hợp lệ.');
+    if (!displayName) throw new BadRequestException('Hãy nhập tên hiển thị.');
+    if (LINK_RE.test(displayName)) throw new BadRequestException('Tên hiển thị không được chứa liên kết.');
     AuthService.checkPassword(password);
+    if (this.taken.full(ip)) throw new HttpException('Bạn đã thử quá nhiều email đã có tài khoản. Hãy thử lại sau một giờ.', 429);
     if (body.consent !== true) throw new BadRequestException('Bạn cần đồng ý với điều khoản dữ liệu để tạo tài khoản.');
     // A mentor account can only read students who accept its request (MentorService), so self-registration as mentor is safe.
     const role: Role = body.role === 'mentor' ? 'mentor' : 'student';
@@ -131,7 +138,10 @@ export class AuthService {
        ON CONFLICT (email) DO NOTHING RETURNING *`,
       [id, email, passwordHash, displayName, role, body.lang === 'en' ? 'en' : 'vi'],
     );
-    if (!rows.length) throw new ConflictException('Email này đã được đăng ký.');
+    if (!rows.length) {
+      this.taken.add(ip);
+      throw new ConflictException('Email này đã được đăng ký.');
+    }
     return this.toUser(rows[0], false);
   }
 
@@ -159,6 +169,7 @@ export class AuthService {
   async login(body: { email?: unknown; password?: unknown }, ip: string): Promise<AuthUser> {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
     const password = typeof body.password === 'string' ? body.password : '';
+    if (!email || !password) throw new BadRequestException('Hãy nhập email và mật khẩu.'); // not a guess: does not count as one
     this.guard(email, ip);
     const [row] = await this.db.query<UserRow>('SELECT * FROM app_user WHERE email = $1', [email]);
     const ok = await compare(password, row?.password_hash ?? DUMMY_HASH).catch(() => false);

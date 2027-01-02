@@ -88,6 +88,14 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
+    if (!isLogin && !displayName.trim()) {
+      setError(tr("Hãy nhập tên hiển thị.", "Enter your display name."));
+      return;
+    }
+    if (!email.trim() || !password) {
+      setError(tr("Hãy nhập email và mật khẩu.", "Enter your email and password."));
+      return;
+    }
     if (!isLogin && password.length < 8) {
       setError(tr("Mật khẩu cần ít nhất 8 ký tự.", "The password needs at least 8 characters."));
       return;

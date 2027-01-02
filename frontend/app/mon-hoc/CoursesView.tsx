@@ -53,6 +53,7 @@ const PRIORITY_TEXT: Record<Priority, Pair> = { Cao: ["Cao", "High"], "Trung bì
 /** "12 trang" comes from the server; only the unit is translated. */
 const pagesText = (pages: string, tr: Tr) => tr(pages, pages.replace("trang", "pages"));
 import type { Pair, Tr } from "@/lib/i18n";
+import { useChosenInSight, useOnce } from "@/lib/hooks";
 import { useLang } from "@/lib/i18n";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -79,7 +80,7 @@ const priorityStyle: Record<Priority, string> = {
 function SharedPill() {
   const { tr } = useLang();
   return (
-    <span className="pill bg-slate-100 text-ink-500" title={tr("Tài liệu có sẵn của môn học, dùng chung cho mọi tài khoản", "Built-in course material, shared by all accounts")}>
+    <span className="pill shrink-0 self-center bg-slate-100 text-ink-500" title={tr("Tài liệu có sẵn của môn học, dùng chung cho mọi tài khoản", "Built-in course material, shared by all accounts")}>
       {tr("Có sẵn", "Built-in")}
     </span>
   );
@@ -320,8 +321,10 @@ function CoursesBody({
     stopSelecting();
   }
 
-  async function saveCourse(e: React.FormEvent) {
-    e.preventDefault();
+  const once = useOnce();
+  const chips = useChosenInSight(`${courseId}/${courses.length}`);
+
+  async function saveCourse() {
     if (courseForm.name.trim().length < 2) return setCourseError(tr("Hãy nhập tên môn học (ít nhất 2 ký tự).", "Enter the course name (at least 2 characters)."));
     const { data, error } = await apiOrError<{ id: string; builtIn?: boolean; courses: CourseInfo[] }>("/courses", { method: "POST", body: courseForm });
     if (!data) return setCourseError(error ?? tr("Không thêm được môn học.", "Could not add the course."));
@@ -338,7 +341,7 @@ function CoursesBody({
   // Send the file content (base64) to NestJS; NestJS forwards to ai-service /ingest and returns the updated list.
   async function uploadLive(file: File) {
     const { name, size } = file;
-    setDocs((d) => [...d, { name, kind: pendingKind, status: "Đang xử lý" }]);
+    setDocs((d) => [...d.filter((x) => x.id || x.name !== name), { name, kind: pendingKind, status: "Đang xử lý" }]); // one waiting row per file name
     toast.show(size > MAX_BYTES ? tr(`"${name}" vượt quá 20 MB`, `"${name}" is larger than 20 MB`) : tr(`Đang trích chữ và lập chỉ mục "${name}"`, `Extracting and indexing "${name}"`));
     const contentB64 = size > MAX_BYTES ? "" : await fileToBase64(file);
     const { data: d, error } = await apiOrError<Doc[]>(`/documents?course=${encodeURIComponent(courseId)}`, { method: "POST", body: { name, kind: pendingKind, size, contentB64 } });
@@ -439,8 +442,7 @@ function CoursesBody({
     toast.show(tr("Đã xoá mục tiêu", "Goal deleted"));
   }
 
-  async function saveGoal(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveGoal() {
     if (!goalForm.output.trim()) return setGoalError(tr("Hãy nhập đầu ra mong muốn.", "Enter the outcome you want."));
     if (!goalForm.deadline) return setGoalError(tr("Mục tiêu cần có hạn chót.", "A goal needs a deadline."));
     const editing = editingGoal;
@@ -531,7 +533,7 @@ function CoursesBody({
         )}
       </div>
       {hasList && (
-        <div className="scrollbar-thin mt-3 flex gap-2 overflow-x-auto p-0.5" role="group" aria-label={tr("Chọn môn học", "Choose a course")}>
+        <div ref={chips} className="scrollbar-thin mt-3 flex gap-2 overflow-x-auto p-0.5" role="group" aria-label={tr("Chọn môn học", "Choose a course")}>
           {courses.map((c) => {
             const on = selecting ? picked.includes(c.id) : c.id === courseId;
             const missing = c.goals === 0 ? tr("thiếu mục tiêu", "no goal") : c.documents === 0 ? tr("thiếu tài liệu", "no material") : null;
@@ -696,7 +698,7 @@ function CoursesBody({
                   </tr>
                 )}
                 {docs.map((d) => (
-                  <tr key={d.id ?? d.name} className="border-t border-slate-100 align-top transition-colors hover:bg-indigo-50/40">
+                  <tr key={d.id ?? `new-${d.name}`} className="border-t border-slate-100 align-top transition-colors hover:bg-indigo-50/40">
                     <td className="px-5 py-3">
                       <span className="flex items-center gap-3">
                         <FileIcon name={d.name} />
@@ -725,7 +727,7 @@ function CoursesBody({
             <ul className="divide-y divide-slate-100 sm:hidden">
               {docs.length === 0 && <li className="px-4 py-6 text-center text-sm text-ink-500">{tr("Chưa có tài liệu. Tải slide hoặc giáo trình ở ô bên dưới.", "No materials yet. Upload slides or a textbook below.")}</li>}
               {docs.map((d) => (
-                <li key={d.id ?? d.name} className="flex gap-3 px-4 py-3">
+                <li key={d.id ?? `new-${d.name}`} className="flex gap-3 px-4 py-3">
                   <FileIcon name={d.name} />
                   <div className="min-w-0 flex-1">
                     <p className="break-all text-sm font-semibold text-ink-900">{d.name}</p>
@@ -836,7 +838,7 @@ function CoursesBody({
             <button type="button" className="btn-secondary" onClick={() => setToDelete(null)} data-autofocus>
               {tr("Huỷ", "Cancel")}
             </button>
-            <button type="button" className="btn-danger" onClick={confirmDelete}>
+            <button type="button" className="btn-danger" onClick={() => void once(confirmDelete)}>
               {tr("Xoá tài liệu", "Delete document")}
             </button>
           </>
@@ -850,7 +852,7 @@ function CoursesBody({
       <Modal
         open={goalOpen}
         onClose={closeGoal}
-        title={editingGoal ? "Sửa mục tiêu" : tr("Thêm mục tiêu", "Add a goal")}
+        title={editingGoal ? tr("Sửa mục tiêu", "Edit goal") : tr("Thêm mục tiêu", "Add a goal")}
         description={tr(`Môn ${courseLabel}`, `Course: ${courseLabel}`)}
         icon={<Target className="h-5 w-5" />}
         footer={
@@ -864,7 +866,7 @@ function CoursesBody({
           </>
         }
       >
-        <form id="goal-form" onSubmit={saveGoal} className="space-y-4" noValidate>
+        <form id="goal-form" onSubmit={(e) => { e.preventDefault(); void once(saveGoal); }} className="space-y-4" noValidate>
           {goalError && (
             <p role="alert" className="flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-200">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
@@ -955,7 +957,7 @@ function CoursesBody({
               {tr("Huỷ", "Cancel")}
             </button>
             <button type="button" className="btn-danger" onClick={deleteCourses} disabled={deletingCourses}>
-              {deletingCourses ? "Đang xoá…" : tr("Xoá môn học", "Delete courses")}
+              {deletingCourses ? tr("Đang xoá…", "Deleting…") : tr("Xoá môn học", "Delete courses")}
             </button>
           </>
         }
@@ -983,7 +985,7 @@ function CoursesBody({
           </>
         }
       >
-        <form id="course-form" onSubmit={saveCourse} className="space-y-4" noValidate>
+        <form id="course-form" onSubmit={(e) => { e.preventDefault(); void once(saveCourse); }} className="space-y-4" noValidate>
           {courseError && (
             <p role="alert" className="flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 ring-1 ring-rose-200">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />

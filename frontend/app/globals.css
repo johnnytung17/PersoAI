@@ -43,6 +43,12 @@ body {
   .btn-danger {
     @apply btn bg-rose-600 text-white hover:bg-rose-700;
   }
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
   .pill {
     @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold;
   }

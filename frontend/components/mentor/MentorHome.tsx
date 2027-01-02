@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
 import { api, apiOrError } from "@/lib/api";
 import { useDemo } from "@/lib/demo";
+import { useOnce } from "@/lib/hooks";
 import { useLang, personName } from "@/lib/i18n";
 
 export type MentorStudentRow = {
@@ -37,6 +38,7 @@ export function MentorHome() {
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
 
+  const once = useOnce();
   const [chatUnread, setChatUnread] = useState<Record<string, number>>({});
 
   const load = useCallback(async () => {
@@ -54,8 +56,7 @@ export function MentorHome() {
   if (role !== "mentor")
     return <EmptyState icon={<Users className="h-8 w-8" />} title={tr("Trang dành cho mentor", "A page for mentors")} text={tr("Tài khoản của bạn là học viên. Bạn có thể cho mentor theo dõi ở trang Hồ sơ.", "Yours is a student account. You can let a mentor follow you on the Profile page.")} href="/ho-so#mentor" action={tr("Mở Hồ sơ", "Open Profile")} />;
 
-  async function invite(e: React.FormEvent) {
-    e.preventDefault();
+  async function invite() {
     if (!email.trim() || sending) return;
     setSending(true);
     const { error } = await apiOrError("/mentor/links", { method: "POST", body: { email: email.trim() } });
@@ -78,7 +79,7 @@ export function MentorHome() {
 
   return (
     <div className="space-y-5">
-      <form onSubmit={invite} className="card flex flex-col gap-3 p-5 sm:flex-row sm:items-end">
+      <form onSubmit={(e) => { e.preventDefault(); void once(invite); }} className="card flex flex-col gap-3 p-5 sm:flex-row sm:items-end">
         <div className="min-w-0 flex-1">
           <label htmlFor="invite-email" className="text-sm font-semibold text-ink-900">
             {tr("Mời học viên theo email", "Invite a student by email")}

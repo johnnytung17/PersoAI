@@ -260,7 +260,11 @@ def _build(q: Dict[str, Any], passages: Passages, rng: random.Random) -> Dict[st
 def generate(
     provider: LLMProvider, course_name: str, targets: Sequence[Target], n: int, avoid: Sequence[str], rng: Optional[random.Random] = None, skill: Optional[str] = None
 ) -> Tuple[List[Dict[str, Any]], Dict[str, int], Usage]:
-    """Return (questions, counts of rejected ones by stage, usage). At most two rounds; may return fewer than n, never zero."""
+    """Return (questions, counts of rejected ones by stage, usage). At most two rounds; may return fewer than n, never zero.
+
+    Some passages hold nothing to ask with the wanted skill (a definition cannot always be applied). When a whole round gives
+    no question of that skill, its good questions of other skills are used instead of writing another round nobody can use.
+    """
     rng = rng or random.Random()
     n = max(1, min(MAX_QUESTIONS, n))
     usage = Usage()
@@ -289,15 +293,24 @@ def generate(
             feedback = f"\nLần trước bị lỗi định dạng ({e}). Chỉ trả về JSON đúng lược đồ."
             continue
         batch: List[Dict[str, Any]] = []
+        others: List[Dict[str, Any]] = []
         reasons = set()
         for q in data.get("questions") if isinstance(data.get("questions"), list) else []:
             why = check_question(q, passages, taken, skill)
             if why:
                 dropped["invalid"] += 1
                 reasons.add(why)
+                if skill and check_question(q, passages, taken + [o["stem"] for o in others]) is None:
+                    others.append(_build(q, passages, rng))
                 continue
             batch.append(_build(q, passages, rng))
             taken.append(q["stem"])
+        if not batch and not done and others:
+            batch, skill = others, None
+            wanted = "Trộn nhiều skill khác nhau."
+            taken += [o["stem"] for o in others]
+            dropped["invalid"] -= len(others)
+            reasons = set()
         if batch:
             try:
                 solved = _solve(provider, batch, passages, usage)

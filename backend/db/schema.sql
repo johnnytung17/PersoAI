@@ -809,3 +809,16 @@ ALTER TABLE task ADD COLUMN IF NOT EXISTS focus_at TIMESTAMPTZ;
 
 -- SQL practised before there is any plan is kept too (01/01/2027).
 ALTER TABLE exercise_attempt ALTER COLUMN task_id DROP NOT NULL;
+
+-- The four sample questions of seed.sql had no skill and no place in the slides (02/01/2027). They take the page of a
+-- ready-made question on the same subject; the third asks the same thing as ch4-s2-q26, so it is no longer asked.
+UPDATE quiz_item q SET skill = COALESCE(q.skill, x.skill), place = COALESCE(q.place, c.place)
+  FROM (VALUES ('Mệnh đề nào dùng để lọc kết quả sau khi đã gom nhóm?', 'remember', 'ch4-s2-q27'),
+               ('Với LEFT JOIN, dòng của bảng bên trái không có dòng khớp ở bảng bên phải sẽ ra sao?', 'understand', 'ch4-s3-q31'),
+               ('Trong thứ tự xử lý của một câu truy vấn, mệnh đề nào chạy ngay sau WHERE?', 'remember', 'ch4-s2-q26'),
+               ('Cần đếm sinh viên mỗi lớp và chỉ giữ lớp có từ 30 sinh viên. Điều kiện số lượng viết ở đâu?', 'apply', 'ch4-s2-q27')) AS x(stem, skill, ref)
+  LEFT JOIN quiz_item c ON c.content_ref = x.ref
+ WHERE q.stem = x.stem AND q.user_id IS NULL AND q.content_ref IS NULL AND (q.skill IS NULL OR (q.place IS NULL AND c.place IS NOT NULL));
+UPDATE quiz_item SET status = 'retired'
+ WHERE user_id IS NULL AND content_ref IS NULL AND status = 'active' AND stem = 'Trong thứ tự xử lý của một câu truy vấn, mệnh đề nào chạy ngay sau WHERE?'
+   AND EXISTS (SELECT 1 FROM quiz_item WHERE content_ref = 'ch4-s2-q26' AND status = 'active');

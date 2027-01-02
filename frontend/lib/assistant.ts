@@ -5,7 +5,7 @@ const VIEWING = "persoai:viewing";
 const GOTO = "persoai:goto-page";
 const OPEN = "persoai:open-assistant";
 
-/** The phone menu opens the assistant (on wider screens it has its own floating button). */
+/** The phone menu and the page header open the assistant (on very wide screens it has its own floating button). */
 export function openAssistant() {
   window.dispatchEvent(new CustomEvent(OPEN));
 }

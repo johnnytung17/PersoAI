@@ -29,8 +29,9 @@ export const REST = `
 export class StreakService {
   constructor(private readonly db: DbService) {}
 
-  async of(userId: string): Promise<Streak> {
+  async of(userId: string): Promise<Streak & { today: string }> {
     const [studied, rest] = await Promise.all([STUDIED, REST].map((sql) => this.db.query<{ day: string }>(sql, [userId])));
-    return computeStreak(studied.map((r) => r.day), rest.map((r) => r.day), today());
+    const now = today();
+    return { ...computeStreak(studied.map((r) => r.day), rest.map((r) => r.day), now), today: now };
   }
 }

@@ -1,9 +1,10 @@
 import { Body, Controller, Get, HttpCode, Param, ParseIntPipe, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { CurrentUser } from '../auth/auth.guard';
+import { AnyRole, CurrentUser } from '../auth/auth.guard';
 import { ChatService } from './chat.service';
 
 /** Mentor–student chat. Both sides use the same routes, keyed by the mentor_link id; ChatService decides who may do what. */
+@AnyRole()
 @Controller('chat')
 export class ChatController {
   constructor(private readonly chat: ChatService) {}

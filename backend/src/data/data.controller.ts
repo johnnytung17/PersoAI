@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { CurrentUser } from '../auth/auth.guard';
+import { AnyRole, CurrentUser } from '../auth/auth.guard';
 import { PlanGeneratorService } from '../plan/plan-generator.service';
 import { profileIssues } from '../profile/profile-checks';
 import { ProfileExtractService } from '../profile/profile-extract.service';
@@ -210,6 +210,7 @@ export class DataController {
   }
 
   // The 4 "Get started" steps, computed from the database so the screens do not rely on what the browser remembers.
+  @AnyRole() // asked for on every page load, before the role is known
   @Get('setup')
   setup(@CurrentUser() uid: string) {
     return this.data.setup(uid);

@@ -15,6 +15,7 @@ import { profileMaxChars, profileSampleText, profileSampleTextEn, type ProfileFi
 const STEPS: Pair[] = [["Kể về việc học", "Your studies"], ["Kiểm tra hồ sơ", "Check profile"], ["Câu hỏi bổ sung", "Follow-up questions"], ["Xác nhận", "Confirm"]];
 
 import type { Pair } from "@/lib/i18n";
+import { useOnce } from "@/lib/hooks";
 import { useLang } from "@/lib/i18n";
 
 // Survey (UC-02, ONB-01..06): narrative → LLM extracts 12 fields → ≤ 3 follow-up questions → saved only after confirmation.
@@ -79,6 +80,7 @@ export function SurveyView() {
   }
 
   // The profile is written to the database only here, after the student confirms (ONB-05); each confirmation is a new version.
+  const once = useOnce();
   async function confirm() {
     setSaving(true);
     const { data, error } = await apiOrError<{ version: number }>("/profile", { method: "POST", body: { sourceText: text, fields } });
@@ -196,7 +198,7 @@ export function SurveyView() {
             {saved ? tr("Hồ sơ đã được lưu", "Profile saved") : tr("Xác nhận hồ sơ", "Confirm your profile")}
           </h1>
           <p className="mt-1 text-[15px] text-ink-500">
-            {saved ? tr("Bước tiếp theo: thêm môn học, hạn chót và tài liệu (4 câu hỏi cho mỗi môn).", "Next: add courses, deadlines and materials (4 questions per course).") : tr("Kiểm tra lần cuối. Mỗi lần sửa sau này tạo một phiên bản hồ sơ mới.", "A last check. Each later edit creates a new profile version.")}
+            {saved ? tr("Bước tiếp theo: thêm môn học, hạn chót và tài liệu (3 câu hỏi cho mỗi môn).", "Next: add courses, deadlines and materials (3 questions per course).") : tr("Kiểm tra lần cuối. Mỗi lần sửa sau này tạo một phiên bản hồ sơ mới.", "A last check. Each later edit creates a new profile version.")}
           </p>
           {!saved && issueBox}
           <dl className="card mt-4 grid gap-x-6 sm:grid-cols-2">
@@ -254,7 +256,7 @@ export function SurveyView() {
               <ArrowRight className="h-4 w-4" aria-hidden />
             </button>
           ) : (
-            <button type="button" className="btn-primary" onClick={confirm} disabled={saving || hasError}>
+            <button type="button" className="btn-primary" onClick={() => void once(confirm)} disabled={saving || hasError}>
               {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
               {saving ? tr("Đang lưu…", "Saving…") : tr("Xác nhận hồ sơ", "Confirm profile")}
             </button>

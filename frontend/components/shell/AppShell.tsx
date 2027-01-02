@@ -117,7 +117,7 @@ function AccountMenu() {
         <ChevronDown className="h-4 w-4 text-ink-500" aria-hidden />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-lift">
+        <div role="menu" className="absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-9rem)] w-60 overflow-y-auto rounded-lg border border-line bg-white py-1 shadow-lift lg:max-h-[calc(100dvh-5rem)]">
           <div className="border-b border-line px-4 py-3">
             <p className="text-sm font-semibold text-ink-900">
               {user.name}
@@ -157,20 +157,20 @@ function AccountMenu() {
   );
 }
 
-/** The course select on its own row, for widths where the header has no room for it; no empty row when there is nothing to show. */
+/** The course select on its own row: the header has no room for it. No empty row when there is nothing to show. */
 function CourseRow() {
   const { courses } = useCourseChoice();
   if (!courses || courses.length === 1) return null;
   return (
-    <div className="hidden border-t border-line bg-white lg:block 2xl:hidden">
+    <div className="hidden border-t border-line bg-white lg:block">
       <div className="mx-auto max-w-page px-4 py-2 sm:px-6 lg:px-8">
-        <CourseAndStatus id="course-select-row" />
+        <CourseAndStatus id="course-select" />
       </div>
     </div>
   );
 }
 
-function CourseAndStatus({ id = "course-select" }: { id?: string }) {
+function CourseAndStatus({ id }: { id: string }) {
   // The student's own courses; picking one is remembered and the Roadmap / Plan / Courses pages follow it.
   // Nothing to choose between with 0 or 1 course: no select (0 courses shows a link to add one; loading shows nothing).
   const { courses, courseId, setCourseId } = useCourseChoice();
@@ -236,7 +236,7 @@ function Header({ pathname }: { pathname: string }) {
         </button>
         )}
         <Logo />
-        <nav aria-label={tr("Điều hướng chính", "Main navigation")} className="hidden h-full lg:block">
+        <nav aria-label={tr("Điều hướng chính", "Main navigation")} className="scrollbar-none hidden h-full min-w-0 overflow-x-auto overflow-y-hidden lg:block">
           <ul className="flex h-full items-stretch gap-1">
             {nav.map((item) => {
               const active = isActive(pathname, item.href);
@@ -264,11 +264,13 @@ function Header({ pathname }: { pathname: string }) {
             })}
           </ul>
         </nav>
-        <div className="ml-auto flex items-center gap-2 sm:gap-4 lg:gap-2 xl:gap-4">
+        <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-4 lg:gap-2 xl:gap-4">
+          {/* From 2xl on the page has an empty margin for the assistant's floating button; below that it would cover the content. */}
           {!isMentor && (
-            <div className="hidden 2xl:block">
-              <CourseAndStatus />
-            </div>
+            <button type="button" onClick={openAssistant} aria-label={tr("Mở Trợ lý học tập", "Open the study assistant")} className="focus-ring hidden h-9 min-w-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 lg:inline-flex xl:px-3.5 2xl:hidden">
+              <Sparkles className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="hidden xl:inline">{tr("Hỏi AI", "Ask AI")}</span>
+            </button>
           )}
           {!isMentor && <NotificationBell />}
           <div className={isMentor ? "contents" : "hidden lg:block"}>
@@ -422,6 +424,8 @@ function BottomNav({ pathname }: { pathname: string }) {
 const AUTH_ROUTES = ["/dang-nhap", "/dang-ky", "/quen-mat-khau"];
 const AUTH_TITLES: Record<string, Pair> = { "/dang-nhap": ["Đăng nhập", "Log in"], "/dang-ky": ["Đăng ký", "Sign up"], "/quen-mat-khau": ["Quên mật khẩu", "Forgot password"] };
 
+const NOT_FOUND: Pair = ["Không tìm thấy trang", "Page not found"];
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const router = useRouter();
@@ -432,7 +436,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Page titles come from server metadata in Vietnamese, so the tab title is set here for both languages.
   useEffect(() => {
-    const title = pathname === "/mentor" ? mentorNav[0].label : (pageTitles[pathname] ?? AUTH_TITLES[pathname]);
+    const title = pathname === "/mentor" ? mentorNav[0].label : (pageTitles[pathname] ?? AUTH_TITLES[pathname] ?? (pathname.startsWith("/mentor/") ? null : NOT_FOUND));
     if (!title) return;
     const text = `${tr(...title)} · PersoAI`;
     const apply = () => {

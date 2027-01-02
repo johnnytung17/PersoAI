@@ -54,6 +54,7 @@ export const pageTitles: Record<string, Pair> = {
   "/lo-trinh": ["Lộ trình", "Roadmap"],
   "/mon-hoc": ["Môn học & tài liệu", "Courses & materials"],
   "/luyen-tap": ["Luyện tập", "Practice"],
+  "/luyen-tap/giang-lai": ["Giảng lại cho AI", "Teach it back to the AI"],
   "/gio-ranh": ["Giờ rảnh", "Free hours"],
   "/bao-cao": ["Báo cáo tuần", "Weekly report"],
   "/ho-so": ["Hồ sơ học tập", "Study profile"],
@@ -202,6 +203,8 @@ export type PlanDay = {
   free?: { start: string; end: string }[];
   tasks: PlanTask[];
   rest?: boolean;
+  /** A rest day of the profile that holds tasks: allowed, with a warning. */
+  restDay?: boolean;
 };
 
 export const planDays: PlanDay[] = [

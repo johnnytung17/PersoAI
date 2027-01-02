@@ -2,7 +2,8 @@
 
 import { Save } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { OfflineState } from "@/components/ui/OfflineState";
 import { useToast } from "@/components/ui/Toast";
 import { apiOrError } from "@/lib/api";
 
@@ -72,17 +73,19 @@ export function AvailabilityView() {
   // the pointer in a click, so the press itself is remembered.
   const pressed = useRef<string | null>(null);
 
+  const load = useCallback(async () => {
+    const r = await apiOrError<Availability>("/availability");
+    setError(r.error);
+    if (!r.data) return;
+    setData(r.data);
+    setCells(cellsOf(r.data.slots));
+  }, []);
   useEffect(() => {
-    void apiOrError<Availability>("/availability").then((r) => {
-      setError(r.error);
-      if (!r.data) return;
-      setData(r.data);
-      setCells(cellsOf(r.data.slots));
-    });
+    void load();
     const stop = () => (paint.current = null);
     window.addEventListener("pointerup", stop);
     return () => window.removeEventListener("pointerup", stop);
-  }, []);
+  }, [load]);
 
   const busy = useMemo(() => {
     const out = new Map<string, string>();
@@ -97,7 +100,7 @@ export function AvailabilityView() {
     return out;
   }, [data]);
 
-  if (!data) return error ? <p className="card p-5 text-sm text-ink-700">{error}</p> : <p className="text-sm text-ink-500">{tr("Đang tải…", "Loading…")}</p>;
+  if (!data) return error ? <OfflineState onRetry={load} message={error} /> : <p className="text-sm text-ink-500">{tr("Đang tải…", "Loading…")}</p>;
 
   const usable = (d: number, m: number) => !busy.has(cell(d, m)) && !data.restDays.includes(d);
   const total = [...cells].filter((c) => usable(Number(c.split("-")[0]), Number(c.split("-")[1]))).length * STEP;
@@ -150,7 +153,7 @@ export function AvailabilityView() {
                 const why = busy.get(cell(d, m));
                 const name = `${dayText(FULL[i], lang)} ${toTime(m)}–${toTime(m + STEP)}`;
                 if (!usable(d, m))
-                  return <span key={d} title={why ? tr(`${name}: bận (${why})`, `${name}: busy (${dayText(why, "en")})`) : tr(`${name}: ngày nghỉ`, `${name}: rest day`)} className={`h-5 bg-slate-200 ${m % 60 === 0 ? "border-t border-white" : ""}`} />;
+                  return <span key={d} title={why ? tr(`${name}: bận (${why})`, `${name}: busy (${dayText(why, "en")})`) : tr(`${name}: ngày nghỉ`, `${name}: rest day`)} className={`h-6 bg-slate-200 ${m % 60 === 0 ? "border-t border-white" : ""}`} />;
                 return (
                   <button
                     key={d}
@@ -158,7 +161,7 @@ export function AvailabilityView() {
                     aria-pressed={on}
                     aria-label={name}
                     title={name}
-                    className={`focus-ring h-5 ${m % 60 === 0 ? "border-t border-white" : ""} ${on ? "bg-indigo-600 hover:bg-indigo-700" : "bg-indigo-50 hover:bg-indigo-100"}`}
+                    className={`focus-ring h-6 ${m % 60 === 0 ? "border-t border-white" : ""} ${on ? "bg-indigo-600 hover:bg-indigo-700" : "bg-indigo-50 hover:bg-indigo-100"}`}
                     onPointerDown={(e) => {
                       pressed.current = null;
                       if (e.pointerType !== "mouse" || e.button !== 0) return;

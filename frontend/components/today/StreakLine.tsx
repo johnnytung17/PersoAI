@@ -5,7 +5,7 @@ import { api, CHANGED_EVENT } from "@/lib/api";
 import { useLang, type Pair } from "@/lib/i18n";
 import { StreakGarden } from "./StreakGarden";
 
-export type Streak = { days: number; studiedToday: boolean; restToday: boolean; best: number; badges: { days: number; earnedOn: string | null }[] };
+export type Streak = { days: number; studiedToday: boolean; restToday: boolean; best: number; badges: { days: number; earnedOn: string | null }[]; /** The server's day. */ today?: string };
 
 /** One tree stage and one badge per entry of BADGE_DAYS in backend/src/streak/streak.ts, in the same order. */
 export const STAGES: Pair[] = [
@@ -44,7 +44,7 @@ export function StreakLine() {
   const { days, studiedToday, restToday, badges } = streak;
   const count = tr(`Chuỗi học: ${days} ngày`, `Study streak: ${days} ${days === 1 ? "day" : "days"}`);
   // A badge reached for the first time today gets a word of its own.
-  const won = studiedToday ? badges.findIndex((b) => b.days === days && days === streak.best) : -1;
+  const won = studiedToday ? badges.findIndex((b) => b.days === days && b.earnedOn !== null && b.earnedOn === streak.today) : -1;
   const note =
     won >= 0
       ? tr(`bạn vừa đạt huy hiệu ${STAGES[won][0]} 🎉`, `you just earned the ${STAGES[won][1]} badge 🎉`)

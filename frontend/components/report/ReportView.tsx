@@ -89,6 +89,7 @@ function Figures({ metrics }: { metrics: Metric[] }) {
 }
 
 import type { Pair } from "@/lib/i18n";
+import { useOnce } from "@/lib/hooks";
 import { dayText, useLang } from "@/lib/i18n";
 
 type Decision = "pending" | "accepted" | "dismissed";
@@ -298,6 +299,7 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
   const [generatedAt, setGeneratedAt] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<"summary" | "detail">("summary");
   const [insights, setInsights] = useState<Insights | null>(null);
+  const once = useOnce();
 
   // Strengths and weaknesses over the last 28 days (advisor request #2); independent of the selected week.
   useEffect(() => {
@@ -404,7 +406,7 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
                 aria-label={tr("Chọn tuần", "Choose week")}
                 value={weekKey}
                 onChange={(e) => setWeekKey(e.target.value)}
-                className="focus-ring min-w-0 flex-1 rounded sm:min-w-[9.5rem] bg-transparent px-2 py-1.5 text-center text-sm font-semibold text-ink-900"
+                className="focus-ring min-w-0 flex-1 truncate rounded sm:min-w-[9.5rem] bg-transparent px-1 sm:px-2 py-1.5 text-center text-sm font-semibold text-ink-900"
               >
                 {weeks.map((w) => (
                   <option key={w.start} value={w.start}>
@@ -427,7 +429,7 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
             <button
               type="button"
               className="focus-ring grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-line-strong text-ink-700 hover:bg-indigo-50 disabled:opacity-50"
-              onClick={generate}
+              onClick={() => void once(generate)}
               disabled={generating}
               aria-label={tr("Tạo lại báo cáo", "Recreate report")}
               title={tr("Tạo lại báo cáo", "Recreate report")}
@@ -435,7 +437,7 @@ function ReportBody({ courseId, courseName }: { courseId: string; courseName: st
               {generating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
             </button>
           ) : (
-            <button type="button" className="btn-primary flex-1 justify-center sm:flex-none" onClick={generate} disabled={generating || loadingWeek}>
+            <button type="button" className="btn-primary flex-1 justify-center sm:flex-none" onClick={() => void once(generate)} disabled={generating || loadingWeek}>
               {generating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCw className="h-4 w-4" aria-hidden />}
               {generating ? tr("Đang tạo…", "Creating…") : tr("Tạo báo cáo", "Create report")}
             </button>

@@ -41,7 +41,7 @@ class SupportTest(unittest.TestCase):
 
     def test_which_answers_are_read(self):
         out = structured()
-        for q in ("View có cập nhật được không?", "is 3NF always BCNF?", "Cho R(A, B, C), tìm khoá", "A → B thì sao"):
+        for q in ("View có cập nhật được không?", "is 3NF always BCNF?", "Cho R(A, B, C), tìm khoá", "A → B thì sao", "Thực vật C4 khác C3 thế nào?", "So sánh WHERE và HAVING", "What is the difference? compare 2NF vs 3NF"):
             self.assertTrue(needs_reading(q, out), q)
         self.assertFalse(needs_reading("LEFT JOIN là gì?", out))
         self.assertTrue(needs_reading("LEFT JOIN là gì?", {**out, "extended": True}))

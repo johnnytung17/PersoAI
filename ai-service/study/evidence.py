@@ -18,7 +18,8 @@ from .course import clean_course_name
 from .focus import norm
 from .quiz import _DATA_RULE, MIN_EVIDENCE_WORDS, Usage, _call
 
-MAX_PASSAGES = 6
+MAX_PASSAGES = 6  # shown to the model at a time
+MAX_BATCHES = 2  # the next passages are only read when the best ones prove nothing
 
 SYSTEM = (
     "Bạn tìm dẫn chứng trong tài liệu cho đáp án của một câu hỏi trắc nghiệm. Chỉ trả về MỘT đối tượng JSON.\n"
@@ -47,9 +48,15 @@ def _check(data: Dict[str, Any], passages: Dict[str, Chunk]) -> Optional[Tuple[s
 def find(provider: LLMProvider, course_name: str, stem: str, options: Sequence[str], key: int, chunks: Sequence[Chunk]) -> Tuple[Dict[str, Any], Usage]:
     """{"verdict": "none"} or the verdict with its explanation and source. `chunks` are the retrieved passages, best first."""
     usage = Usage()
-    passages = {f"C{i}": c for i, c in enumerate(chunks[:MAX_PASSAGES], 1)}
-    if not passages:
-        return {"verdict": "none"}, usage
+    for start in range(0, min(len(chunks), MAX_PASSAGES * MAX_BATCHES), MAX_PASSAGES):
+        out = _read(provider, course_name, stem, options, key, chunks[start : start + MAX_PASSAGES], usage)
+        if out:
+            return out, usage
+    return {"verdict": "none"}, usage
+
+
+def _read(provider: LLMProvider, course_name: str, stem: str, options: Sequence[str], key: int, chunks: Sequence[Chunk], usage: Usage) -> Optional[Dict[str, Any]]:
+    passages = {f"C{i}": c for i, c in enumerate(chunks, 1)}
     block = "\n".join(f"[{k}] {c.quote}" for k, c in passages.items())
     user = (
         f"Môn: {clean_course_name(course_name)}\n<tai_lieu>\n{block}\n</tai_lieu>\n"
@@ -66,5 +73,5 @@ def find(provider: LLMProvider, course_name: str, stem: str, options: Sequence[s
         if found:
             verdict, chunk, quote, explanation = found
             source = {"doc": chunk.doc, "pages": chunk.page, "section": chunk.section, "chunk": chunk.id, "quote": quote}
-            return {"verdict": verdict, "explanation": explanation, "source": source}, usage
-    return {"verdict": "none"}, usage
+            return {"verdict": verdict, "explanation": explanation, "source": source}
+    return None
