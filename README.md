@@ -45,3 +45,14 @@ powershell -ExecutionPolicy Bypass -File .\start-prod.ps1
 ```
 
 Open http://localhost:3000.
+
+## Invite-only beta
+
+```powershell
+npm run beta                      # build and publish (npm run beta:fast skips the build)
+npm run invite -- a@example.com   # personal sign-up link
+npm run invite:list
+npm run stop                      # stop the app and take it off the Internet
+```
+
+`npm run tunnel` reopens only the Cloudflare tunnel of a beta that is already running. The public address is `BETA_DOMAIN` in `backend/.env` (see `start-prod.ps1`).
