@@ -259,7 +259,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               onChange={setPassword}
               icon={<Lock className="h-4 w-4" />}
               autoComplete={isLogin ? "current-password" : "new-password"}
-              hint={isLogin ? undefined : tr("Ít nhất 8 ký tự. Mật khẩu được lưu dạng băm, không lưu bản gốc.", "At least 8 characters. Only a hash is stored, never the password itself.")}
+              hint={isLogin ? undefined : tr("Ít nhất 8 ký tự, tránh mật khẩu phổ biến như 12345678. Mật khẩu được lưu dạng băm, không lưu bản gốc.", "At least 8 characters, not a common one like 12345678. Only a hash is stored, never the password itself.")}
             />
             {!isLogin && (
               <>
