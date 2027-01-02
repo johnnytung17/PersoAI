@@ -1,0 +1,67 @@
+{
+ "n": 30,
+ "costUsd": 0.0221,
+ "design": "Cặp: bản nháp đầu dùng chung cho cả hai điều kiện; \"tắt\" = giữ bản nháp đầu, \"bật\" = tối đa 2 lần sửa + giảm phạm vi bằng code.",
+ "validatorOff": {
+  "passRate": 0.5333333333333333,
+  "scenariosWithViolation": 14,
+  "blockingViolations": 15,
+  "byRule": {
+   "V5": 3,
+   "V3": 11,
+   "V1": 1
+  },
+  "warningsByRule": {
+   "V10": 15,
+   "V8": 2
+  }
+ },
+ "validatorOn": {
+  "passFirstRate": 0.5333333333333333,
+  "passAfterRepairRate": 0.7666666666666667,
+  "passWithFallbackRate": 0.9666666666666667,
+  "fallbackUsed": 6,
+  "stillFailing": 1,
+  "blockingViolations": 1,
+  "byRule": {
+   "V5": 1
+  },
+  "warningsByRule": {
+   "V10": 14,
+   "V8": 2
+  },
+  "meanAttempts": 2
+ },
+ "byGroup": {
+  "thoáng": {
+   "n": 6,
+   "offPass": 6,
+   "onPass": 6,
+   "fallback": 0
+  },
+  "quỹ chật": {
+   "n": 6,
+   "offPass": 1,
+   "onPass": 6,
+   "fallback": 3
+  },
+  "lịch bận dày": {
+   "n": 6,
+   "offPass": 3,
+   "onPass": 5,
+   "fallback": 0
+  },
+  "hạn chót giữa tuần": {
+   "n": 6,
+   "offPass": 6,
+   "onPass": 6,
+   "fallback": 0
+  },
+  "nhiều môn": {
+   "n": 6,
+   "offPass": 0,
+   "onPass": 6,
+   "fallback": 3
+  }
+ }
+}

@@ -64,8 +64,8 @@ mkdirSync(out, { recursive: true });
 
 const rows = [];
 for (const s of scenarios) {
-  // Same horizon rule as RoadmapService.context(): calendar weeks from the start Monday to the deadline, capped.
-  const weeks = Math.min(MAX_WEEKS, Math.max(1, Math.ceil((days(s.start, s.deadline) + 1) / 7)));
+  // Same horizon rule as RoadmapService.context(): calendar weeks from the start Monday to the day before the deadline, capped.
+  const weeks = Math.min(MAX_WEEKS, Math.max(1, Math.ceil(days(s.start, s.deadline) / 7)));
   const ctx = { budget: s.budget, weeks, start: s.start, deadline: s.deadline, prereq: s.prereq };
   const userBlock = (problems) =>
     `<data>\n${JSON.stringify({

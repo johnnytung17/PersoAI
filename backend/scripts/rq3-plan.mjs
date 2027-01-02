@@ -60,7 +60,8 @@ function build(s) {
       tasks: [],
     };
   });
-  const usable = new Set(baseDays.filter((d, i) => !s.restDays.includes(i + 1) && (!s.deadline || d.iso <= s.deadline)).map((d) => d.iso));
+  // The deadline is the exam day: no task on it, as in the app (V6).
+  const usable = new Set(baseDays.filter((d, i) => !s.restDays.includes(i + 1) && (!s.deadline || d.iso < s.deadline)).map((d) => d.iso));
   const left = Math.max(0, s.budget - s.otherMinutes);
   const target = Math.min(s.milestone.minutes, left);
   return {
