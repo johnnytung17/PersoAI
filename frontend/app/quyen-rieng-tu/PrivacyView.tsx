@@ -144,6 +144,9 @@ export function PrivacyView() {
           <p className="mt-1 text-sm text-ink-500">
             {tr("Nếu dùng nút Google: PersoAI nhận email và tên từ Google, và lưu mã định danh tài khoản Google của bạn.", "If you use the Google button: PersoAI receives your email and name from Google and stores your Google account identifier.")}
           </p>
+          <p className="mt-2 text-sm text-ink-500">
+            {tr("Dữ liệu được lưu trên máy tính cá nhân của người làm đồ án PersoAI. Khi bạn dùng qua Internet, dữ liệu đi qua Cloudflare. Email nhắc việc và mã xác nhận được gửi qua Gmail của Google.", "Your data is stored on the personal computer of the student who runs PersoAI as a thesis project. When you use it over the Internet, the data passes through Cloudflare. Reminder emails and codes are sent through Google's Gmail.")}
+          </p>
           <div className="mt-4 flex flex-col gap-4 rounded-2xl bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-semibold text-ink-900">{tr("Tải bản sao dữ liệu", "Download a copy of your data")}</p>

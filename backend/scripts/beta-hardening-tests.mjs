@@ -145,6 +145,13 @@ try {
   r = await call('POST', '/documents', { cookie: a, body: doc('slow-2.txt') });
   check('Không gửi X-Long-Request → vẫn chờ như cũ', r.status === 201 && r.ms > 2000, `${r.status} ${r.ms} ms`);
 
+  console.log('## Giới hạn tài liệu');
+  const uid = psql(`SELECT id FROM app_user WHERE email = '${mail('b')}'`);
+  psql(`INSERT INTO document (owner_id, course_id, name, kind, status) SELECT '${uid}', 'csdl', 'x' || i || '.txt', 'reference', CASE WHEN i <= 49 THEN 'indexed' ELSE 'failed' END FROM generate_series(1, 55) i`);
+  check('Tài liệu thứ 50 vẫn tải được (bản lỗi không tính)', (await call('POST', '/documents', { cookie: b, body: doc('thu-50.txt') })).status === 201);
+  r = await call('POST', '/documents', { cookie: b, body: doc('thu-51.txt') });
+  check('Tài liệu thứ 51 bị từ chối, có hướng dẫn', r.status === 400 && /tối đa 50 tài liệu/.test(r.json?.message), `${r.status} ${r.json?.message}`);
+
   console.log('## Khởi động lại');
   child.kill();
   await new Promise((ok) => child.once('exit', ok));

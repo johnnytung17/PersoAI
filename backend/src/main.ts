@@ -16,6 +16,10 @@ async function bootstrap(): Promise<void> {
   // First, so that a refused public request never has its body read or parsed.
   app.use(publicGate); // requests through a tunnel only reach /api/q/ (email buttons)
   app.disable('x-powered-by');
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
   // The API takes JSON only. A form on another web page could otherwise post here (e.g. sign the visitor in to someone
   // else's account), so form content types are refused, except on the email-button pages, which are plain forms.
   app.use((req: Request, res: Response, next: NextFunction) => {

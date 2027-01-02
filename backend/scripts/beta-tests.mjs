@@ -117,6 +117,8 @@ try {
   check('Link chỉ dùng được một lần', r.json?.email === null);
   r = await call(port, 'POST', '/auth/login', { body: { email: a, password: PASSWORD } });
   check('Đã có tài khoản thì đăng nhập bình thường, không cần link', r.status === 200, `status ${r.status}`);
+  const again = invite('add', a, '--url', `https://${HOST}`);
+  check('Mời lại người đã có tài khoản → script báo, không tạo link', again.includes('already has an account') && !again.includes('?moi='), again);
   r = await call(port, 'POST', '/account/delete', { cookie: session, body: { password: PASSWORD } });
   check('Xoá tài khoản xoá luôn email trong danh sách mời', r.status === 200 && psql(`SELECT count(*) FROM beta_invite WHERE email = '${a}'`) === '0', `status ${r.status}`);
 
@@ -208,6 +210,15 @@ try {
   check('Lần thứ 9 từ một địa chỉ → 429', (await guess('198.51.100.1')).status === 429);
   check('Bịa thêm địa chỉ phía trước không né được', (await guess('1.2.3.4, 198.51.100.1')).status === 429);
   check('Người ở địa chỉ khác không bị vạ lây', (await guess('198.51.100.2')).status === 401);
+  const owner = mail('owner');
+  await call(port, 'POST', '/auth/register', { body: account(owner, tokenFor(owner)) });
+  const login = (xff, password) => call(port, 'POST', '/auth/login', { body: { email: owner, password }, headers: { 'x-forwarded-for': xff, 'x-forwarded-host': HOST } });
+  await login('198.51.100.50', PASSWORD); // the owner's usual address
+  const wrong = [];
+  for (let i = 0; i < 6; i++) wrong.push(...(await Promise.all(Array.from({ length: 8 }, () => login(`203.0.113.${i}`, 'sai-mat-khau')))));
+  check('Đoán một tài khoản từ nhiều địa chỉ: tổng cộng chỉ được 30 lần', wrong.filter((x) => x.status === 401).length === 30, `${wrong.filter((x) => x.status === 401).length}`);
+  check('Chủ tài khoản ở địa chỉ quen vẫn đăng nhập được', (await login('198.51.100.50', PASSWORD)).status === 200);
+  check('Địa chỉ mới phải chờ, kể cả khi đúng mật khẩu', (await login('198.51.100.51', PASSWORD)).status === 429);
 } catch (e) {
   fail++;
   console.log(`FAIL  ${e.stack}`);

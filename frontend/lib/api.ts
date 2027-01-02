@@ -42,6 +42,12 @@ async function longFetch(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
+/** For an answer without a message of its own, e.g. from the proxy while the backend is restarting. */
+function statusText(status: number): string {
+  if (status >= 500) return translate("Máy chủ đang bận hoặc vừa khởi động lại. Bạn thử lại sau ít phút nhé.", "The server is busy or has just restarted. Please try again in a few minutes.");
+  return translate(`Yêu cầu không thực hiện được (lỗi ${status}).`, `The request could not be completed (error ${status}).`);
+}
+
 /** Session expired or not logged in (401): tells DemoProvider to redirect to /dang-nhap. */
 function notifyUnauthorized(res: Response) {
   if (res.status === 401 && typeof window !== "undefined") window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
@@ -192,7 +198,7 @@ export async function apiOrError<T>(path: string, init?: { method?: string; body
     notifyUnauthorized(res);
     notifyChanged(res, init?.method);
     const json = await res.json().catch(() => null);
-    if (!res.ok) return { data: null, error: (json && (json.message as string)) || translate(`Lỗi ${res.status}`, `Error ${res.status}`), status: res.status };
+    if (!res.ok) return { data: null, error: (json && (json.message as string)) || statusText(res.status), status: res.status };
     return { data: json as T, error: null, status: res.status };
   } catch {
     return { data: null, error: translate("Không kết nối được máy chủ API.", "Cannot reach the API server."), status: 0 };
@@ -219,10 +225,10 @@ async function authCall(path: string, method: "GET" | "POST" | "PUT", body?: unk
       cache: "no-store",
     });
     const json = await res.json().catch(() => null);
-    if (!res.ok) return { user: null, offline: res.status >= 500, error: (json && typeof json.message === "string" && json.message) || translate(`Lỗi ${res.status}`, `Error ${res.status}`) };
+    if (!res.ok) return { user: null, offline: res.status >= 500, error: (json && typeof json.message === "string" && json.message) || statusText(res.status) };
     return { user: (json?.user as AuthUser) ?? null, error: null };
   } catch {
-    return { user: null, error: translate("Không kết nối được máy chủ. Hãy kiểm tra backend (cổng 4000) đang chạy.", "Cannot reach the server. Check that the backend (port 4000) is running."), offline: true };
+    return { user: null, error: translate("Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.", "Cannot reach the server. Check your connection and try again."), offline: true };
   }
 }
 
@@ -230,10 +236,10 @@ async function authPlain(path: string, body: unknown): Promise<{ error: string |
   try {
     const res = await fetch(`${API_URL}/api/auth/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: CREDENTIALS, cache: "no-store" });
     const json = await res.json().catch(() => null);
-    if (!res.ok) return { error: (json && typeof json.message === "string" && json.message) || translate(`Lỗi ${res.status}`, `Error ${res.status}`) };
+    if (!res.ok) return { error: (json && typeof json.message === "string" && json.message) || statusText(res.status) };
     return { error: null };
   } catch {
-    return { error: translate("Không kết nối được máy chủ. Hãy kiểm tra backend (cổng 4000) đang chạy.", "Cannot reach the server. Check that the backend (port 4000) is running.") };
+    return { error: translate("Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.", "Cannot reach the server. Check your connection and try again.") };
   }
 }
 

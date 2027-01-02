@@ -100,7 +100,7 @@ export function MentorHome() {
         </button>
       </form>
 
-      {failed && !rows && <p className="text-sm text-rose-700">{tr("Không tải được danh sách học viên. Kiểm tra backend (cổng 4000) và CSDL.", "Could not load the student list. Check the backend (port 4000) and the database.")}</p>}
+      {failed && !rows && <p className="text-sm text-rose-700">{tr("Không tải được danh sách học viên. Bạn tải lại trang hoặc thử lại sau nhé.", "Could not load the student list. Reload the page or try again later.")}</p>}
       {rows && accepted.length === 0 && (
         <EmptyState icon={<Users className="h-8 w-8" />} title={tr("Chưa có học viên nào đồng ý", "No student has accepted yet")} text={tr("Gửi lời mời theo email ở trên. Học viên đồng ý xong sẽ hiện ở đây.", "Send an invitation by email above. Students who accept appear here.")} />
       )}

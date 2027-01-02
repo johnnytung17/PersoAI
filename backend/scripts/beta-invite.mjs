@@ -102,6 +102,10 @@ if (command === 'add' && emails.length) {
   if (!url) fail('Address unknown: set BETA_DOMAIN in backend/.env, sign in to Tailscale, or pass --url https://...');
   const mail = noMail ? { why: '--no-mail' } : mailer();
   for (const email of emails) {
+    if (psql(`SELECT 1 FROM app_user WHERE email = :'email';`, { email })) {
+      console.log(`${email}\n  already has an account: not invited again. They can sign in, or use "Quên mật khẩu".`);
+      continue;
+    }
     const token = randomBytes(24).toString('base64url');
     psql(
       `INSERT INTO beta_invite (email, token_hash, expires_at) VALUES (:'email', :'hash', now() + make_interval(days => ${DAYS}))
